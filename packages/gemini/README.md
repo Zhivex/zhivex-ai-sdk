@@ -260,6 +260,33 @@ The standard model accepts no reasoning effort or token budget. Extended Thinkin
 
 The [September live evidence report](../../docs/maintainers/WEEKLY_PROVIDER_LIVE_2026_09_16.md) covers text input, a local tool result, output audio, and Extended Thinking returning to `IDLE`. It does not certify microphone input or production latency. See [Google Live capabilities](https://ai.google.dev/gemini-api/docs/live-api/capabilities) and [background thinking](https://ai.google.dev/gemini-api/docs/live-api/thinking).
 
+## Gemini 4 Live
+
+Use `gemini.realtimeModel!("gemini-4-live")` for fast audio responses by default (or set `reasoning: { effort: "minimal" }`). Set `reasoning.effort` to `"low"`, `"medium"`, or `"high"` for background reasoning; `includeThoughts: true` is available only with those efforts. Thinking budgets are unsupported. Background sessions map callable tools to `NON_BLOCKING` and wait for `interactionStatus: "IDLE"` before reporting response completion. Configure tools and reasoning through the shared session fields, not raw `providerOptions.tools` or `generationConfig`.
+
+```ts
+const fastLive = await gemini.realtimeModel!("gemini-4-live").connect({
+  outputAudioMediaType: "audio/pcm"
+});
+
+const backgroundLive = await gemini.realtimeModel!("gemini-4-live").connect({
+  reasoning: { effort: "high", includeThoughts: true },
+  outputAudioMediaType: "audio/pcm"
+});
+```
+
+Use `gemini.realtimeModel!("gemini-4-live-translate")` for audio-only translation. The source language is detected automatically: set `translation.targetLanguage`, but omit `translation.sourceLanguage`. Text and image input, tools, and reasoning are unsupported. Optional `inputAudioTranscription` and `outputAudioTranscription` provide transcript events. The adapter maps the shared translation fields to `generationConfig.translationConfig` and rejects raw `providerOptions.generationConfig` overrides.
+
+```ts
+const liveTranslate4 = await gemini.realtimeModel!("gemini-4-live-translate").connect({
+  mode: "translation",
+  translation: { targetLanguage: "pl", instructions: "Keep names unchanged." },
+  inputAudioTranscription: true,
+  outputAudioTranscription: true,
+  outputAudioMediaType: "audio/pcm"
+});
+```
+
 ### Google Search sources in streaming
 
 `streamText()` with `googleSearchTool()` on GenerateContent emits

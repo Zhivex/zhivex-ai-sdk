@@ -59,3 +59,78 @@ describe("Gemini 3.8 Live", () => {
     await session.close();
   });
 });
+
+describe("Gemini 4 Live", () => {
+  const weather = tool({ name: "weather", schema: z.object({}), execute: () => "sunny" });
+
+  it("uses the fast default and leaves function behavior unset", async () => {
+    const { provider, sent } = fixture([{ serverContent: { turnComplete: true } }]);
+    const model = provider.realtimeModel!("gemini-4-live");
+    expect(model.capabilities.reasoningEfforts).toEqual(["minimal", "low", "medium", "high"]);
+    const session = await model.connect({ tools: { weather } });
+    expect(sent[0]).toMatchObject({ setup: { model: "models/gemini-4-live", generationConfig: { responseModalities: ["AUDIO"] } } });
+    expect(sent[0]).not.toHaveProperty("setup.generationConfig.thinkingConfig");
+    expect(sent[0]).not.toHaveProperty("setup.tools.0.functionDeclarations.0.behavior");
+    await session.close();
+  });
+
+  it("sends background thinking and waits for IDLE instead of the spoken turn boundary", async () => {
+    const { provider, sent } = fixture([
+      { serverContent: { turnComplete: true, interactionStatus: "IN_PROGRESS" } },
+      { toolCall: { functionCalls: [{ id: "call-1", name: "weather", args: {} }] } },
+      { serverContent: { interactionStatus: "IDLE" } }
+    ]);
+    const session = await provider.realtimeModel!("gemini-4-live").connect({
+      tools: { weather }, reasoning: { effort: "high", includeThoughts: true }
+    });
+    expect(sent[0]).toMatchObject({ setup: {
+      generationConfig: { thinkingConfig: { thinkingLevel: "HIGH", includeThoughts: true } },
+      tools: [{ functionDeclarations: [expect.objectContaining({ name: "weather", behavior: "NON_BLOCKING" })] }]
+    } });
+    const received = [];
+    for await (const event of session.eventStream()) {
+      received.push(event);
+      if (event.type === "realtime-response-complete") break;
+    }
+    expect(received).toContainEqual(expect.objectContaining({ type: "realtime-tool-call" }));
+    expect(received.at(-1)).toMatchObject({ reason: "interaction-idle" });
+    await session.close();
+  });
+
+  it("configures Live Translate as audio-only with provider-specific setup", async () => {
+    const { provider, sent, factory } = fixture([
+      { serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm", data: "AQID" } }] } } }
+    ]);
+    const model = provider.realtimeModel!("gemini-4-live-translate");
+    expect(model.capabilities).toMatchObject({ vision: false, tools: false, reasoning: false,
+      realtime: { audioInput: true, audioOutput: true, imageInput: false, tools: false } });
+    await expect(model.connect({ translation: { targetLanguage: "es" }, tools: { weather } })).rejects.toThrow("does not support realtime tools");
+    expect(factory).not.toHaveBeenCalled();
+    const session = await model.connect({
+      voice: "Kore",
+      translation: { targetLanguage: "es", instructions: "Use formal Spanish." },
+      providerOptions: { translationConfig: { echoTargetLanguage: false } }
+    });
+    expect(sent[0]).toMatchObject({ setup: {
+      model: "models/gemini-4-live-translate",
+      systemInstruction: { parts: [{ text: "Use formal Spanish." }] },
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        translationConfig: { targetLanguageCode: "es", echoTargetLanguage: false },
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } }
+      }
+    } });
+    expect(sent[0]).not.toHaveProperty("setup.translationConfig");
+    await expect(session.sendText("Hola")).rejects.toThrow("only supports audio input");
+    await expect(session.sendToolResult({ toolCallId: "call-1", toolName: "weather", output: "sunny" }))
+      .rejects.toThrow("does not support realtime tools");
+    await session.sendAudio({ data: "AQID", mediaType: "audio/pcm;rate=16000" });
+    expect(sent[1]).toEqual({ realtimeInput: { audio: { data: "AQID", mimeType: "audio/pcm;rate=16000" } } });
+    for await (const event of session.eventStream()) {
+      if (event.type !== "realtime-audio-output") continue;
+      expect(event.audio).toEqual(new Uint8Array([1, 2, 3]));
+      break;
+    }
+    await session.close();
+  });
+});

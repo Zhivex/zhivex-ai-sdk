@@ -2891,7 +2891,7 @@ export const createOpenAI = (
       }),
     realtimeModel: (modelId) => {
       if (modelId.startsWith("gpt-live-") && !isOpenAILiveModel(modelId)) {
-        throw new UnsupportedFeatureError(`Unsupported GPT-Live model "${modelId}". Use gpt-live-1 or its dated snapshot.`);
+        throw new UnsupportedFeatureError(`Unsupported GPT-Live model "${modelId}". Use gpt-live-1, its dated snapshot, or gpt-live-1.1.`);
       }
       return isOpenAILiveModel(modelId) ? new OpenAILiveModel(
         modelId, baseURL, (providerOptions) => resolveOpenAIRealtimeHeaders(apiKey, providerOptions),

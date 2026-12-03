@@ -100,6 +100,44 @@ const liveTranslate = await gemini.realtimeModel!("gemini-3.5-live-translate-pre
 });
 ```
 
+Gemini 4 Live defaults to fast responses. Use `reasoning.effort: "minimal"` for
+explicit fast reasoning, or `"low"`, `"medium"`, or `"high"` for background
+reasoning. Background sessions declare callable tools as non-blocking and report
+response completion only when the interaction returns to `IDLE`. Thinking
+budgets are not supported; `includeThoughts` requires background reasoning.
+
+```ts
+import { createGemini } from "@zhivex-ai/gemini";
+
+const gemini = createGemini({ apiKey: process.env.GEMINI_API_KEY });
+
+const fastLive = await gemini.realtimeModel!("gemini-4-live").connect({
+  outputAudioMediaType: "audio/pcm"
+});
+
+const backgroundLive = await gemini.realtimeModel!("gemini-4-live").connect({
+  reasoning: { effort: "high", includeThoughts: true },
+  outputAudioMediaType: "audio/pcm"
+});
+```
+
+Gemini 4 Live Translate detects the source language automatically. Provide only
+`translation.targetLanguage`; unlike the Gemini 3.5 example above, specifying
+`translation.sourceLanguage` is rejected. This model accepts audio input and
+returns translated audio, with optional transcript events. It does not accept
+text or image input, tools, or reasoning. The adapter places the translation
+configuration in Google's `generationConfig.translationConfig`.
+
+```ts
+const liveTranslate4 = await gemini.realtimeModel!("gemini-4-live-translate").connect({
+  mode: "translation",
+  translation: { targetLanguage: "pl", instructions: "Keep names unchanged." },
+  inputAudioTranscription: true,
+  outputAudioTranscription: true,
+  outputAudioMediaType: "audio/pcm"
+});
+```
+
 Gemini 3.5 Transcribe Live is a dedicated speech-to-text session. It accepts audio only and returns transcript events rather than synthesized audio:
 
 ```ts
