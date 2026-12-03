@@ -2,9 +2,9 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const openaiCatalogFragment = defineModelCatalogFragment({
   provider: "openai",
-  revision: "2026-11-17",
-  verifiedAt: "2026-11-17",
-  pricingEffectiveAt: "2026-11-17",
+  revision: "2026-12-03",
+  verifiedAt: "2026-12-03",
+  pricingEffectiveAt: "2026-12-03",
   sources: [
     "https://developers.openai.com/api/docs/models/gpt-4o-mini",
     "https://developers.openai.com/api/docs/deprecations",
@@ -18,6 +18,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     "https://developers.openai.com/api/docs/models/gpt-6.1-terra",
     "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
     "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+    "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
     "https://developers.openai.com/api/docs/pricing",
     "https://openai.com/index/introducing-gpt-6-1-terra",
     "https://developers.openai.com/api/docs/models/gpt-image-2.5-flare",
@@ -236,15 +237,15 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-5.6-sol",
-      pricingTerms: { source: "https://developers.openai.com/api/docs/pricing", verifiedAt: "2026-11-04", guaranteedThrough: "2026-11-21", notes: "Promotional rates; no end date confirmed. Cache write rate is the 30-minute tier ($10/M for 12 hours)." },
+      pricingTerms: { source: "https://developers.openai.com/api/docs/models/gpt-5.6-sol", verifiedAt: "2026-12-03", notes: "Standard rates. Cache write rate is the 30-minute tier ($12.50 per million for 12 hours)." },
       "aliases": [
         "gpt-5.6"
       ],
-      "inputCostPer1kTokens": 0.004,
-      "cachedInputCostPer1kTokens": 0.0004,
-      "cacheWriteCostPer1kTokens": 0.005,
-      "outputCostPer1kTokens": 0.02,
-      "costPer1kTokens": 0.004,
+      "inputCostPer1kTokens": 0.005,
+      "cachedInputCostPer1kTokens": 0.0005,
+      "cacheWriteCostPer1kTokens": 0.00625,
+      "outputCostPer1kTokens": 0.03,
+      "costPer1kTokens": 0.005,
       "longContextPricing": {
         "inputTokenThreshold": 272000,
         "inputMultiplier": 2,
