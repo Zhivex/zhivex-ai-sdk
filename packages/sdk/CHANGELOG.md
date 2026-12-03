@@ -1,5 +1,16 @@
 # @zhivex-ai/sdk
 
+## 1.41.2
+
+### Patch Changes
+
+- c070a79: Reduce repeated full-state copies in agent tool loops. Validate the serialized checkpoint before retaining it in the in-memory run store. Compare ordinary history data without serializing equal messages on supported runtimes, and preserve JSON serialization behavior for getters, raw JSON, and proxies.
+- d54195c: Add GPT-Live-1.1 and Gemini 4 Live model IDs. Support Gemini 4 Live background thinking and the separate audio-only Live Translate session contract.
+- 615ea14: Add GLM-5.4, Step 5, GPT-6.2 Sol, and Amazon Ergo route metadata and provider-specific capability profiles.
+- d0b630e: Update standard pricing for GPT-5.6 Sol and Gemini 4 Carbon and Argon, including Vertex global Argon pricing. Record the Gemini API Argon retirement and redirect to Carbon.
+- Updated dependencies [c070a79]
+  - @zhivex-ai/core@1.41.2
+
 ## 1.41.1
 
 ### Patch Changes

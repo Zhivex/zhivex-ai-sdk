@@ -66,16 +66,16 @@
     },
     "packages/bedrock": {
       "name": "@zhivex-ai/bedrock",
-      "version": "2.1.3",
+      "version": "2.1.4",
       "dependencies": {
         "@aws-sdk/client-bedrock-runtime": "^3.1181.0",
-        "@zhivex-ai/core": "^1.40.1",
+        "@zhivex-ai/core": "^1.41.2",
         "zod": "^4.6.7",
       },
     },
     "packages/core": {
       "name": "@zhivex-ai/core",
-      "version": "1.41.1",
+      "version": "1.41.2",
       "dependencies": {
         "ws": "^8.23.1",
         "zod": "^4.6.7",
@@ -105,9 +105,9 @@
     },
     "packages/gemini": {
       "name": "@zhivex-ai/gemini",
-      "version": "0.16.0",
+      "version": "0.16.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.0",
+        "@zhivex-ai/core": "^1.41.2",
         "zod": "^4.6.7",
       },
     },
@@ -137,17 +137,17 @@
     },
     "packages/openai": {
       "name": "@zhivex-ai/openai",
-      "version": "0.19.0",
+      "version": "0.19.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.38.0",
+        "@zhivex-ai/core": "^1.41.2",
         "zod": "^4.6.7",
       },
     },
     "packages/openrouter": {
       "name": "@zhivex-ai/openrouter",
-      "version": "0.7.2",
+      "version": "0.7.3",
       "dependencies": {
-        "@zhivex-ai/core": "^1.38.0",
+        "@zhivex-ai/core": "^1.41.2",
         "zod": "^4.6.7",
       },
     },
@@ -192,12 +192,12 @@
     },
     "packages/sdk": {
       "name": "@zhivex-ai/sdk",
-      "version": "1.41.1",
+      "version": "1.41.2",
       "bin": {
         "zhivex-ai": "dist/cli.js",
       },
       "dependencies": {
-        "@zhivex-ai/core": "~1.41.1",
+        "@zhivex-ai/core": "~1.41.2",
       },
     },
     "packages/trace-viewer": {
@@ -230,9 +230,9 @@
     },
     "packages/zai": {
       "name": "@zhivex-ai/zai",
-      "version": "0.3.2",
+      "version": "0.3.3",
       "dependencies": {
-        "@zhivex-ai/core": "^1.38.0",
+        "@zhivex-ai/core": "^1.41.2",
         "zod": "^4.6.7",
       },
     },
