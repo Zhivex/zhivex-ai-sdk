@@ -77,10 +77,10 @@ describe("SDK model catalog ownership", () => {
     expect(rootDefaultModelCatalog).toBe(defaultModelCatalog);
     expect(defaultModelCatalog).not.toBe(coreCompatibilityCatalog);
     expect(defaultModelCatalog.metadata).toMatchObject({
-      snapshotVersion: "2026-11-17",
+      snapshotVersion: "2026-12-03",
       policy: { data: "rolling", updates: "package-release" },
       pricing: {
-        version: "2026-11-17",
+        version: "2026-12-03",
         source: "zhivex-ai-sdk-default-catalog"
       }
     });
@@ -156,9 +156,9 @@ describe("SDK model catalog ownership", () => {
     expect(fragments).toHaveLength(14);
     expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(defaultModelCatalog.list().length);
     expect(fragments.find((fragment) => fragment.provider === "openai")).toMatchObject({
-      revision: "2026-11-17",
-      verifiedAt: "2026-11-17",
-      pricingEffectiveAt: "2026-11-17",
+      revision: "2026-12-03",
+      verifiedAt: "2026-12-03",
+      pricingEffectiveAt: "2026-12-03",
       sources: [
         "https://developers.openai.com/api/docs/models/gpt-4o-mini",
         "https://developers.openai.com/api/docs/deprecations",
@@ -172,6 +172,7 @@ describe("SDK model catalog ownership", () => {
         "https://developers.openai.com/api/docs/models/gpt-6.1-terra",
         "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
         "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+        "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
         "https://developers.openai.com/api/docs/pricing",
         "https://openai.com/index/introducing-gpt-6-1-terra",
         "https://developers.openai.com/api/docs/models/gpt-image-2.5-flare",
@@ -219,10 +220,10 @@ describe("SDK model catalog ownership", () => {
     expect(defaultModelCatalog.find("bedrock", "amazon.nova-2-lite-v1:0")?.modelId).toBe("amazon.nova-2-lite-v1:0");
     expect(defaultModelCatalog.find("azure-openai", "gpt-5.4-nano")?.modelId).toBe("gpt-5.4-nano");
     expect(defaultModelCatalog.find("azure-openai", "text-embedding-3-large")?.inputCostPer1kTokens).toBeUndefined();
-    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "vertex")?.revision).toBe("2026-11-18");
+    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "vertex")?.revision).toBe("2026-12-03");
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "gemini")).toMatchObject({
-      revision: "2026-11-18",
-      verifiedAt: "2026-11-04",
+      revision: "2026-12-03",
+      verifiedAt: "2026-12-03",
       sources: expect.arrayContaining(["https://ai.google.dev/gemini-api/docs/deprecations"])
     });
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "azure-openai")).toMatchObject({
@@ -253,15 +254,15 @@ describe("SDK model catalog ownership", () => {
       expect(entry?.lifecycle).toBeUndefined();
     }
     expect(defaultModelCatalog.find("gemini", "gemini-4-argon")).toMatchObject({
-      inputCostPer1kTokens: 0.002,
-      cachedInputCostPer1kTokens: 0.0001,
-      outputCostPer1kTokens: 0.01,
+      inputCostPer1kTokens: 0.004,
+      cachedInputCostPer1kTokens: 0.0002,
+      outputCostPer1kTokens: 0.02,
       recommendedFor: ["chat", "reasoning", "vision", "tools"]
     });
     expect(defaultModelCatalog.find("vertex", "gemini-4-argon")).toMatchObject({
-      inputCostPer1kTokens: 0.002,
-      cachedInputCostPer1kTokens: 0.0001,
-      outputCostPer1kTokens: 0.01
+      inputCostPer1kTokens: 0.004,
+      cachedInputCostPer1kTokens: 0.0002,
+      outputCostPer1kTokens: 0.02
     });
     expect(defaultModelCatalog.find("gemini", "gemini-4-argon-cyber-permissive")).toBeUndefined();
     expect(defaultModelCatalog.find("vertex", "gemini-4-argon-cyber-permissive")).toBeUndefined();
