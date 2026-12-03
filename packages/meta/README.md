@@ -64,7 +64,7 @@ Meta Model API accepts only `toolChoice: "auto"` (which is also the default). Th
 
 The shared Zhivex `audio` part is supported for MP3 and WAV input. Chat Completions sends inline base64 audio; Responses additionally accepts base64 data URLs and uploaded Meta file IDs. Audio output is not supported.
 
-Meta Model API has a native `computer` tool on Responses. The current Zhivex Meta adapter does not yet map native `computer_call` and `computer_call_output` items, so its native `computerUse` capability remains `false`. Use `runComputerUse()` for the SDK's portable function-and-screenshot path. The [native probe](../../examples/meta-native-computer-probe.ts) demonstrates the direct Meta protocol against an isolated page.
+Meta Model API has a native `computer` tool on Responses. The current Zhivex Meta adapter does not yet map native `computer_call` and `computer_call_output` items, so its native `computerUse` capability remains `false`. Use `runComputerUse()` for the SDK's portable function-and-screenshot path.
 
 Repository and full documentation:
 

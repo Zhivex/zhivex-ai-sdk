@@ -41,16 +41,16 @@ For a complete local browser fixture that verifies the resulting UI state, run:
 ```bash
 bun run build
 bunx playwright install chromium
-QWEN_API_KEY=... bun run examples/computer-use-qwen.ts
+QWEN_API_KEY=... bun run examples/sdk/computer-use-qwen.ts
 ```
 
-The [example](../examples/computer-use-qwen.ts) uses an isolated page with a filters panel and search field. It does not open external sites. It fails if the panel is closed or the search value differs from `penguin`.
+The [example](../examples/sdk/computer-use-qwen.ts) uses an isolated page with a filters panel and search field. It does not open external sites. It fails if the panel is closed or the search value differs from `penguin`.
 
-To run the same portable fixture with Muse Spark 1.3 Contributor, set `MODEL_API_KEY` and run `COMPUTER_USE_PROVIDER=meta bun run examples/computer-use-qwen.ts`. Meta also provides a native Responses `computer` tool. The SDK Meta adapter does not yet implement that native protocol; the [direct Meta probe](../examples/meta-native-computer-probe.ts) tests it on an isolated page and verifies the click in the DOM.
+To run the same portable fixture with Muse Spark 1.3 Contributor, set `MODEL_API_KEY` and run `COMPUTER_USE_PROVIDER=meta bun run examples/sdk/computer-use-qwen.ts`. Meta also provides a native Responses `computer` tool, which the SDK Meta adapter does not yet implement.
 
-For DeepSeek Flash, set `DEEPSEEK_API_KEY` and run `COMPUTER_USE_PROVIDER=deepseek bun run examples/computer-use-qwen.ts`.
+For DeepSeek Flash, set `DEEPSEEK_API_KEY` and run `COMPUTER_USE_PROVIDER=deepseek bun run examples/sdk/computer-use-qwen.ts`.
 
-For a local Ollama model, start Ollama with `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`, pull a model that supports images and tool calls, then run `COMPUTER_USE_PROVIDER=ollama COMPUTER_USE_MODEL=gemma4:e4b bun run examples/computer-use-qwen.ts`. You can substitute `qwen3.5:4b`. Ollama's 4K default context on some machines can be too small for repeated screenshots. The fixture checks the DOM after the model finishes, so a plausible text answer alone does not count as success. Vision and function-call support alone do not guarantee accurate pixel coordinates, especially for small local models.
+For a local Ollama model, start Ollama with `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`, pull a model that supports images and tool calls, then run `COMPUTER_USE_PROVIDER=ollama COMPUTER_USE_MODEL=gemma4:e4b bun run examples/sdk/computer-use-qwen.ts`. You can substitute `qwen3.5:4b`. Ollama's 4K default context on some machines can be too small for repeated screenshots. The fixture checks the DOM after the model finishes, so a plausible text answer alone does not count as success. Vision and function-call support alone do not guarantee accurate pixel coordinates, especially for small local models.
 
 ## Cancellation, approval and completion
 

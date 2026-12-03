@@ -313,7 +313,7 @@ from `searchEntryPoint.renderedContent` according to the official
 [grounding and attribution requirements](https://ai.google.dev/gemini-api/docs/generate-content/google-search).
 Treat provider HTML as untrusted content and use an isolated rendering surface;
 never inject arbitrary provider-data into the application DOM. An example consumer
-is in [search-sources.ts](../../examples/search-sources.ts).
+is in [search-sources.ts](../../examples/providers/search-sources.ts).
 
 Interactions is a separate API: `provider.interactions.stream()` retains its
 native step/source events as provider-data, not the GenerateContent snapshot

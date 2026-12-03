@@ -231,7 +231,7 @@ emits an event, a failure terminates it without retry/fallback; `collect()` reje
 on both thrown errors and provider error events.
 
 Run `bun run test packages/gateway/tests` for regressions. After `bun run build`,
-run `bun run scripts/gateway-history-package-smoke.ts` for a tarball consumer with
+run `bun run scripts/smoke/gateway-history-package-smoke.ts` for a tarball consumer with
 TypeScript compilation and generation/streaming on all six transport variants
 (Anthropic; OpenAI Chat/Responses; DeepSeek Chat; Qwen Chat/Responses). It installs
 candidate core/gateway/provider tarballs without checkout links. Add

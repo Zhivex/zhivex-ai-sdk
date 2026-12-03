@@ -559,7 +559,7 @@ Live validation passed for `xai/grok-4.20-reasoning` on global: streaming, nativ
 schema, a single-execution function loop and synthetic-invoice vision (JSON and
 streaming). Other IDs and broader vision quality remain separately unverified. Reproduce with the live smoke
 `--responses-only` flag and `VERTEX_INTEGRATION_MODEL=xai/grok-4.20-reasoning`.
-For vision, use `bun scripts/vertex-vision-live-smoke.ts --responses` with ADC.
+For vision, use `bun scripts/smoke/vertex/vertex-vision-live-smoke.ts --responses` with ADC.
 Local functions named `shell`, `computer` or `apply_patch` retain ordinary function
 semantics. The internal OpenAI package supplies only the Responses wire parser;
 requests go to Google, never to the OpenAI API.
@@ -697,14 +697,14 @@ fields. Other native options remain available through `providerOptions`.
 
 Live embedding checks also verified task type, disabled truncation and 256
 dimensions on text-embedding-005, plus inline PNG input with 768 dimensions on
-gemini-embedding-2. Additional bounded calls verified a one-page PDF with `documentOcr: true` and one-second WAV audio at 768 dimensions. A separate live check embedded one second of Google’s public highway video from GCS at 1 FPS with audio extraction disabled: 128 dimensions, unit norm and 66 input tokens. This verifies that configuration, not semantic retrieval quality or inline video. Reproduce with `bun scripts/vertex-video-embedding-live-smoke.ts` using ADC credentials. Embedding 2 advertises image, document and audio input capabilities; legacy Google and E5 models remain text-only.
+gemini-embedding-2. Additional bounded calls verified a one-page PDF with `documentOcr: true` and one-second WAV audio at 768 dimensions. A separate live check embedded one second of Google’s public highway video from GCS at 1 FPS with audio extraction disabled: 128 dimensions, unit norm and 66 input tokens. This verifies that configuration, not semantic retrieval quality or inline video. Reproduce with `bun scripts/smoke/vertex/vertex-video-embedding-live-smoke.ts` using ADC credentials. Embedding 2 advertises image, document and audio input capabilities; legacy Google and E5 models remain text-only.
 
 
 ### Legacy multimodal embeddings
 
 Basic image/text retrieval at 128 dimensions passed live for this model and
 Gemini Embedding 2 using the synthetic invoice fixture. Reproduce with
-`bun scripts/vertex-image-retrieval-live-smoke.ts` and ADC credentials from the
+`bun scripts/smoke/vertex/vertex-image-retrieval-live-smoke.ts` and ADC credentials from the
 repository root. This checks one matching description against two distractors;
 it does not establish general multimodal retrieval quality.
 
@@ -761,7 +761,7 @@ output-format behavior. A second ADC request with both images inline and
 Visual inspection of that example confirmed the blue V-neck sweater replaced
 the hoodie while preserving the subject's pose and field background. This is
 one inspected example, not a quality benchmark; masks remain unverified live.
-Reproduce with `bun scripts/vertex-virtual-try-on-live-smoke.ts` and ADC configured;
+Reproduce with `bun scripts/smoke/vertex/vertex-virtual-try-on-live-smoke.ts` and ADC configured;
 add `--inline --save-artifacts` to exercise inline input and save the two public
 fixtures and generated JPEG to a new local temporary directory for inspection.
 It creates no persistent cloud resources.
@@ -802,7 +802,7 @@ may exhaust currently available events before completion; the client raises its
 missing-terminal error. Retain the latest cursor and observe that same interaction
 again with an application deadline instead of creating another generation.
 The bounded smoke demonstrates this flow:
-`VERTEX_INTERACTIONS_RESUME_MODEL=gemini-omni-1.1-flash-preview bun scripts/vertex-interactions-resume-live-smoke.ts`
+`VERTEX_INTERACTIONS_RESUME_MODEL=gemini-omni-1.1-flash-preview bun scripts/smoke/vertex/vertex-interactions-resume-live-smoke.ts`
 with ADC configured. Its native video settings are 3 seconds and 360p, and it
 cleans up the owned interaction. Mid-tool-argument recovery remains covered by
 contract tests, not this video smoke.
@@ -924,7 +924,7 @@ response, wait for the subsequent `turn-complete` with audio after the tool resu
 `usage`, and the original response containing grounding supports and search
 entry-point metadata. Retryable HTTP errors respect `maxRetries` and the overall
 request deadline. A live `gemini-3.7-flash` check returned seven sources and
-attribution supports; reproduce with `bun scripts/vertex-grounding-live-smoke.ts`
+attribution supports; reproduce with `bun scripts/smoke/vertex/vertex-grounding-live-smoke.ts`
 using ADC. The separate Maps smoke also passed; private Vertex AI Search still
 requires a configured test datastore and separate validation.
 
@@ -934,7 +934,7 @@ delivering output, subsequent stream errors propagate without automatic replay.
 
 Google Maps coordinates must be finite, with latitude within [-90, 90] and longitude
 within [-180, 180]; `enableWidget` must be boolean. Invalid configurations fail
-before sending a request. `bun scripts/vertex-maps-live-smoke.ts` checks place
+before sending a request. `bun scripts/smoke/vertex/vertex-maps-live-smoke.ts` checks place
 sources and attribution metadata. The latest live check on gemini-3.7-flash/global
 passed with two Maps places and four attribution supports. An earlier 429 was
 transient in the tested project; availability elsewhere is not implied.
@@ -977,7 +977,7 @@ Context-cache `get()` and `list()` honor `maxRetries` for transient HTTP failure
 `timeoutMs` also bounds their retry backoff. Pagination tokens remain unchanged
 across attempts.
 
-The context-cache lifecycle smoke is `bun scripts/vertex-cache-live-smoke.ts --gcs`.
+The context-cache lifecycle smoke is `bun scripts/smoke/vertex/vertex-cache-live-smoke.ts --gcs`.
 It uses Google's public sample PDF plus a synthetic verification code, a short
 TTL and cleanup. The live run passed creation, read, expiration update, code
 retrieval, nonzero cached-token usage and deletion confirmed by a subsequent 404.
@@ -985,7 +985,7 @@ Use `--diverse-text` instead of `--gcs` for the verified synthetic text lifecycl
 which also passed both `expireTime` and `ttl` updates. The default repetitive
 text fixture still has an unresolved creation error.
 For uncertain creation outcomes, use
-`bun scripts/vertex-cache-reconcile-smoke.ts <state-file>` to enumerate caches and
+`bun scripts/smoke/vertex/vertex-cache-reconcile-smoke.ts <state-file>` to enumerate caches and
 remove only the uniquely named smoke resource.
 
 When creating a context cache, set either `ttl` or `expireTime`. Supply model,
@@ -1111,7 +1111,7 @@ on the selected language and audio.
 
 A bounded real v1/global session passed with three interim hypotheses and a
 final hello-world transcript, without generated audio. Run
-`bun scripts/vertex-transcription-realtime-smoke.ts` for the owned audio fixture.
+`bun scripts/smoke/vertex/vertex-transcription-realtime-smoke.ts` for the owned audio fixture.
 
 ## Verification and remaining limits
 
@@ -1133,12 +1133,12 @@ commands and links to the historical internal follow-up. Public limitations are 
 Gemma 4 additionally passed image-based invoice extraction with native schema
 and streaming on global. The test uses a repository-owned synthetic PNG and
 asserts its amount/currency without putting the answers in the prompt or schema.
-Run `bun scripts/vertex-vision-live-smoke.ts` with ADC. This is one fixture, not
+Run `bun scripts/smoke/vertex/vertex-vision-live-smoke.ts` with ADC. This is one fixture, not
 a broad OCR quality benchmark.
 
 Gemma 4 and DeepSeek V3.2 additionally passed explicit thinking on/off and
 streamed reasoning checks on global. Reasoning remains in Vertex provider-data
-parts, separate from answer text. Run `bun scripts/vertex-reasoning-live-smoke.ts`
+parts, separate from answer text. Run `bun scripts/smoke/vertex/vertex-reasoning-live-smoke.ts`
 with either exact model ID as its argument; the script prints counts, not reasoning
 content. GLM thinking toggle mapping has contract tests; live access is unresolved.
 
@@ -1167,13 +1167,13 @@ when selecting ADC. No access token needs to be pasted into source code.
 
 | Check | Command from the repository root |
 | --- | --- |
-| Selected MaaS chat | `bun scripts/vertex-live-smoke.ts --chat-only` (set `VERTEX_INTEGRATION_MODEL` and `VERTEX_LOCATION`) |
-| Claude generation/counting | `bun scripts/vertex-claude-live-smoke.ts` |
-| Text retrieval | `bun scripts/vertex-retrieval-live-smoke.ts` |
-| Inline video embeddings | `bun scripts/vertex-video-embedding-live-smoke.ts --inline` |
-| Video audio extraction | `bun scripts/vertex-video-embedding-live-smoke.ts --extract-audio` (add `--inline` for inline bytes) |
-| Cache lifecycle | `bun scripts/vertex-cache-live-smoke.ts --diverse-text` or `--gcs` |
-| Batch lifecycle | `bun scripts/vertex-batch-live-smoke.ts start STATE_FILE`, then `status`, `cancel`, `cleanup`, or `verify-cleanup` with the same state file |
+| Selected MaaS chat | `bun scripts/smoke/vertex/vertex-live-smoke.ts --chat-only` (set `VERTEX_INTEGRATION_MODEL` and `VERTEX_LOCATION`) |
+| Claude generation/counting | `bun scripts/smoke/vertex/vertex-claude-live-smoke.ts` |
+| Text retrieval | `bun scripts/smoke/vertex/vertex-retrieval-live-smoke.ts` |
+| Inline video embeddings | `bun scripts/smoke/vertex/vertex-video-embedding-live-smoke.ts --inline` |
+| Video audio extraction | `bun scripts/smoke/vertex/vertex-video-embedding-live-smoke.ts --extract-audio` (add `--inline` for inline bytes) |
+| Cache lifecycle | `bun scripts/smoke/vertex/vertex-cache-live-smoke.ts --diverse-text` or `--gcs` |
+| Batch lifecycle | `bun scripts/smoke/vertex/vertex-batch-live-smoke.ts start STATE_FILE`, then `status`, `cancel`, `cleanup`, or `verify-cleanup` with the same state file |
 
 E5 small retrieval uses explicit `query: ` and `passage: ` prefixes supplied by
 the caller. The retrieval smoke checks a tiny synthetic corpus, not model quality.
@@ -1195,7 +1195,7 @@ or image input.
 
 
 For local artifact validation, run `bun run build` followed by
-`bun run scripts/vertex-package-smoke.ts`. The latter installs the unreleased
+`bun run scripts/smoke/vertex/vertex-package-smoke.ts`. The latter installs the unreleased
 local package cohort into an isolated consumer and uses synthetic responses;
 release dependency resolution and live model access are separate checks.
 

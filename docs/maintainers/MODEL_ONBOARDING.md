@@ -27,12 +27,12 @@ provider's explicit capability policy; do not grant capabilities merely because
 an ID can be submitted to an API. Mocked tests do not establish live support.
 
 When changing a CLI default, update `defaultModel` in
-`scripts/provider-registry.ts`, then run `bun run provider:sync`. The coherence
+`scripts/ci/provider-registry.ts`, then run `bun run provider:sync`. The coherence
 check accepts canonical catalog IDs and aliases for scaffold defaults.
 
 ## Adding a provider
 
-Add one entry to `scripts/provider-registry.ts`. It is the maintenance authority
+Add one entry to `scripts/ci/provider-registry.ts`. It is the maintenance authority
 for package name, factory export, catalog export, scaffold credential name and
 scaffold default. `scaffoldOrder: null` excludes providers needing an auth or
 configuration implementation in the CLI; null defaults do not imply a model

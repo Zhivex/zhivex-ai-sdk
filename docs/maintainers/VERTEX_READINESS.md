@@ -13,15 +13,15 @@ bun run typecheck
 bun run test --maxWorkers=2
 bun run build
 bun run docs:check
-bun scripts/vertex-package-smoke.ts --versioned
+bun scripts/smoke/vertex/vertex-package-smoke.ts --versioned
 ```
 
 The package smoke prints its disposable consumer directory. Use that directory
 with the transport smoke to test the installed artifact and its dependency graph:
 
 ```bash
-bun scripts/vertex-grpc-transport-smoke.ts --consumer /absolute/consumer
-node --experimental-strip-types scripts/vertex-grpc-transport-smoke.ts --consumer /absolute/consumer
+bun scripts/smoke/vertex/vertex-grpc-transport-smoke.ts --consumer /absolute/consumer
+node --experimental-strip-types scripts/smoke/vertex/vertex-grpc-transport-smoke.ts --consumer /absolute/consumer
 ```
 
 The Node flag runs the internal TypeScript test script; the package itself is

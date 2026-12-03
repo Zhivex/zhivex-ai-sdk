@@ -87,9 +87,6 @@ cache retention remains unchanged (2000 entries), with measured time changing fr
 1.902 to 1.198 ms. The unlimited path retains the original Map implementation. These synthetic results vary by runtime, chunk sizes, output
 shape, and machine load; they are not API latency or peak-heap measurements.
 
-Raw data: [before](./benchmarks/stream-cache-before.json),
-[after](./benchmarks/stream-cache-after.json).
-
 Run the current implementation:
 
 ```bash
@@ -146,9 +143,6 @@ Full-state checkpoints still copy the whole run state on every step, so total
 work grows with the square of the step count. Use compaction or offload large
 tool outputs to artifacts for long runs. Durable stores benefit from the shared
 copy reduction; their own I/O is not measured here.
-
-Raw data: [before](./benchmarks/agent-checkpoint-before.json),
-[after](./benchmarks/agent-checkpoint-after.json).
 
 ```bash
 bun run build && node scripts/benchmarks/agent-checkpoint-scaling.mjs

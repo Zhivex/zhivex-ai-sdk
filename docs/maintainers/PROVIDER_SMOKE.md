@@ -9,7 +9,7 @@ bun run smoke:providers
 The command runs the common live integration suite and emits a schema-versioned Markdown report. Configured capabilities are fail-closed; a permanent or exhausted transient failure returns a non-zero exit code.
 
 ```bash
-bun run scripts/provider-smoke-report.ts --run-live --gate=required
+bun run scripts/ci/provider-smoke-report.ts --run-live --gate=required
 ```
 
 Missing credentials or opt-in service requirements are reported as `skipped_missing_credentials`. That is not a passing live provider check and never certifies support. It remains non-fatal unless that exact provider/capability/evidence level is explicitly required.
@@ -47,7 +47,7 @@ bun run provider:conformance \
 
 The repository baseline covers the four priority provider families (OpenAI, Anthropic, Gemini, and Azure OpenAI). Baseline regressions are warnings in the initial CI rollout; changing the CI invocation to `--gate=required` makes them mandatory.
 
-`scripts/package-consumer-smoke.ts` packs every workspace, records SHA-256 for each tarball, imports every JavaScript entrypoint from the installed artifacts, and emits an `installed_passed` `package_import` result per provider package when `ZHIVEX_PROVIDER_CONFORMANCE_INSTALLED_OUTPUT` is set. CI merges that report with offline evidence, uploads JSON plus Markdown for 14 days, and creates a GitHub/Sigstore artifact attestation for the Node 24 report on pushes to `main`.
+`scripts/smoke/package-consumer-smoke.ts` packs every workspace, records SHA-256 for each tarball, imports every JavaScript entrypoint from the installed artifacts, and emits an `installed_passed` `package_import` result per provider package when `ZHIVEX_PROVIDER_CONFORMANCE_INSTALLED_OUTPUT` is set. CI merges that report with offline evidence, uploads JSON plus Markdown for 14 days, and creates a GitHub/Sigstore artifact attestation for the Node 24 report on pushes to `main`.
 
 ## Covered Capabilities
 
@@ -100,7 +100,7 @@ For a bounded Vertex inference check with ADC, run:
 ```bash
 VERTEX_INTEGRATION_USE_ADC=1 VERTEX_API_KEY= GOOGLE_API_KEY= \
 VERTEX_ACCESS_TOKEN= GOOGLE_ACCESS_TOKEN= \
-bun run scripts/vertex-live-smoke.ts
+bun run scripts/smoke/vertex/vertex-live-smoke.ts
 ```
 
 This explicitly performs chargeable live requests: streaming, native schema,
@@ -198,7 +198,7 @@ For a release confidence note, record the provider report along with whether `te
 
 ## Vertex batch lifecycle smoke
 
-`scripts/vertex-batch-live-smoke.ts` uses ADC explicitly and a configured
+`scripts/smoke/vertex/vertex-batch-live-smoke.ts` uses ADC explicitly and a configured
 GOOGLE_CLOUD_PROJECT. Starting it creates a private temporary GCS bucket in
 us-central1, uploads one synthetic JSONL request, and submits one Gemini 2.5
 Flash batch. Obtain authorization for these chargeable temporary resources.
@@ -206,9 +206,9 @@ It disables soft-delete retention on its own bucket so cleanup does not retain
 its test data. State files contain resource identifiers, never tokens.
 
 ```bash
-bun run scripts/vertex-batch-live-smoke.ts start /tmp/vertex-batch-state.json
-bun run scripts/vertex-batch-live-smoke.ts status /tmp/vertex-batch-state.json
-bun run scripts/vertex-batch-live-smoke.ts cleanup /tmp/vertex-batch-state.json
+bun run scripts/smoke/vertex/vertex-batch-live-smoke.ts start /tmp/vertex-batch-state.json
+bun run scripts/smoke/vertex/vertex-batch-live-smoke.ts status /tmp/vertex-batch-state.json
+bun run scripts/smoke/vertex/vertex-batch-live-smoke.ts cleanup /tmp/vertex-batch-state.json
 ```
 
 Repeat status against the same state file until terminal; never restart because
@@ -223,14 +223,14 @@ bucket or job is selected automatically.
 
 ### Vertex OCR content verification
 
-`scripts/vertex-ocr-live-smoke.ts` makes two bounded billable calls using a
+`scripts/smoke/vertex/vertex-ocr-live-smoke.ts` makes two bounded billable calls using a
 synthetic invoice image checked into the Vertex test fixtures. It requires the
 complete fixture text, not merely HTTP success. It does not log credentials or
 extracted text. DeepSeek defaults to global and Mistral to us-central1; override
 with VERTEX_OCR_LOCATION and VERTEX_MISTRAL_LOCATION respectively.
 
 ```bash
-VERTEX_INTEGRATION_USE_ADC=1 VERTEX_API_KEY= GOOGLE_API_KEY= VERTEX_ACCESS_TOKEN= GOOGLE_ACCESS_TOKEN= bun scripts/vertex-ocr-live-smoke.ts
+VERTEX_INTEGRATION_USE_ADC=1 VERTEX_API_KEY= GOOGLE_API_KEY= VERTEX_ACCESS_TOKEN= GOOGLE_ACCESS_TOKEN= bun scripts/smoke/vertex/vertex-ocr-live-smoke.ts
 ```
 
 As of the September 19 audit, DeepSeek responded but omitted text from the
@@ -240,7 +240,7 @@ unresolved content-quality/access results, not successful OCR certification.
 
 ### Vertex Live turn
 
-`scripts/vertex-interruption-live-smoke.ts` uses one session with manual VAD,
+`scripts/smoke/vertex/vertex-interruption-live-smoke.ts` uses one session with manual VAD,
 requests a long synthetic answer, calls interrupt after its first audio chunk,
 requires a server interrupted event, then verifies a short follow-up answer in
 the same connection. It has a 45-second deadline and uses the same ADC setup as
@@ -253,7 +253,7 @@ After changing to mediaChunks, immediate image/text sends failed the content
 assertion. With a one-second gap before the question, the same assertion passed
 with four audio chunks. The smoke retains that pacing and expected amount.
 
-`scripts/vertex-realtime-live-smoke.ts` explicitly opens one billable Live session
+`scripts/smoke/vertex/vertex-realtime-live-smoke.ts` explicitly opens one billable Live session
 and verifies a synthetic text turn produces audio and the expected transcript.
 It uses the default authenticated Node/Bun WebSocket transport, closes the
 session and terminates sockets after 45 seconds. Defaults are
@@ -261,7 +261,7 @@ gemini-live-2.5-flash-native-audio and us-central1; override with VERTEX_LIVE_MO
 and VERTEX_LIVE_LOCATION.
 
 ```bash
-VERTEX_INTEGRATION_USE_ADC=1 VERTEX_API_KEY= GOOGLE_API_KEY= VERTEX_ACCESS_TOKEN= GOOGLE_ACCESS_TOKEN= bun scripts/vertex-realtime-live-smoke.ts
+VERTEX_INTEGRATION_USE_ADC=1 VERTEX_API_KEY= GOOGLE_API_KEY= VERTEX_ACCESS_TOKEN= GOOGLE_ACCESS_TOKEN= bun scripts/smoke/vertex/vertex-realtime-live-smoke.ts
 ```
 
 Add `--tools` to the Vertex Live smoke to require one get_verification_code call,
@@ -279,7 +279,7 @@ both the user transcription and spoken assistant transcription to contain
 "hello world", plus actual output audio and a completed turn. No microphone
 access or recording is used.
 
-`scripts/vertex-resumption-live-smoke.ts` opens two bounded Live connections
+`scripts/smoke/vertex/vertex-resumption-live-smoke.ts` opens two bounded Live connections
 using ADC and a 55-second overall deadline. It remembers a synthetic randomized
 code, obtains a resumable handle, closes the connection, and reconnects with
 `providerOptions.sessionResumption.handle`. The second connection must speak the

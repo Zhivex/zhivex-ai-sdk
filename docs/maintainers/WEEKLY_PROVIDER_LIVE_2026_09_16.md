@@ -6,7 +6,7 @@ The evidence applies to locally built tarballs installed into an isolated Bun co
 
 ```bash
 bun run build
-ZHIVEX_WEEKLY_LIVE=1 bun run scripts/weekly-provider-live-certification.ts
+ZHIVEX_WEEKLY_LIVE=1 bun run scripts/smoke/weekly-provider-live-certification.ts
 ```
 
 This opt-in command makes billed API calls. Supply `DEEPSEEK_API_KEY`, `QWEN_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, and `OPENAI_API_KEY`. Qwen also accepts its existing region/base-URL/workspace configuration. `ZHIVEX_LIVE_CASE` selects a case by substring; `ZHIVEX_LIVE_REPORT` sets a new output path. Existing reports cannot be overwritten. Any failed case, empty selection, or cleanup failure produces a nonzero exit.
@@ -31,18 +31,6 @@ OpenAI uses `gpt-6-astra` with `environment.type: "none"`; no hosted sandbox or 
 
 ## Recorded result
 
-On September 16, 2026, the consolidated local installed-tarball run passed **11/11 cases** with no cleanup errors. This is historical evidence, not current certification, npm publication or a stability promotion. Earlier failures remain available below.
+On September 16, 2026, the consolidated local installed-tarball run passed **11/11 cases** with no cleanup errors. This is historical evidence, not current certification, npm publication or a stability promotion.
 
-The narrative findings and attempt history are in the [internal historical archive in Notion](https://www.notion.so/418777b104f681a089c1c27e90679725). Public evidence and reproduction remain in this repository.
-
-## Evidence
-
-- [Initial run](../evidence/weekly-provider-live-2026-09-16.json)
-- [isolated recheck](../evidence/weekly-provider-live-2026-09-16-gemini-recheck.json)
-- [custom synthetic-reference prompt returned refusal](../evidence/weekly-provider-live-2026-09-16-compaction-diagnostic.json)
-- [recipe-history case](../evidence/weekly-provider-live-2026-09-16-compaction-final.json)
-- [Anthropic stream run](../evidence/weekly-provider-live-2026-09-16-anthropic-final.json)
-- [Recovery evidence](../evidence/weekly-provider-live-2026-09-16-cleanup.json)
-- [complete managed-agent recheck](../evidence/weekly-provider-live-2026-09-16-managed-final.json)
-- [OpenAI cancellation diagnostic](../evidence/weekly-provider-live-2026-09-16-openai-cancel-diagnostic.json)
-- [Consolidated evidence](../evidence/weekly-provider-live-2026-09-16-consolidated.json)
+The narrative findings, attempt history, and raw historical JSON artifacts are archived in the [internal historical archive in Notion](https://www.notion.so/418777b104f681a089c1c27e90679725). The reproduction procedure remains in this repository.

@@ -662,7 +662,7 @@ focus to the composer. The [Omni example](../../examples/react-omni/README.md) d
 this pattern alongside explicit microphone controls, action errors and typed voice input.
 Idle `interrupt()` clears local audio without asking Qwen to cancel a nonexistent response.
 
-See the [React/Qwen live certification](../../docs/REACT_QWEN_LIVE.md) for the tested
+See the [React/Qwen live certification](../../docs/providers/qwen/REACT_QWEN_LIVE.md) for the tested
 provider matrix, commands and limits; browser fixture results alone are not live evidence.
 
 ## Remote cancellation and local detachment

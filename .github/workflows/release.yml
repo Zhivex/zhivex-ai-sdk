@@ -49,7 +49,7 @@ jobs:
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Scan tracked files for secrets
-        run: bun run scripts/scan-secrets.ts
+        run: bun run scripts/ci/scan-secrets.ts
 
       - name: Check workspace lock snapshots
         run: bun run lock:check
@@ -73,25 +73,25 @@ jobs:
         run: bun run build
 
       - name: Certify installed Stable MCP HTTP and OAuth
-        run: bun run scripts/mcp-package-smoke.ts
+        run: bun run scripts/smoke/mcp-package-smoke.ts
 
       - name: Verify packed packages with Node
-        run: bun run scripts/package-consumer-smoke.ts
+        run: bun run scripts/smoke/package-consumer-smoke.ts
 
       - name: Select stable release batch
         if: inputs.channel == 'latest'
         run: |
           mkdir -p .release
-          bun run scripts/check-release-readiness.ts --release-batch-file=.release/zhivex-release-batch.json
+          bun run scripts/release/check-release-readiness.ts --release-batch-file=.release/zhivex-release-batch.json
 
       - name: Select prerelease batch
         if: inputs.channel == 'next'
         run: |
           mkdir -p .release
-          bun run scripts/check-release-readiness.ts --tag=next --release-batch-file=.release/zhivex-release-batch.json
+          bun run scripts/release/check-release-readiness.ts --tag=next --release-batch-file=.release/zhivex-release-batch.json
 
       - name: Pack immutable release tarballs
-        run: bun run scripts/release-artifacts.ts prepare --git-head="$GITHUB_SHA"
+        run: bun run scripts/release/release-artifacts.ts prepare --git-head="$GITHUB_SHA"
 
       - name: Bind release tarballs to SHA-512 checksums
         shell: bash
@@ -319,7 +319,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tags_json="$(bun scripts/collect-release-tags.ts --git-head="$GITHUB_SHA")"
+          tags_json="$(bun scripts/release/collect-release-tags.ts --git-head="$GITHUB_SHA")"
           echo "tags_json=$tags_json" >> "$GITHUB_OUTPUT"
           if [ "$tags_json" = "[]" ]; then
             echo "has_tags=false" >> "$GITHUB_OUTPUT"
@@ -471,10 +471,10 @@ jobs:
           shasum -a 512 -c .release/SHA512SUMS
 
       - name: Verify published versions, dist-tags, and provenance
-        run: bun run scripts/check-release-readiness.ts --postpublish --tag=${{ inputs.channel }} --release-batch-file=.release/zhivex-release-batch.json
+        run: bun run scripts/release/check-release-readiness.ts --postpublish --tag=${{ inputs.channel }} --release-batch-file=.release/zhivex-release-batch.json
 
       - name: Install published packages from the public registry
-        run: bun run scripts/install-published-release.ts --release-batch-file=.release/zhivex-release-batch.json
+        run: bun run scripts/release/install-published-release.ts --release-batch-file=.release/zhivex-release-batch.json
 
       - name: Warn when next lags latest
-        run: bun run scripts/align-next-dist-tag.ts
+        run: bun run scripts/release/align-next-dist-tag.ts

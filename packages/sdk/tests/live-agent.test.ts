@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createAgent, createTextMessage, runRealtimeDelegations, tool, type LanguageModel, type RealtimeConnection } from "../src/index.js";
 import { runRealtimeDelegations as coreBridge } from "@zhivex-ai/core";
 import { runRealtimeDelegations as agentsBridge } from "../../agents/src/realtime.js";
-import { connectOpenAILiveAgent } from "../../../examples/openai-live-agent.js";
+import { connectOpenAILiveAgent } from "../../../examples/providers/openai-live-agent.js";
 
 describe("public Live backend bridge", () => {
   it("exports one bridge and runs a Zhivex tool loop before returning a reviewed result", async () => {

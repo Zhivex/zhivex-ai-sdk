@@ -59,7 +59,7 @@ Unrecognized OpenAI and OpenRouter language model IDs use conservative capabilit
 
 Gateway applies catalog lifecycle before constructing candidate models across generation, streaming and agent operations. Deployment-scoped retirement overrides are explicit trusted configuration. Evidence routing uses task quality profiles instead of name heuristics; the legacy routing mode remains available, and adaptive routing continues to use measured signals. Detailed cost accounting and scalar rate budgets remain distinct contracts.
 
-The maintenance-only registry in `scripts/provider-registry.ts` generates CLI package/default metadata and catalog fragment composition. `bun run provider:check` verifies generated files and package inventories against Gateway IDs, factory exports and TypeScript references. Published packages do not load the registry. Versioning regenerates CLI versions from package manifests. See [model onboarding](./maintainers/MODEL_ONBOARDING.md) for the update workflow.
+The maintenance-only registry in `scripts/ci/provider-registry.ts` generates CLI package/default metadata and catalog fragment composition. `bun run provider:check` verifies generated files and package inventories against Gateway IDs, factory exports and TypeScript references. Published packages do not load the registry. Versioning regenerates CLI versions from package manifests. See [model onboarding](./maintainers/MODEL_ONBOARDING.md) for the update workflow.
 
 ## Documentation ownership
 
