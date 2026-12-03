@@ -2,9 +2,9 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const openrouterCatalogFragment = defineModelCatalogFragment({
   provider: "openrouter",
-  revision: "2026-10-26",
-  verifiedAt: "2026-10-26",
-  pricingEffectiveAt: "2026-10-26",
+  revision: "2026-12-03",
+  verifiedAt: "2026-12-03",
+  pricingEffectiveAt: "2026-12-03",
   sources: [
     "https://openrouter.ai/openai/gpt-6.1-terra",
     "https://openrouter.ai/api/v1/models",
@@ -14,6 +14,49 @@ export const openrouterCatalogFragment = defineModelCatalogFragment({
     "catalog-release:2026-08-16"
   ],
   entries: [
+    {
+      provider: "openrouter", modelId: "z-ai/glm-5.4",
+      contextWindowTokens: 1_048_576, contextWindowType: "combined",
+      evidence: {
+        contextWindowTokens: { source: "https://openrouter.ai/api/v1/models/z-ai/glm-5.4/endpoints", sourceType: "primary", verifiedAt: "2026-12-03" },
+        contextWindowType: { source: "https://openrouter.ai/api/v1/models/z-ai/glm-5.4/endpoints", sourceType: "primary", verifiedAt: "2026-12-03" },
+      },
+      inputCostPer1kTokens: 0.0014, cachedInputCostPer1kTokens: 0.00026, outputCostPer1kTokens: 0.0044,
+      pricingTerms: {
+        source: "https://openrouter.ai/api/v1/models/z-ai/glm-5.4/endpoints", verifiedAt: "2026-12-03",
+        notes: "Z.ai endpoint rates; other OpenRouter routes can differ."
+      },
+      recommendedFor: ["chat", "reasoning", "tools", "vision"]
+    },
+    {
+      provider: "openrouter", modelId: "stepfun/step-5",
+      contextWindowTokens: 1_000_000, contextWindowType: "combined", maxOutputTokens: 64_000,
+      evidence: {
+        contextWindowTokens: { source: "https://openrouter.ai/api/v1/models/stepfun/step-5/endpoints", sourceType: "primary", verifiedAt: "2026-12-03" },
+        contextWindowType: { source: "https://openrouter.ai/api/v1/models/stepfun/step-5/endpoints", sourceType: "primary", verifiedAt: "2026-12-03" },
+        maxOutputTokens: { source: "https://openrouter.ai/api/v1/models/stepfun/step-5/endpoints", sourceType: "primary", verifiedAt: "2026-12-03" },
+      },
+      inputCostPer1kTokens: 0.001, cachedInputCostPer1kTokens: 0.0001, outputCostPer1kTokens: 0.0027,
+      pricingTerms: { source: "https://openrouter.ai/api/v1/models/stepfun/step-5/endpoints", verifiedAt: "2026-12-03" },
+      recommendedFor: ["chat", "reasoning", "tools", "vision"]
+    },
+    {
+      provider: "openrouter", modelId: "openai/gpt-6.2-sol",
+      contextWindowTokens: 1_050_000, contextWindowType: "combined", maxOutputTokens: 128_000,
+      evidence: {
+        contextWindowTokens: { source: "https://openrouter.ai/api/v1/models/openai/gpt-6.2-sol/endpoints", sourceType: "primary", verifiedAt: "2026-12-03" },
+        contextWindowType: { source: "https://openrouter.ai/api/v1/models/openai/gpt-6.2-sol/endpoints", sourceType: "primary", verifiedAt: "2026-12-03" },
+        maxOutputTokens: { source: "https://openrouter.ai/api/v1/models/openai/gpt-6.2-sol/endpoints", sourceType: "primary", verifiedAt: "2026-12-03" },
+      },
+      inputCostPer1kTokens: 0.002, cachedInputCostPer1kTokens: 0.0001, cacheWriteCostPer1kTokens: 0.0025,
+      outputCostPer1kTokens: 0.01,
+      longContextPricing: { inputTokenThreshold: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 },
+      pricingTerms: {
+        source: "https://openrouter.ai/api/v1/models/openai/gpt-6.2-sol/endpoints", verifiedAt: "2026-12-03",
+        notes: "Standard route rates; service-tier routing can cost more."
+      },
+      recommendedFor: ["chat", "reasoning", "tools", "vision"]
+    },
     {
       "provider": "openrouter",
       "modelId": "openai/gpt-6.1-terra",

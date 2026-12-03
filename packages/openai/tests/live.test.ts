@@ -19,14 +19,22 @@ class Connection implements RealtimeConnection {
   async close() { this.closed = true; this.push(undefined); }
 }
 
-const setup = () => {
+const setup = (modelId = "gpt-live-1") => {
   const connection = new Connection();
   const factory = vi.fn(async () => connection);
   const provider = createOpenAI({ apiKey: "test-key", realtimeConnectionFactory: factory });
-  return { connection, factory, provider, model: provider.realtimeModel!("gpt-live-1") };
+  return { connection, factory, provider, model: provider.realtimeModel!(modelId) };
 };
 
 describe("GPT-Live client delegation", () => {
+  it("starts GPT-Live-1.1 on the dedicated transport", async () => {
+    const { connection, factory, model } = setup("gpt-live-1.1");
+    const session = await model.connect();
+    expect(factory.mock.calls[0]).toEqual(expect.arrayContaining(["wss://api.openai.com/v1/live/sessions"]));
+    expect(connection.sent[0]).toMatchObject({ type: "session.start", session: { model: "gpt-live-1.1" } });
+    await session.close();
+  });
+
   it("starts the dedicated endpoint without a model query and waits for acknowledgement", async () => {
     const { connection, factory, model } = setup();
     connection.autoStart = false;

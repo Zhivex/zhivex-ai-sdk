@@ -225,3 +225,25 @@ describe("Bedrock OpenAI-compatible Mantle runtime", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 });
+
+describe("Bedrock Ergo 1.0 on Responses", () => {
+  it("passes supported effort to the runtime endpoint and rejects unsupported effort or media", async () => {
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({
+      status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "ok" }] }]
+    }));
+    const model = createBedrock({
+      runtime: "openai", apiKey: "test", fetch: fetcher as typeof fetch,
+      baseURL: "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1"
+    })("global.amazon.ergo-1.0");
+    const messages = [{ role: "user" as const, parts: [{ type: "text" as const, text: "hello" }] }];
+    expect(model.capabilities).toMatchObject({ vision: false, reasoning: true, webSearch: false,
+      reasoningEfforts: ["low", "medium", "high", "xhigh", "max"] });
+    await expect(model.generate({ messages, reasoning: { effort: "medium" } })).resolves.toMatchObject({ text: "ok" });
+    expect(fetcher.mock.calls[0]?.[0]).toBe("https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1/responses");
+    expect(requestBody(fetcher)).toMatchObject({ model: "global.amazon.ergo-1.0", reasoning: { effort: "medium" } });
+    await expect(model.generate({ messages, reasoning: { effort: "none" } })).rejects.toThrow("supports low");
+    await expect(model.generate({ messages: [{ role: "user", parts: [{ type: "image", image: "https://example.com/image.png" }] }] }))
+      .rejects.toThrow("only supports text input");
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+});
