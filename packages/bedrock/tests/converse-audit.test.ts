@@ -477,3 +477,17 @@ describe("Bedrock Converse audit fixes", () => {
     });
   });
 });
+
+describe("Bedrock Ergo 1.0 on Converse", () => {
+  it.each(["global.amazon.ergo-1.0", "us.amazon.ergo-1.0"])("uses text-only profile %s", async (modelId) => {
+    sendMock.mockReset();
+    sendMock.mockResolvedValueOnce(textResponse("end_turn"));
+    const model = createBedrock({ region: "us-west-2" })(modelId);
+    expect(model.capabilities).toMatchObject({ vision: false, streaming: true, tools: true, reasoning: false });
+    await expect(generateText({ model, prompt: "hello" })).resolves.toMatchObject({ text: "ok" });
+    expect(commandInput()).toMatchObject({ modelId, messages: [{ role: "user", content: [{ text: "hello" }] }] });
+    await expect(model.generate({ messages: [{ role: "user", parts: [{ type: "image", image: "aW1hZ2U=", mediaType: "image/png" }] }] }))
+      .rejects.toThrow("only supports text input");
+    expect(sendMock).toHaveBeenCalledOnce();
+  });
+});
