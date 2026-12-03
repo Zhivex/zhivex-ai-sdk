@@ -4,13 +4,16 @@ This folder contains runnable TypeScript examples for the main public surfaces o
 
 ## Layout
 
-- `sdk/`: high-level SDK and core helpers, including `sdk/governed-quickstart.ts` (mock provider, no credentials)
+- `sdk/`: high-level SDK and core helpers, including `sdk/governed-quickstart.ts` (mock provider, no credentials) and `sdk/computer-use-qwen.ts`
 - `agents/`: agent-only facade examples for `@zhivex-ai/agents`
-- `providers/`: one quick-start per provider package
+- `providers/`: one quick-start per provider package, plus provider-specific recipes (`openai-live-agent.ts`, `search-sources.ts`)
 - `gateway/`: routing and fallback examples
 - `sandbox-docker/`: deterministic workspace-agent example for the experimental Docker execution environment
 - `client-approvals/`: offline server and React UI for AG-UI streams, client approval, and `useObject`
 - `next-runner/`: standalone Next.js App Router starter using `@zhivex-ai/react` with a bounded, persistent server-side Runner
+- `react-omni/`: React UI + server relay for Qwen multimodal uploads, approvals, replay, and realtime voice
+- `react-external-runtime/`: React UI wired to an external agent runtime endpoint
+- `openai-live-webrtc/`: browser WebRTC client and token server for GPT-Live
 - `migration/`: offline end-to-end script for the Vercel AI SDK Core migration guide
 - `_shared.ts`: tiny helpers used by the examples
 

@@ -29,4 +29,4 @@ Guides for adopting the SDK. The [provider compatibility matrix](./reference/PRO
 
 - [Architecture](./ARCHITECTURE.md) and [gateway agent composition decision](./adr/0002-gateway-agent-composition.md)
 - [Maintainer guides](./maintainers/README.md)
-- [Dated local gateway measurements](./benchmarks/2026-09-14/README.md)
+- [Performance](./PERFORMANCE.md) and [offline gateway benchmarks](./AGENTS_GATEWAY_BENCHMARK.md)

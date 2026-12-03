@@ -12,7 +12,7 @@ import {
 import { createGemini } from "../../gemini/src/index.js";
 import { createOpenAI } from "../../openai/src/index.js";
 import { createQwen, type QwenRegion } from "../../qwen/src/index.js";
-import { resolveAgentRealtimeCertificationConfig } from "../../../scripts/agent-realtime-certification-config.js";
+import { resolveAgentRealtimeCertificationConfig } from "../../../scripts/ci/agent-realtime-certification-config.js";
 
 const certification = resolveAgentRealtimeCertificationConfig();
 const describeCertification = certification.enabled

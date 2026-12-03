@@ -196,7 +196,7 @@ appends, input muting and graceful close with final usage. It requires a server
 `realtimeConnectionFactory` for authenticated headers. It does not expose managed
 Responses delegation, WebRTC or SIP, and does not use Realtime client secrets.
 See the [GPT-Live guide](../../docs/OPENAI_LIVE.md) and
-[Zhivex backend recipe](../../examples/openai-live-agent.ts). Existing Realtime
+[Zhivex backend recipe](../../examples/providers/openai-live-agent.ts). Existing Realtime
 models retain their turn-based protocol.
 
 `gpt-realtime-2.1` and `gpt-realtime-2.1-mini` use the GA Realtime tool shape and support image input. A stable `providerOptions.safety_identifier` is sent as the `OpenAI-Safety-Identifier` header for both server WebSocket sessions and browser client-secret creation.

@@ -139,7 +139,7 @@ chat catalog prices. This implementation deliberately does not encode a universa
 all-in rate.
 
 Qwen's [native Decision API](https://docs.qwencloud.com/api-reference/decision-model-api)
-and the existing [Qwen validation evidence](./QWEN_CLOUD_DECISION.md) describe
+and the existing [Qwen validation evidence](./providers/qwen/QWEN_CLOUD_DECISION.md) describe
 `state`, named `choice`/`noul`/`score` questions, distributions and native metadata.
 Endpoint availability is account-specific; no alternate Qwen hostname is selected
 automatically. The portable adapter is tested against those native fixtures.

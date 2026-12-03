@@ -9,7 +9,7 @@ full-duplex models because its lifecycle requires response-completion events.
 
 ## Connect and run a backend
 
-See the [application recipe](../examples/openai-live-agent.ts) for a bridge to
+See the [application recipe](../examples/providers/openai-live-agent.ts) for a bridge to
 `runAgent()` with an explicit result-review callback. The backend can use any
 Zhivex language model and retains its own tools, permissions, guardrails, memory,
 and durable task state. `runRealtimeDelegations` is exported by core, SDK, and
@@ -131,7 +131,7 @@ authenticated provider certification or a guarantee of microphone/playback quali
 
 ### Authenticated smoke: September 12, 2026
 
-The [recorded real API smoke](openai-live-smoke-2026-09-12.json) passed on the
+The recorded real API smoke passed on the
 uncommitted implementation, with source hashes recorded in the report. A locally
 synthesized English question was streamed as PCM16/24kHz. GPT-Live transcribed it,
 issued one client delegation, returned audio and the transcript “Sure, checking
@@ -143,7 +143,7 @@ interruptions under load, WebRTC, SIP or a published npm artifact.
 Repeat with a non-empty synthetic mono PCM16/24kHz file of at most 15 seconds:
 
 ```bash
-ZHIVEX_OPENAI_LIVE_SMOKE=1 ZHIVEX_LIVE_PCM_PATH=/absolute/path/input.pcm bun run scripts/openai-live-smoke.ts
+ZHIVEX_OPENAI_LIVE_SMOKE=1 ZHIVEX_LIVE_PCM_PATH=/absolute/path/input.pcm bun run scripts/smoke/openai-live-smoke.ts
 ```
 
 The script uses `OPENAI_API_KEY`, runs a paid session of approximately 22 seconds,
@@ -152,7 +152,7 @@ enforces a 60-second transport deadline, and writes the latest result to
 
 ### Authenticated Qwen agent smoke: September 12, 2026
 
-The [real Qwen agent smoke](openai-live-qwen-smoke-2026-09-12.json) also passed.
+The real Qwen agent smoke also passed.
 GPT-Live delegated the spoken request to `runAgent` using `qwen3.8-flash` with
 thinking disabled and automatic tool selection. Qwen called the local read-only
 `get_verification_code` tool once, then returned its randomly selected code in a
@@ -162,7 +162,7 @@ violet nine.” Backend execution took 3,934 ms; Qwen reported 2,969 input token
 (including 1,024 cached) and 21 output tokens. Live acknowledged 35 seconds of usage.
 
 ```bash
-ZHIVEX_OPENAI_LIVE_SMOKE=1 ZHIVEX_LIVE_BACKEND=qwen ZHIVEX_LIVE_PCM_PATH=/absolute/path/input.pcm bun run scripts/openai-live-smoke.ts
+ZHIVEX_OPENAI_LIVE_SMOKE=1 ZHIVEX_LIVE_BACKEND=qwen ZHIVEX_LIVE_PCM_PATH=/absolute/path/input.pcm bun run scripts/smoke/openai-live-smoke.ts
 ```
 
 This mode additionally requires `QWEN_API_KEY` or `DASHSCOPE_API_KEY`, honors
@@ -174,7 +174,7 @@ real interruption/disconnect recovery, load, or a published npm artifact.
 
 ### Real cancellation and transport failure smoke
 
-The [fault-injection record](openai-live-fault-smoke-2026-09-12.json) includes the
+The fault-injection record included the
 initial incomplete attempt and successful interruption/disconnect runs.
 A spoken cancellation arrived while a real Qwen tool was deliberately delayed.
 An explicit application task revision suppressed the obsolete result; GPT-Live
@@ -188,8 +188,8 @@ applications must own operation permissions, idempotency and compensation.
 Reconnection remains an application responsibility and was not certified here.
 
 ```bash
-ZHIVEX_OPENAI_LIVE_SMOKE=1 ZHIVEX_LIVE_PCM_PATH=/absolute/path/request.pcm ZHIVEX_LIVE_CANCEL_PCM_PATH=/absolute/path/cancel.pcm bun run scripts/openai-live-fault-smoke.ts interruption
-ZHIVEX_OPENAI_LIVE_SMOKE=1 ZHIVEX_LIVE_PCM_PATH=/absolute/path/request.pcm bun run scripts/openai-live-fault-smoke.ts disconnect
+ZHIVEX_OPENAI_LIVE_SMOKE=1 ZHIVEX_LIVE_PCM_PATH=/absolute/path/request.pcm ZHIVEX_LIVE_CANCEL_PCM_PATH=/absolute/path/cancel.pcm bun run scripts/smoke/openai-live-fault-smoke.ts interruption
+ZHIVEX_OPENAI_LIVE_SMOKE=1 ZHIVEX_LIVE_PCM_PATH=/absolute/path/request.pcm bun run scripts/smoke/openai-live-fault-smoke.ts disconnect
 ```
 
 Use the request “Please ask the backend for the verification code and tell me its

@@ -68,5 +68,5 @@ The relay suite streams it in 100 ms chunks, waits for server VAD, checks the tr
 and audio response. Without this optional fixture it only verifies silent input acceptance,
 text-to-speech, active cancellation and session reuse. Use synthetic or authorized speech.
 
-See [recorded live results](../../docs/REACT_QWEN_LIVE.md). Chromium screenshots are saved
+See [recorded live results](../../docs/providers/qwen/REACT_QWEN_LIVE.md). Chromium screenshots are saved
 under `.cache/react-live-results`; credentials and full provider payloads are not recorded.

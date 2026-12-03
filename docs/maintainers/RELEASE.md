@@ -46,7 +46,7 @@ Missing credentials are reported as skipped, not passed. Save the report in rele
 
 CI and release validation use `bun run audit:dependencies`. The temporary Bun patch for `picomatch@4.0.7` rejects repeating extended globs in the development toolchain. The audit verifies the installed patch and development-only scope before excluding [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) from the Bun result. Once npm publishes a fixed version, upgrade the lockfile and remove the patch and its audit checks.
 
-CI also runs `node scripts/package-manager-consumer-smoke.mjs <npm|pnpm|yarn|bun>` with pinned manager versions. Before publication, its temporary loopback registry serves only the exact packed `@zhivex-ai` batch, retaining package manifests, internal ranges and artifact hashes. Other dependencies still come from npm. A missing or incompatible internal candidate fails installation rather than falling back to an older published SDK package. Runtime smoke tests use deterministic providers. After publication, use `--registry=public` to validate transitive resolution against npm instead of the candidate registry.
+CI also runs `node scripts/smoke/package-manager-consumer-smoke.mjs <npm|pnpm|yarn|bun>` with pinned manager versions. Before publication, its temporary loopback registry serves only the exact packed `@zhivex-ai` batch, retaining package manifests, internal ranges and artifact hashes. Other dependencies still come from npm. A missing or incompatible internal candidate fails installation rather than falling back to an older published SDK package. Runtime smoke tests use deterministic providers. After publication, use `--registry=public` to validate transitive resolution against npm instead of the candidate registry.
 
 For a quick manual inspection of individual package contents without writing tarballs:
 
@@ -76,13 +76,13 @@ bun run smoke:packages
 git status --short
 ```
 
-`bun run version-packages` also synchronizes the standalone Next.js starter pins for SDK, OpenAI, and React, the provider registry, and Bun workspace snapshots with the generated package versions. The snapshot synchronizer updates only workspace versions and internal ranges, preserving external resolutions byte for byte; external dependency or inventory changes require a real Bun lockfile regeneration. Run `bun run lock:check` to detect stale snapshots even when a frozen install accepts them. Review that diff and rerun `docs:check` and the internal Core range tests after versioning; providers that import new Core helpers must require the version that introduced them. For an already versioned, unpublished batch with stale snapshots, run `bun scripts/sync-lock-workspaces.ts` without repeating Changesets.
+`bun run version-packages` also synchronizes the standalone Next.js starter pins for SDK, OpenAI, and React, the provider registry, and Bun workspace snapshots with the generated package versions. The snapshot synchronizer updates only workspace versions and internal ranges, preserving external resolutions byte for byte; external dependency or inventory changes require a real Bun lockfile regeneration. Run `bun run lock:check` to detect stale snapshots even when a frozen install accepts them. Review that diff and rerun `docs:check` and the internal Core range tests after versioning; providers that import new Core helpers must require the version that introduced them. For an already versioned, unpublished batch with stale snapshots, run `bun scripts/release/sync-lock-workspaces.ts` without repeating Changesets.
 
 Push the committed release source to `main`, then dispatch `.github/workflows/release.yml` with channel `latest`. The `validate` job has no OIDC permission: it checks out immutable committed source, installs dependencies without lifecycle scripts, scans for recognized secret signatures, repeats audit/typecheck/test/build and the packed Node consumer smoke, then produces the exact release batch as commit-bound SHA-512 tarballs. The separate `publish` job is the only OIDC trust boundary. It does not check out the repository, install dependencies, or run repository scripts. It downloads the validated tarballs, checks `SHA512SUMS`, revalidates the manifest and batch inside the workflow, and publishes those tarballs with `npm publish --tag` and `--provenance`. Channel `latest` and channel `next` are selected in that same publish step. The workflow does not run `npm dist-tag`. Package tags are pushed only after npm integrity, dist-tags, and the signed SLSA provenance subject and source commit match the release. `gitHead` is also checked when npm provides it. After `publish` succeeds, `verify_public` checks the same versions, dist-tags, and provenance again from the public registry, then installs the published batch with retries. That job has `contents: read` only: no `npm` environment, no OIDC token, and no token that can publish or move dist-tags.
 
 Tag discovery comes from npm metadata rather than only from tags created inside the current runner. This lets a safe rerun recover every tag from a partially successful publish while excluding unchanged packages from older commits.
 
-There is no local publish command. `scripts/release-artifacts.ts publish` refuses to run, including inside the OIDC job. That job publishes the already validated tarballs directly with `npm publish --tag latest` or `npm publish --tag next` plus `--provenance`. Tag collection runs only after `verify_public` succeeds. That job checks out source and has no OIDC token. `push_tags` depends on collection, so package tags and the GitHub release are pushed only after public verification passes. Do not add `NPM_TOKEN` to the workflow. If authentication fails, fix the npm trusted-publisher configuration and rerun the workflow; do not publish individual dependent packages around the failed batch.
+There is no local publish command. `scripts/release/release-artifacts.ts publish` refuses to run, including inside the OIDC job. That job publishes the already validated tarballs directly with `npm publish --tag latest` or `npm publish --tag next` plus `--provenance`. Tag collection runs only after `verify_public` succeeds. That job checks out source and has no OIDC token. `push_tags` depends on collection, so package tags and the GitHub release are pushed only after public verification passes. Do not add `NPM_TOKEN` to the workflow. If authentication fails, fix the npm trusted-publisher configuration and rerun the workflow; do not publish individual dependent packages around the failed batch.
 
 Before the first OIDC release, configure every `@zhivex-ai/*` package on npm with this trusted publisher:
 
@@ -137,7 +137,7 @@ New changesets belong directly in `.changeset/`. After `version`, Changesets mov
 consumed changesets to `.changeset/pre/` and retains them for the eventual stable
 changelog. Do not move those consumed files back or reconstruct the v2 state.
 See the [Changesets prerelease guide](https://changesets.dev/guide/prereleases#manage-prerelease-changesets).
-`scripts/prerelease-lifecycle.test.ts` verifies `next.0` → `next.1` → stable using
+`scripts/release/prerelease-lifecycle.test.ts` verifies `next.0` → `next.1` → stable using
 the installed CLI in a temporary workspace, without publishing anything.
 
 ```bash
@@ -182,10 +182,10 @@ The prerelease version should be under `next`, not `latest`.
 
 `next` means the current prerelease channel. It exists while `changeset pre enter next` is in effect and channel `next` publishes `-next.N` versions. After `bunx changeset pre exit` and a stable publish, `next` stays on the last prerelease. That tag can be older than `latest`, so `bun add @zhivex-ai/sdk@next` can install a downgrade. `bun run release:check` warns when this happens and does not fail the publish: the pending stable batch must still be able to ship, and channel `next` cannot republish a stable version (`stable versions must publish to the latest dist-tag`).
 
-`scripts/align-next-dist-tag.ts` is the same warning as a read-only registry check. `verify_public` runs it after publication, without OIDC. It prints the packages whose `next` tag is older than `latest` and exits successfully. It does not add, remove, or retarget dist-tags. A registry read failure in this check is also a warning. A higher prerelease, such as `1.33.0-next.0` while `latest` is `1.32.0`, is left alone because it is not older than `latest`.
+`scripts/release/align-next-dist-tag.ts` is the same warning as a read-only registry check. `verify_public` runs it after publication, without OIDC. It prints the packages whose `next` tag is older than `latest` and exits successfully. It does not add, remove, or retarget dist-tags. A registry read failure in this check is also a warning. A higher prerelease, such as `1.33.0-next.0` while `latest` is `1.32.0`, is left alone because it is not older than `latest`.
 
 ```bash
-bun run scripts/align-next-dist-tag.ts
+bun run scripts/release/align-next-dist-tag.ts
 ```
 
 Removing a stale `next` tag is a separate maintainer action on npm, outside GitHub Actions, and only after the release freeze. Do not add `NPM_TOKEN` to the workflow to do it. Removal makes `@next` uninstallable until the next prerelease:

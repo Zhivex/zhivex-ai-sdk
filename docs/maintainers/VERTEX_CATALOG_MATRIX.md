@@ -2,7 +2,7 @@
 
 Inventory revision: 2026-10-20. Entries: 70.
 
-Generated with `bun scripts/vertex-catalog-audit.ts`. Capabilities come from the
+Generated with `bun scripts/smoke/vertex/vertex-catalog-audit.ts`. Capabilities come from the
 adapter factories, not from the catalog. This is an offline routing/contract
 audit, not proof of model access, live behavior or complete platform coverage.
 

@@ -24,8 +24,7 @@ bun run runner.ts
 The consumer needs `package.json`, `bun.lock`, Node, and permission to bind a
 loopback HTTP socket. Default matrix: 10 cases × 3 repetitions × A3/A4 = 60.
 `CASES=1 REPETITIONS=1` runs a pilot. Output is written under `runs/`, with
-`latest-zhivex.json` pointing to the finished run. The checked-in `evidence/`
-contains final results, summary, and artifact/runtime/code hashes. This is an
+`latest-zhivex.json` pointing to the finished run. This is an
 offline correctness fixture; it does not certify live providers or npm publication.
 The task outcome supplements the independent order/attempt oracle. Mutant POST
 attempts are counted independently of the service's own idempotency protection.
