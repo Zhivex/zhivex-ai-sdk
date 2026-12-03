@@ -2,9 +2,9 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const vertexCatalogFragment = defineModelCatalogFragment({
   provider: "vertex",
-  revision: "2026-11-18",
-  verifiedAt: "2026-10-20",
-  pricingEffectiveAt: "2026-08-30",
+  revision: "2026-12-03",
+  verifiedAt: "2026-12-03",
+  pricingEffectiveAt: "2026-12-01",
   sources: [
     "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon",
     "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen",
@@ -135,11 +135,10 @@ export const vertexCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "vertex",
       "modelId": "gemini-4-argon",
-      // Current introductory price through 2026-11-30. The catalog stores one rate;
-      // from 2026-12-01 the published price is $4/$20 per 1M tokens and $0.20 cached.
-      "inputCostPer1kTokens": 0.002,
-      "cachedInputCostPer1kTokens": 0.0001,
-      "outputCostPer1kTokens": 0.01,
+      pricingTerms: { source: "https://cloud.google.com/model-garden/pricing", verifiedAt: "2026-12-03", notes: "Global endpoint standard rates since December 1; regional rates differ." },
+      "inputCostPer1kTokens": 0.004,
+      "cachedInputCostPer1kTokens": 0.0002,
+      "outputCostPer1kTokens": 0.02,
       "recommendedFor": [
         "chat",
         "reasoning",

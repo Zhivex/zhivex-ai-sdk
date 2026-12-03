@@ -16,18 +16,18 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ai-sdk/react": "4.0.177",
+    "@ai-sdk/react": "4.0.188",
     "@zhivex-ai/openai": "0.19.0",
     "@zhivex-ai/react": "0.10.0",
-    "@zhivex-ai/sdk": "1.41.0",
-    "ai": "7.0.173",
+    "@zhivex-ai/sdk": "1.41.1",
+    "ai": "7.0.183",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
-    "@types/react": "19.3.0",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "typescript": "7.0.2"
   }
