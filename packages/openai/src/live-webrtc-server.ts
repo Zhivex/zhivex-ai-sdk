@@ -30,7 +30,7 @@ const headers = (options: OpenAILiveServerOptions) => {
 /** Experimental trusted-server SDP exchange. One request, no retries. */
 export async function experimentalCreateOpenAILiveWebRTCSession(options: OpenAILiveWebRTCCreateOptions): Promise<OpenAILiveWebRTCAnswer> {
   const modelId = options.modelId ?? "gpt-live-1";
-  if (!isOpenAILiveModel(modelId)) throw new ConfigurationError("A supported GPT-Live-1 model is required.");
+  if (!isOpenAILiveModel(modelId)) throw new ConfigurationError("A supported GPT-Live model is required.");
   const config = resolveLiveWebRTCConfig(options.session);
   const requestHeaders = headers(options);
   const body = JSON.stringify({ session: {
@@ -73,7 +73,7 @@ export interface OpenAILiveAttachOptions extends OpenAILiveServerOptions, Realti
 /** Experimental sideband for runRealtimeDelegations. Does not start another paid session. */
 export async function experimentalAttachOpenAILiveSession(options: OpenAILiveAttachOptions) {
   const modelId = options.modelId ?? "gpt-live-1";
-  if (!isOpenAILiveModel(modelId)) throw new ConfigurationError("A supported GPT-Live-1 model is required.");
+  if (!isOpenAILiveModel(modelId)) throw new ConfigurationError("A supported GPT-Live model is required.");
   const config = resolveLiveWebRTCConfig(options.session);
   const url = assertTrustedEndpoint(`wss://api.openai.com/v1/live/sessions/${encodeURIComponent(liveSessionId(options.sessionId))}/attach`, {
     label: "OpenAI Live sideband", protocols: ["wss"], allowedHosts: ["api.openai.com"]

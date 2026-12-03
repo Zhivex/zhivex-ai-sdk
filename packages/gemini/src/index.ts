@@ -15,6 +15,7 @@ import {
   capabilities,
   groundedCapabilities,
   imageGenerationCapabilities,
+  isGemini4LiveModel,
   isGeminiLiveTranslateModel,
   isGeminiLiveTranscribeModel,
   musicGenerationCapabilities,
@@ -750,20 +751,25 @@ const mapRealtimeTranscriptionConfig = (value: boolean | Record<string, unknown>
   return value && typeof value === "object" && !Array.isArray(value) ? value : undefined;
 };
 
-const mapRealtimeThinkingConfig = (config: RealtimeSessionConfig) => {
+const isGemini4LiveBackgroundReasoning = (modelId: string, config: RealtimeSessionConfig) =>
+  isGemini4LiveModel(modelId) && ["low", "medium", "high"].some((effort) => effort === config.reasoning?.effort);
+
+const mapRealtimeThinkingConfig = (config: RealtimeSessionConfig, modelId: string) => {
   if (!config.reasoning) {
     return undefined;
   }
 
   const thinkingConfig = {
-    ...(config.reasoning.effort ? { thinkingLevel: config.reasoning.effort } : {}),
+    ...(config.reasoning.effort ? { thinkingLevel: isGemini4LiveModel(modelId) ? config.reasoning.effort.toUpperCase() : config.reasoning.effort } : {}),
     ...(config.reasoning.budgetTokens !== undefined ? { thinkingBudget: config.reasoning.budgetTokens } : {}),
     ...(config.reasoning.includeThoughts !== undefined ? { includeThoughts: config.reasoning.includeThoughts } : {})
   };
   return Object.keys(thinkingConfig).length ? thinkingConfig : undefined;
 };
 
-const mapRealtimeTranslationConfig = (config: RealtimeSessionConfig) => {
+const isGemini4LiveTranslateModel = (modelId: string) => modelId.trim().toLowerCase() === "gemini-4-live-translate";
+
+const mapRealtimeTranslationConfig = (config: RealtimeSessionConfig, modelId: string) => {
   const providerTranslationConfig =
     config.providerOptions &&
     typeof config.providerOptions.translationConfig === "object" &&
@@ -775,7 +781,7 @@ const mapRealtimeTranslationConfig = (config: RealtimeSessionConfig) => {
   const translationConfig = {
     ...providerTranslationConfig,
     ...(config.translation?.targetLanguage ? { targetLanguageCode: config.translation.targetLanguage } : {}),
-    ...(config.translation?.sourceLanguage ? { sourceLanguageCode: config.translation.sourceLanguage } : {})
+    ...(!isGemini4LiveTranslateModel(modelId) && config.translation?.sourceLanguage ? { sourceLanguageCode: config.translation.sourceLanguage } : {})
   };
 
   return Object.keys(translationConfig).length ? translationConfig : undefined;
@@ -788,32 +794,40 @@ const assertGeminiRealtimeTranslateConfig = (config: RealtimeSessionConfig, mode
 
   if (config.mode && config.mode !== "translation") {
     throw new UnsupportedFeatureError(
-      'Model "gemini/gemini-3.5-live-translate-preview" only supports realtime translation mode.'
+      `Model "gemini/${modelId}" only supports realtime translation mode.`
     );
   }
 
   if (!config.translation?.targetLanguage) {
     throw new UnsupportedFeatureError(
-      'Model "gemini/gemini-3.5-live-translate-preview" requires "translation.targetLanguage".'
+      `Model "gemini/${modelId}" requires "translation.targetLanguage".`
     );
   }
 
   const tools = toToolSet(config.tools);
   if (tools && Object.keys(tools).length > 0) {
     throw new UnsupportedFeatureError(
-      'Model "gemini/gemini-3.5-live-translate-preview" does not support realtime tools.'
+      `Model "gemini/${modelId}" does not support realtime tools.`
     );
   }
 
   if (config.reasoning) {
     throw new UnsupportedFeatureError(
-      'Model "gemini/gemini-3.5-live-translate-preview" does not support realtime reasoning.'
+      `Model "gemini/${modelId}" does not support realtime reasoning.`
     );
   }
 
-  if (config.instructions || config.translation?.instructions) {
+  if (isGemini4LiveTranslateModel(modelId)) {
+    const raw = config.providerOptions;
+    if (config.translation?.sourceLanguage) {
+      throw new UnsupportedFeatureError("Gemini 4 Live Translate detects the source language automatically.");
+    }
+    if (raw?.tools !== undefined || raw?.generationConfig !== undefined || raw?.generation_config !== undefined) {
+      throw new UnsupportedFeatureError("Configure Gemini 4 Live Translate through the shared session fields.");
+    }
+  } else if (config.instructions || config.translation?.instructions) {
     throw new UnsupportedFeatureError(
-      'Model "gemini/gemini-3.5-live-translate-preview" does not support realtime system instructions.'
+      `Model "gemini/${modelId}" does not support realtime system instructions.`
     );
   }
 };
@@ -868,6 +882,20 @@ const assertGeminiRealtimeConfig = (config: RealtimeSessionConfig, modelId: stri
     );
   }
 
+  if (isGemini4LiveModel(modelId)) {
+    const { effort, budgetTokens, includeThoughts } = config.reasoning ?? {};
+    if ((effort !== undefined && !["minimal", "low", "medium", "high"].includes(effort)) || budgetTokens !== undefined) {
+      throw new UnsupportedFeatureError("Gemini 4 Live supports minimal, low, medium, or high effort, not thinking budgets.");
+    }
+    if (includeThoughts === true && !isGemini4LiveBackgroundReasoning(modelId, config)) {
+      throw new UnsupportedFeatureError("Gemini 4 Live thought summaries require low, medium, or high effort.");
+    }
+    const raw = config.providerOptions;
+    if (raw?.tools !== undefined || raw?.generationConfig !== undefined || raw?.generation_config !== undefined) {
+      throw new UnsupportedFeatureError("Configure Gemini 4 Live tools and reasoning through the shared session fields.");
+    }
+  }
+
   if (isGemini38LiveModel(modelId)) {
     const raw = config.providerOptions as Record<string, any> | undefined;
     const reasoning = config.reasoning;
@@ -900,7 +928,7 @@ const assertGeminiRealtimeConfig = (config: RealtimeSessionConfig, modelId: stri
 
 const mapLiveTools = (config: RealtimeSessionConfig, modelId: string) => {
   const tools = mapTools(toToolSet(config.tools));
-  if (!isGemini38LiveModel(modelId)) return tools;
+  if (!isGemini38LiveModel(modelId) && !isGemini4LiveBackgroundReasoning(modelId, config)) return tools;
   return tools?.map((entry) => "functionDeclarations" in entry ? {
     ...entry,
     functionDeclarations: (entry.functionDeclarations as Record<string, unknown>[]).map((declaration) => ({
@@ -909,55 +937,62 @@ const mapLiveTools = (config: RealtimeSessionConfig, modelId: string) => {
   } : entry);
 };
 
-const geminiRealtimeSetup = (config: RealtimeSessionConfig, modelId: string) => ({
-  setup: {
-    model: `models/${modelId}`,
-    generationConfig: {
-      responseModalities: [isGeminiLiveTranscribeModel(modelId) ? "TEXT" : "AUDIO"],
-      ...(config.voice
-        ? {
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName: config.voice
+const geminiRealtimeSetup = (config: RealtimeSessionConfig, modelId: string) => {
+  const translationConfig = mapRealtimeTranslationConfig(config, modelId);
+  const thinkingConfig = mapRealtimeThinkingConfig(config, modelId);
+  const translate4 = isGemini4LiveTranslateModel(modelId);
+  const instructions = translate4 ? config.translation?.instructions ?? config.instructions : config.instructions;
+  return {
+    setup: {
+      model: `models/${modelId}`,
+      generationConfig: {
+        responseModalities: [isGeminiLiveTranscribeModel(modelId) ? "TEXT" : "AUDIO"],
+        ...(config.voice
+          ? {
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: config.voice
+                  }
                 }
               }
             }
+          : {}),
+        ...(thinkingConfig ? { thinkingConfig } : {}),
+        ...(translate4 && translationConfig ? { translationConfig } : {})
+      },
+      ...(!translate4 && translationConfig ? { translationConfig } : {}),
+      ...(mapRealtimeTranscriptionConfig(
+        config.inputAudioTranscription ??
+          (config.inputTranscription || isGeminiLiveTranscribeModel(modelId) ? true : undefined)
+      )
+        ? {
+            inputAudioTranscription: mapRealtimeTranscriptionConfig(
+              config.inputAudioTranscription ??
+                (config.inputTranscription || isGeminiLiveTranscribeModel(modelId) ? true : undefined)
+            )
           }
         : {}),
-      ...(mapRealtimeThinkingConfig(config) ? { thinkingConfig: mapRealtimeThinkingConfig(config) } : {})
-    },
-    ...(mapRealtimeTranslationConfig(config) ? { translationConfig: mapRealtimeTranslationConfig(config) } : {}),
-    ...(mapRealtimeTranscriptionConfig(
-      config.inputAudioTranscription ??
-        (config.inputTranscription || isGeminiLiveTranscribeModel(modelId) ? true : undefined)
-    )
-      ? {
-          inputAudioTranscription: mapRealtimeTranscriptionConfig(
-            config.inputAudioTranscription ??
-              (config.inputTranscription || isGeminiLiveTranscribeModel(modelId) ? true : undefined)
-          )
-        }
-      : {}),
-    ...(mapRealtimeTranscriptionConfig(config.outputAudioTranscription)
-      ? { outputAudioTranscription: mapRealtimeTranscriptionConfig(config.outputAudioTranscription) }
-      : {}),
-    ...(config.mediaResolution ? { mediaResolution: config.mediaResolution } : {}),
-    ...(config.affectiveDialog !== undefined ? { enableAffectiveDialog: config.affectiveDialog } : {}),
-    ...(config.proactiveAudio !== undefined ? { proactivity: { proactiveAudio: config.proactiveAudio } } : {}),
-    ...(config.instructions
-      ? {
-          systemInstruction: {
-            parts: [{ text: config.instructions }]
+      ...(mapRealtimeTranscriptionConfig(config.outputAudioTranscription)
+        ? { outputAudioTranscription: mapRealtimeTranscriptionConfig(config.outputAudioTranscription) }
+        : {}),
+      ...(config.mediaResolution ? { mediaResolution: config.mediaResolution } : {}),
+      ...(config.affectiveDialog !== undefined ? { enableAffectiveDialog: config.affectiveDialog } : {}),
+      ...(config.proactiveAudio !== undefined ? { proactivity: { proactiveAudio: config.proactiveAudio } } : {}),
+      ...(instructions
+        ? {
+            systemInstruction: {
+              parts: [{ text: instructions }]
+            }
           }
-        }
-      : {}),
-    ...(config.toolChoice !== "none" && mapLiveTools(config, modelId)
-      ? { tools: mapLiveTools(config, modelId) }
-      : {}),
-    ...mapRealtimeProviderOptions(config.providerOptions as Record<string, unknown> | undefined)
-  }
-});
+        : {}),
+      ...(config.toolChoice !== "none" && mapLiveTools(config, modelId)
+        ? { tools: mapLiveTools(config, modelId) }
+        : {}),
+      ...mapRealtimeProviderOptions(config.providerOptions as Record<string, unknown> | undefined)
+    }
+  };
+};
 
 const parseGeminiRealtimeEvent = (payload: Record<string, unknown>): RealtimeEvent[] => {
   if ("setupComplete" in payload) {
@@ -1152,7 +1187,7 @@ const parseGeminiRealtimeEvent = (payload: Record<string, unknown>): RealtimeEve
   return [];
 };
 
-const createGeminiRealtimeEventParser = (modelId?: string) => {
+const createGeminiRealtimeEventParser = (backgroundReasoning: () => boolean) => {
   let interactionStatus: unknown;
   let outputTranscript = "";
 
@@ -1169,13 +1204,13 @@ const createGeminiRealtimeEventParser = (modelId?: string) => {
     if (content && (payload.toolCall || payload.tool_call)) {
       parsed.push(...parseGeminiRealtimeEvent({ toolCall: payload.toolCall ?? payload.tool_call }));
     }
-    if (modelId && isGemini38ThinkingModel(modelId) && status === "IDLE" &&
+    if (backgroundReasoning() && status === "IDLE" &&
       !parsed.some((event) => event.type === "realtime-response-complete")) {
       parsed.push({ type: "realtime-response-complete", reason: "interaction-idle" });
     }
     for (const event of parsed) {
       // Extended Thinking may finish a spoken fragment while work continues.
-      if (modelId && isGemini38ThinkingModel(modelId) && event.type === "realtime-response-complete" && interactionStatus !== "IDLE") continue;
+      if (backgroundReasoning() && event.type === "realtime-response-complete" && interactionStatus !== "IDLE") continue;
       if (event.type === "realtime-transcript" && event.role === "assistant") {
         if (event.isFinal) {
           const completeText = event.text.startsWith(outputTranscript)
@@ -3020,6 +3055,7 @@ class GeminiRealtimeModel implements RealtimeModel {
       geminiRealtimeHeaders(providerOptions),
       options
     );
+    let sessionConfig = config;
     const session = new CallbackRealtimeSession({
       provider: this.provider,
       modelId: this.modelId,
@@ -3028,7 +3064,9 @@ class GeminiRealtimeModel implements RealtimeModel {
       connection,
       initializationTimeoutMs: options?.timeoutMs,
       callbacks: {
-        parseEvent: createGeminiRealtimeEventParser(this.modelId),
+        parseEvent: createGeminiRealtimeEventParser(() =>
+          isGemini38ThinkingModel(this.modelId) || isGemini4LiveBackgroundReasoning(this.modelId, sessionConfig)
+        ),
         isReadyPayload: (payload) => "setupComplete" in payload || "setup_complete" in payload,
         buildAudioPayloads: (frame) => [
           {
@@ -3079,22 +3117,23 @@ class GeminiRealtimeModel implements RealtimeModel {
             }
           ];
         },
-        buildToolResultPayloads: (result) => [
-          {
-            toolResponse: {
-              functionResponses: [
-                {
-                  id: result.toolCallId,
-                  name: result.toolName,
-                  response: toolResultPayload(result)
-                }
-              ]
-            }
+        buildToolResultPayloads: (result) => {
+          if (isGeminiLiveTranslateModel(this.modelId) || isGeminiLiveTranscribeModel(this.modelId)) {
+            throw new UnsupportedFeatureError(`Model "gemini/${this.modelId}" does not support realtime tools.`);
           }
-        ],
-        buildUpdatePayloads: (sessionConfig) => {
-          assertGeminiRealtimeConfig(sessionConfig, this.modelId);
-          return [geminiRealtimeSetup(sessionConfig, this.modelId)];
+          return [{ toolResponse: { functionResponses: [{
+            id: result.toolCallId,
+            name: result.toolName,
+            response: toolResultPayload(result)
+          }] } }];
+        },
+        buildUpdatePayloads: (nextConfig) => {
+          if (isGemini4LiveTranslateModel(this.modelId)) {
+            throw new UnsupportedFeatureError("Gemini 4 Live Translate session settings can only be configured on connect.");
+          }
+          assertGeminiRealtimeConfig(nextConfig, this.modelId);
+          sessionConfig = nextConfig;
+          return [geminiRealtimeSetup(nextConfig, this.modelId)];
         },
         buildInitialPayloads: (sessionConfig) => {
           assertGeminiRealtimeConfig(sessionConfig, this.modelId);

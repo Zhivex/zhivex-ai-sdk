@@ -108,13 +108,17 @@ const baseCapabilities: ModelCapabilities = {
 const isGLM53 = (modelId: string) => modelId.toLowerCase() === "glm-5.3";
 const isGLM53Flash = (modelId: string) => /^glm-5\.3-flash(?:x(?:-legal)?)?$/.test(modelId.toLowerCase());
 const isGLM53Family = (modelId: string) => isGLM53(modelId) || isGLM53Flash(modelId);
+const isGLM54 = (modelId: string) => modelId.toLowerCase() === "glm-5.4";
+const isAlwaysThinking = (modelId: string) => isGLM53Family(modelId) || isGLM54(modelId);
+const supportsVision = (modelId: string) => isGLM53Flash(modelId) || isGLM54(modelId);
+
 const isGLM52 = (modelId: string) => modelId.toLowerCase() === "glm-5.2";
 
 const capabilitiesForModel = (modelId: string): ModelCapabilities => ({
   ...baseCapabilities,
-  vision: isGLM53Flash(modelId),
-  reasoning: isGLM53Family(modelId) || isGLM52(modelId),
-  reasoningEfforts: isGLM53Family(modelId)
+  vision: supportsVision(modelId),
+  reasoning: isAlwaysThinking(modelId) || isGLM52(modelId),
+  reasoningEfforts: isAlwaysThinking(modelId)
     ? ["low", "high", "max"]
     : isGLM52(modelId)
       ? ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
@@ -164,7 +168,7 @@ const mapContentParts = (modelId: string, message: ModelMessage): string | ZAIMe
   if (!hasImages) {
     return textContentFromMessage(message);
   }
-  if (!isGLM53Flash(modelId)) {
+  if (!supportsVision(modelId)) {
     throw new UnsupportedFeatureError(`Z.ai model "${modelId}" does not support image input.`);
   }
 
@@ -341,15 +345,16 @@ const mapSharedReasoning = (modelId: string, input: ModelGenerateInput): MappedZ
   }
   unsupportedReasoningFields(input);
   const effort = reasoning.effort;
-  if (isGLM53Family(modelId)) {
+  if (isAlwaysThinking(modelId)) {
+    const family = isGLM54(modelId) ? "GLM-5.4" : "GLM-5.3";
     if (reasoning.includeThoughts === false) {
       throw new UnsupportedFeatureError(
-        'Provider "zai" cannot hide reasoning content while GLM-5.3 thinking is enabled.'
+        `Provider "zai" cannot hide reasoning content while ${family} thinking is enabled.`
       );
     }
     if (effort !== undefined && effort !== "low" && effort !== "high" && effort !== "max") {
       throw new UnsupportedFeatureError(
-        'Z.ai GLM-5.3 supports shared reasoning effort "low", "high", or "max" only.'
+        `Z.ai ${family} supports shared reasoning effort "low", "high", or "max" only.`
       );
     }
     return {
@@ -412,12 +417,13 @@ const validateProviderOptions = (modelId: string, input: ModelGenerateInput<ZAIL
       'Z.ai "reasoning_effort" must be "none", "minimal", "low", "medium", "high", "xhigh", or "max".'
     );
   }
-  if (isGLM53Family(modelId)) {
+  if (isAlwaysThinking(modelId)) {
+    const family = isGLM54(modelId) ? "GLM-5.4" : "GLM-5.3";
     if (options?.thinking?.type === "disabled") {
-      throw new UnsupportedFeatureError('Z.ai GLM-5.3 requires thinking.type "enabled".');
+      throw new UnsupportedFeatureError(`Z.ai ${family} requires thinking.type "enabled".`);
     }
     if (effort !== undefined && effort !== "low" && effort !== "high" && effort !== "max") {
-      throw new UnsupportedFeatureError('Z.ai GLM-5.3 supports reasoning_effort "low", "high", or "max" only.');
+      throw new UnsupportedFeatureError(`Z.ai ${family} supports reasoning_effort "low", "high", or "max" only.`);
     }
   }
   if (options?.thinking?.type === "disabled" && effort !== undefined) {
@@ -490,10 +496,10 @@ const resolveRequestOptions = (modelId: string, input: ModelGenerateInput<ZAILan
   const sharedReasoning = mapSharedReasoning(modelId, input);
   let thinking = sharedReasoning?.thinking ?? providerOptions?.thinking;
   const reasoningHistory = hasReasoningHistory(input.messages);
-  if (isGLM53Family(modelId) && !thinking) {
+  if (isAlwaysThinking(modelId) && !thinking) {
     thinking = { type: "enabled" };
   }
-  if (isGLM53Flash(modelId) && thinking?.type === "enabled" && thinking.clear_thinking === undefined) {
+  if (supportsVision(modelId) && thinking?.type === "enabled" && thinking.clear_thinking === undefined) {
     thinking = { ...thinking, clear_thinking: false };
   }
   const preserveThinking = reasoningHistory || Boolean(input.tools && Object.keys(input.tools).length);
@@ -504,7 +510,7 @@ const resolveRequestOptions = (modelId: string, input: ModelGenerateInput<ZAILan
   if (
     preserveThinking &&
     !rawThinkingDisabled &&
-    (thinking?.type === "enabled" || (!thinking && (isGLM53Family(modelId) || isGLM52(modelId))))
+    (thinking?.type === "enabled" || (!thinking && (isAlwaysThinking(modelId) || isGLM52(modelId))))
   ) {
     thinking = { ...(thinking ?? { type: "enabled" as const }), clear_thinking: false };
   }

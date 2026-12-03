@@ -1,6 +1,7 @@
 import type { ModelCapabilities } from "@zhivex-ai/core/contracts";
 
-export const isGeminiLiveTranslateModel = (modelId: string) => /^gemini-3\.5-live-translate(?:-preview)?$/i.test(modelId.trim());
+export const isGeminiLiveTranslateModel = (modelId: string) => /^gemini-(?:3\.5-live-translate(?:-preview)?|4-live-translate)$/i.test(modelId.trim());
+export const isGemini4LiveModel = (modelId: string) => modelId.trim().toLowerCase() === "gemini-4-live";
 export const isGeminiLiveTranscribeModel = (modelId: string) => /^gemini-3\.5-transcribe-live$/i.test(modelId.trim());
 
 export const capabilities: ModelCapabilities = {
@@ -184,7 +185,7 @@ export const realtimeCapabilities = (modelId: string): ModelCapabilities => {
     computerUse: false,
     reasoning: !audioOnly,
     reasoningEfforts: modelId === "gemini-3.8-live" ? [] : modelId === "gemini-3.8-live-extended-thinking"
-      ? ["low", "medium", "high"] : undefined,
+      ? ["low", "medium", "high"] : isGemini4LiveModel(modelId) ? ["minimal", "low", "medium", "high"] : undefined,
     webSearch: !audioOnly,
     agentCapabilities: {
       ...capabilities.agentCapabilities!,

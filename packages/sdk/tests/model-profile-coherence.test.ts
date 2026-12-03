@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { generateText, tool } from "../src/index.js";
+import { createModelResolver, generateText, tool } from "../src/index.js";
 import { createOpenAI, openAIToolSearchTool } from "../../openai/src/index.js";
 import { createOpenRouter } from "../../openrouter/src/index.js";
 import { createOllama } from "../../ollama/src/index.js";
@@ -10,6 +10,26 @@ import { defaultModelCatalog } from "../src/catalog.js";
 const lookup = tool({ name: "lookup", schema: z.object({}), execute: () => "found" });
 
 describe("model profiles through the SDK facade", () => {
+  it.each(["z-ai/glm-5.4", "stepfun/step-5", "openai/gpt-6.2-sol"])(
+    "resolves OpenRouter route %s and sends tools with reasoning through generateText",
+    async (id) => {
+      const fetcher = vi.fn(async (_url: unknown, _init?: RequestInit) => Response.json({
+        choices: [{ message: { content: "ready" }, finish_reason: "stop" }]
+      }));
+      const resolver = createModelResolver({
+        catalog: defaultModelCatalog,
+        adapters: { openrouter: createOpenRouter({ apiKey: "test", fetch: fetcher as typeof fetch }) }
+      });
+      const { model, metadata } = resolver.resolve(`openrouter/${id}`);
+      expect(metadata.capabilities).toMatchObject({ tools: true, reasoning: true, vision: true });
+      await expect(generateText({ model, prompt: "hello", tools: { lookup }, reasoning: { effort: "high" } }))
+        .resolves.toMatchObject({ text: "ready" });
+      expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({
+        model: id, tools: [{ function: { name: "lookup" } }], reasoning: { effort: "high" }
+      });
+    }
+  );
+
   it.each([
     ["openai", createOpenAI],
     ["openrouter", createOpenRouter]
