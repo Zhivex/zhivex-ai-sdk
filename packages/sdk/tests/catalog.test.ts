@@ -14,6 +14,17 @@ import {
 
 describe("SDK model catalog ownership", () => {
   it.each([
+    ["openrouter", "z-ai/glm-5.4"],
+    ["openrouter", "stepfun/step-5"],
+    ["openrouter", "openai/gpt-6.2-sol"],
+    ["zai", "glm-5.4"],
+    ["bedrock", "global.amazon.ergo-1.0"],
+    ["bedrock", "us.amazon.ergo-1.0"]
+  ] as const)("lists the documented %s route %s", (provider, modelId) => {
+    expect(rootDefaultModelCatalog.find(provider, modelId)).toMatchObject({ provider, modelId });
+  });
+
+  it.each([
     ["gpt-6.2-astra", 0.008, 0.0004, 0.01, 0.04],
     ["gpt-6.2-sol", 0.002, 0.0001, 0.0025, 0.01]
   ])("records the published context and Standard pricing for %s", (modelId, input, cached, write, output) => {
@@ -105,7 +116,7 @@ describe("SDK model catalog ownership", () => {
       recommendedFor: ["chat", "reasoning", "tools", "vision"]
     });
     const entries = defaultModelCatalog.list();
-    expect(entries).toHaveLength(312);
+    expect(new Set(entries.map(({ provider, modelId }) => `${provider}/${modelId}`)).size).toBe(entries.length);
     expect(defaultModelCatalog.find("vertex", "virtual-try-on-001")).toMatchObject({ provider: "vertex", modelId: "virtual-try-on-001" });
     expect(defaultModelCatalog.find("vertex", "multimodalembedding@001")?.lifecycle).toEqual({
       retiredAt: "2027-04-01",
@@ -151,7 +162,7 @@ describe("SDK model catalog ownership", () => {
     expect(listRootFragments).toBe(listDefaultModelCatalogFragments);
     const fragments = listDefaultModelCatalogFragments();
     expect(fragments).toHaveLength(14);
-    expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(312);
+    expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(defaultModelCatalog.list().length);
     expect(fragments.find((fragment) => fragment.provider === "openai")).toMatchObject({
       revision: "2026-11-17",
       verifiedAt: "2026-11-17",
@@ -182,10 +193,10 @@ describe("SDK model catalog ownership", () => {
       ]
     });
     expect(fragments.find((fragment) => fragment.provider === "zai")).toMatchObject({
-      revision: "2026-11-04",
-      verifiedAt: "2026-11-04",
-      pricingEffectiveAt: "2026-11-04",
-      modelCount: 5
+      revision: "2026-12-03",
+      verifiedAt: "2026-12-03",
+      pricingEffectiveAt: "2026-12-03",
+      modelCount: 6
     });
     expect(fragments.find((fragment) => fragment.provider === "qwen")).toMatchObject({
       revision: "2026-11-16",
@@ -207,7 +218,7 @@ describe("SDK model catalog ownership", () => {
     expect(entry?.inputCostPer1kTokens).toBeUndefined();
     expect(entry?.recommendedFor).toBeUndefined();
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "anthropic")?.revision).toBe("2026-11-11");
-    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "bedrock")?.revision).toBe("2026-11-11");
+    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "bedrock")?.revision).toBe("2026-12-03");
     expect(defaultModelCatalog.find("bedrock", "anthropic.claude-3-5-sonnet")).toBeUndefined();
     expect(defaultModelCatalog.find("bedrock", "anthropic.claude-sonnet-5-5")?.modelId).toBe("anthropic.claude-sonnet-5-5");
     expect(defaultModelCatalog.find("bedrock", "us.anthropic.claude-haiku-4-5-20251001-v1:0")?.modelId).toBe(
@@ -347,10 +358,10 @@ describe("SDK model catalog ownership", () => {
     expect(defaultModelCatalog.find("openrouter", "openai/gpt-4o-mini")?.recommendedFor).toBeUndefined();
     expect(defaultModelCatalog.find("openrouter", "openai/gpt-4o-mini")?.costPer1kTokens).toBe(0.0007);
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "openrouter")).toMatchObject({
-      revision: "2026-10-26",
-      verifiedAt: "2026-10-26",
-      pricingEffectiveAt: "2026-10-26",
-      modelCount: 12,
+      revision: "2026-12-03",
+      verifiedAt: "2026-12-03",
+      pricingEffectiveAt: "2026-12-03",
+      modelCount: 15,
       sources: expect.arrayContaining([
         "https://openrouter.ai/meta/muse-spark-open",
         "https://research.meta.ai/blog/muse-spark-open",

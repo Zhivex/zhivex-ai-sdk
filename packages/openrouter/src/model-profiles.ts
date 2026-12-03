@@ -36,6 +36,17 @@ const museSparkOpenEfforts = ["low", "medium", "high", "xhigh"] as const;
 
 const isMuseSparkOpen = (modelId: string) => modelId === "meta/muse-spark-open";
 
+type RoutedProfile = Pick<ModelCapabilities, "reasoningEfforts" | "toolChoice" | "structuredOutput" | "jsonMode">;
+
+// These routes declare mandatory reasoning. Keep flags conservative where their
+// endpoints differ, and do not expose unimplemented video or file input.
+// https://openrouter.ai/api/v1/models
+const currentRoutes: Readonly<Partial<Record<string, RoutedProfile>>> = {
+  "z-ai/glm-5.4": { reasoningEfforts: ["low", "high", "max"], toolChoice: true, structuredOutput: false, jsonMode: false },
+  "stepfun/step-5": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: false, structuredOutput: true, jsonMode: true },
+  "openai/gpt-6.2-sol": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: false, jsonMode: false }
+};
+
 // Host support is model-specific. Add only profiles backed by adapter tests.
 export const resolveOpenRouterCapabilities = (
   modelId: string,
@@ -44,7 +55,8 @@ export const resolveOpenRouterCapabilities = (
     agentCapabilities?: Partial<NonNullable<ModelCapabilities["agentCapabilities"]>>;
   }
 ): ModelCapabilities => {
-  const known = isMuseSparkOpen(modelId) || legacyKnownModelIds.includes(modelId);
+  const current = Object.hasOwn(currentRoutes, modelId) ? currentRoutes[modelId] : undefined;
+  const known = current || isMuseSparkOpen(modelId) || legacyKnownModelIds.includes(modelId);
   const base = {
     ...legacyCapabilities,
     ...(isMuseSparkOpen(modelId) ? {
@@ -52,6 +64,11 @@ export const resolveOpenRouterCapabilities = (
       // It does not list parallel_tool_calls. Reasoning cannot be disabled.
       parallelToolCalls: false,
       reasoningEfforts: [...museSparkOpenEfforts]
+    } : {}),
+    ...(current ? {
+      ...current,
+      parallelToolCalls: false,
+      agentCapabilities: { ...legacyCapabilities.agentCapabilities!, toolChoiceNone: current.toolChoice }
     } : {}),
     ...(!known && policy === "conservative" ? {
       tools: false, structuredOutput: false, jsonMode: false, toolChoice: false,
