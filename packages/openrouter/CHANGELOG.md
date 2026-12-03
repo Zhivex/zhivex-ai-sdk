@@ -1,5 +1,13 @@
 # @zhivex-ai/openrouter
 
+## 0.7.3
+
+### Patch Changes
+
+- 615ea14: Add GLM-5.4, Step 5, GPT-6.2 Sol, and Amazon Ergo route metadata and provider-specific capability profiles.
+- Updated dependencies [c070a79]
+  - @zhivex-ai/core@1.41.2
+
 ## 0.7.2
 
 ### Patch Changes

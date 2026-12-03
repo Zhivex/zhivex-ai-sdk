@@ -1,5 +1,13 @@
 # @zhivex-ai/bedrock
 
+## 2.1.4
+
+### Patch Changes
+
+- 615ea14: Add GLM-5.4, Step 5, GPT-6.2 Sol, and Amazon Ergo route metadata and provider-specific capability profiles.
+- Updated dependencies [c070a79]
+  - @zhivex-ai/core@1.41.2
+
 ## 2.1.3
 
 ### Patch Changes

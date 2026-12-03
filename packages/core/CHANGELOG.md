@@ -1,5 +1,11 @@
 # @zhivex-ai/core
 
+## 1.41.2
+
+### Patch Changes
+
+- c070a79: Reduce repeated full-state copies in agent tool loops. Validate the serialized checkpoint before retaining it in the in-memory run store. Compare ordinary history data without serializing equal messages on supported runtimes, and preserve JSON serialization behavior for getters, raw JSON, and proxies.
+
 ## 1.41.1
 
 ### Patch Changes

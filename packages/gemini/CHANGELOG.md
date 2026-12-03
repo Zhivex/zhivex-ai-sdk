@@ -1,5 +1,13 @@
 # @zhivex-ai/gemini
 
+## 0.16.1
+
+### Patch Changes
+
+- d54195c: Add GPT-Live-1.1 and Gemini 4 Live model IDs. Support Gemini 4 Live background thinking and the separate audio-only Live Translate session contract.
+- Updated dependencies [c070a79]
+  - @zhivex-ai/core@1.41.2
+
 ## 0.16.0
 
 ### Minor Changes
