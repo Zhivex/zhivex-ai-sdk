@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createZAI } from "../src/index.js";
-describe("GLM FlashX family", () => {
-  it.each(["glm-5.3-flashx", "glm-5.3-flashx-legal"])("maps vision and mandatory shared reasoning for %s", async modelId => {
+describe("GLM vision and reasoning profiles", () => {
+  it.each(["glm-5.3-flashx", "glm-5.3-flashx-legal", "glm-5.4"])("maps vision and mandatory shared reasoning for %s", async modelId => {
     const fetcher = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: "Image" }, finish_reason: "stop" }] }));
     const model = createZAI({ apiKey: "test", fetch: fetcher })(modelId);
     expect(model.capabilities).toMatchObject({ vision: true, reasoning: true, reasoningEfforts: ["low", "high", "max"] });
