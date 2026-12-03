@@ -290,6 +290,16 @@ const stripBedrockModelId = (modelId: string) => {
   return raw.replace(/^(?:global|us|eu|apac|jp|au|in)\./, "");
 };
 
+const isErgoModel = (modelId: string) => stripBedrockModelId(modelId) === "amazon.ergo-1.0";
+
+const assertErgoTextInput = (input: ModelGenerateInput) => {
+  if (input.messages.some((message) => message.parts.some((part) =>
+    part.type === "image" || part.type === "audio" || part.type === "file"
+  ))) {
+    throw new UnsupportedFeatureError("Amazon Ergo 1.0 on Bedrock only supports text input.");
+  }
+};
+
 const isClaudeModel = (modelId: string) => /anthropic\.claude|claude-/.test(stripBedrockModelId(modelId));
 
 const usesAdaptiveClaudeThinking = (modelId: string) => {
@@ -328,6 +338,9 @@ const converseReasoningEfforts = (modelId: string): ModelCapabilities["reasoning
 };
 
 const capabilitiesForConverseModel = (modelId: string): ModelCapabilities => {
+  // Ergo always reasons, but the documented Converse example does not expose
+  // an effort control. Keep shared reasoning configuration off on this route.
+  if (isErgoModel(modelId)) return { ...capabilities, vision: false, reasoning: false };
   const reasoningEfforts = converseReasoningEfforts(modelId);
   return reasoningEfforts ? { ...capabilities, reasoningEfforts } : capabilities;
 };
@@ -1116,6 +1129,9 @@ class BedrockLanguageModel implements LanguageModel<BedrockLanguageModelOptions>
   }
 
   private toCommandInput(input: ModelGenerateInput): ConverseCommandInput {
+    if (isErgoModel(this.modelId)) {
+      assertErgoTextInput(input);
+    }
     const providerOptions = (input.providerOptions ?? {}) as Record<string, unknown>;
     const outputConfigFromProviderOptions =
       typeof providerOptions.outputConfig === "object" && providerOptions.outputConfig
@@ -1396,16 +1412,36 @@ class BedrockLanguageModel implements LanguageModel<BedrockLanguageModelOptions>
 
 class BedrockOpenAICompatibleLanguageModel implements LanguageModel<BedrockOpenAICompatibleLanguageModelOptions> {
   readonly provider = "bedrock";
-  readonly capabilities = openAICompatibleCapabilities;
+  readonly capabilities: ModelCapabilities;
 
   constructor(
     readonly modelId: string,
     private readonly apiKey: string,
     private readonly baseURL: string,
     private readonly fetcher: typeof globalThis.fetch
-  ) {}
+  ) {
+    this.capabilities = isErgoModel(modelId) ? {
+      ...openAICompatibleCapabilities,
+      vision: false,
+      reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
+      reasoningModes: [],
+      reasoningContexts: [],
+      webSearch: false,
+      agentCapabilities: { ...openAICompatibleCapabilities.agentCapabilities!, hostedWebSearch: false }
+    } : openAICompatibleCapabilities;
+  }
+
+  private assertSupported(input: ModelGenerateInput<BedrockOpenAICompatibleLanguageModelOptions>) {
+    if (!isErgoModel(this.modelId)) return;
+    assertErgoTextInput(input);
+    const { effort, mode, context } = input.reasoning ?? {};
+    if ((effort !== undefined && !this.capabilities.reasoningEfforts?.includes(effort)) || mode !== undefined || context !== undefined) {
+      throw new UnsupportedFeatureError("Amazon Ergo 1.0 on Bedrock Responses supports low, medium, high, xhigh, or max effort.");
+    }
+  }
 
   async generate(input: ModelGenerateInput<BedrockOpenAICompatibleLanguageModelOptions>): Promise<GenerateResult> {
+    this.assertSupported(input);
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
       const previousResponse = getOpenAICompatibleResponseId(input.messages);
@@ -1461,6 +1497,7 @@ class BedrockOpenAICompatibleLanguageModel implements LanguageModel<BedrockOpenA
   }
 
   async stream(input: ModelGenerateInput<BedrockOpenAICompatibleLanguageModelOptions>): Promise<AsyncIterable<StreamEvent>> {
+    this.assertSupported(input);
     const { signal, cleanup } = withTimeoutSignal(input);
     const previousResponse = getOpenAICompatibleResponseId(input.messages);
     const messages =
