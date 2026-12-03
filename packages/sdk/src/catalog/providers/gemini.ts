@@ -2,9 +2,9 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const geminiCatalogFragment = defineModelCatalogFragment({
   provider: "gemini",
-  revision: "2026-11-18",
-  verifiedAt: "2026-11-04",
-  pricingEffectiveAt: "2026-11-04",
+  revision: "2026-12-03",
+  verifiedAt: "2026-12-03",
+  pricingEffectiveAt: "2026-12-01",
   sources: [
     "https://aistudio.google.com/docs/models/gemini-4-neon",
     "https://aistudio.google.com/docs/pricing#gemini-4-neon",
@@ -57,12 +57,10 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       provider: "gemini",
       modelId: "gemini-4-carbon",
-      pricingTerms: { source: "https://aistudio.google.com/docs/pricing", verifiedAt: "2026-11-11", validThrough: "2026-11-30", notes: "From December 1: $4 input, $0.20 cached input, $20 output per million tokens. Future rates are not applied by this snapshot." },
-      // Current introductory price through 2026-11-30. The catalog stores one rate;
-      // from 2026-12-01 the published price is $4/$20 per 1M tokens and $0.20 cached.
-      inputCostPer1kTokens: 0.002,
-      cachedInputCostPer1kTokens: 0.0001,
-      outputCostPer1kTokens: 0.01,
+      pricingTerms: { source: "https://aistudio.google.com/docs/pricing#gemini-4-carbon", verifiedAt: "2026-12-03", notes: "Standard Gemini API paid tier since December 1." },
+      inputCostPer1kTokens: 0.004,
+      cachedInputCostPer1kTokens: 0.0002,
+      outputCostPer1kTokens: 0.02,
       contextWindowTokens: 1048576,
       contextWindowType: "combined",
       maxOutputTokens: 65536,
@@ -76,12 +74,11 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       provider: "gemini",
       modelId: "gemini-4-argon",
-      pricingTerms: { source: "https://aistudio.google.com/docs/pricing", verifiedAt: "2026-11-04", validThrough: "2026-11-30", notes: "From December 1: $4 input, $0.20 cached input, $20 output per million tokens. Future rates are not applied by this snapshot." },
-      // Current introductory price through 2026-11-30. The catalog stores one rate;
-      // from 2026-12-01 the published price is $4/$20 per 1M tokens and $0.20 cached.
-      inputCostPer1kTokens: 0.002,
-      cachedInputCostPer1kTokens: 0.0001,
-      outputCostPer1kTokens: 0.01,
+      pricingTerms: { source: "https://aistudio.google.com/docs/pricing#gemini-4-argon", verifiedAt: "2026-12-03", notes: "Standard Gemini API paid tier since December 1. From December 15, the API ID routes to Gemini 4 Carbon at the same token rates." },
+      lifecycle: { deprecatedAt: "2026-12-01", retiredAt: "2026-12-15", source: "https://aistudio.google.com/docs/deprecations#gemini-4-models" },
+      inputCostPer1kTokens: 0.004,
+      cachedInputCostPer1kTokens: 0.0002,
+      outputCostPer1kTokens: 0.02,
       recommendedFor: ["chat", "reasoning", "vision", "tools"]
     },
     { provider: "gemini", modelId: "gemini-3.8-live" },
