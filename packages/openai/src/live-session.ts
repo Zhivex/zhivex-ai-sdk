@@ -7,7 +7,7 @@ import {
 } from "@zhivex-ai/core/runtime";
 import { assertOpenAIVoice, openAIWireVoice, retainOpenAIRealtimeConfig, sharedRealtimeConfig, type OpenAIRealtimeSessionConfig } from "./voice.js";
 
-export const isOpenAILiveModel = (modelId: string) => /^gpt-live-1(?:-\d{4}-\d{2}-\d{2})?$/.test(modelId);
+export const isOpenAILiveModel = (modelId: string) => /^gpt-live-1(?:\.1|-\d{4}-\d{2}-\d{2})?$/.test(modelId);
 
 export const liveCapabilities: ModelCapabilities = {
   streaming: false, tools: false, structuredOutput: false, jsonMode: false,

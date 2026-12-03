@@ -84,6 +84,8 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
       outputCostPer1kTokens: 0.01,
       recommendedFor: ["chat", "reasoning", "vision", "tools"]
     },
+    { provider: "gemini", modelId: "gemini-4-live" },
+    { provider: "gemini", modelId: "gemini-4-live-translate" },
     { provider: "gemini", modelId: "gemini-3.8-live" },
     { provider: "gemini", modelId: "gemini-3.8-live-extended-thinking" },
     {

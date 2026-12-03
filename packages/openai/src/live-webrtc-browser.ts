@@ -27,7 +27,7 @@ export interface OpenAILiveWebRTCSession extends RealtimeSession {
 /** Experimental browser transport over the shared RealtimeSession lifecycle. */
 export async function experimentalConnectOpenAILiveWebRTC(options: OpenAILiveWebRTCOptions): Promise<OpenAILiveWebRTCSession> {
   const modelId = options.modelId ?? "gpt-live-1";
-  if (!isOpenAILiveModel(modelId)) throw new ConfigurationError("A supported GPT-Live-1 model is required.");
+  if (!isOpenAILiveModel(modelId)) throw new ConfigurationError("A supported GPT-Live model is required.");
   if (typeof options.exchangeSdp !== "function" || typeof options.releaseSession !== "function") throw new ConfigurationError("Application SDP exchange and session cleanup callbacks are required.");
   if (!options.mediaStream?.getAudioTracks().length) throw new ConfigurationError("WebRTC requires an application-provided audio track.");
   if (options.closeTimeoutMs !== undefined && (!Number.isSafeInteger(options.closeTimeoutMs) || options.closeTimeoutMs <= 0)) throw new ConfigurationError("Invalid close timeout.");

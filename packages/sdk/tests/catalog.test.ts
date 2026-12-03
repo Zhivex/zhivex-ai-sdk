@@ -100,12 +100,15 @@ describe("SDK model catalog ownership", () => {
       expect(defaultModelCatalog.find("qwen", id)).toMatchObject({ provider: "qwen", modelId: id });
     }
     expect(defaultModelCatalog.find("gemini", "gemini-3.8-live-extended-thinking")).toBeDefined();
+    expect(defaultModelCatalog.find("gemini", "gemini-4-live")?.modelId).toBe("gemini-4-live");
+    expect(defaultModelCatalog.find("gemini", "gemini-4-live-translate")?.modelId).toBe("gemini-4-live-translate");
+    expect(defaultModelCatalog.find("openai", "gpt-live-1.1")?.modelId).toBe("gpt-live-1.1");
     expect(defaultModelCatalog.find("meta", "muse-spark-1.3-contributor")).toMatchObject({
       provider: "meta", modelId: "muse-spark-1.3-contributor",
       recommendedFor: ["chat", "reasoning", "tools", "vision"]
     });
     const entries = defaultModelCatalog.list();
-    expect(entries).toHaveLength(312);
+    expect(entries).toHaveLength(315);
     expect(defaultModelCatalog.find("vertex", "virtual-try-on-001")).toMatchObject({ provider: "vertex", modelId: "virtual-try-on-001" });
     expect(defaultModelCatalog.find("vertex", "multimodalembedding@001")?.lifecycle).toEqual({
       retiredAt: "2027-04-01",
@@ -151,7 +154,7 @@ describe("SDK model catalog ownership", () => {
     expect(listRootFragments).toBe(listDefaultModelCatalogFragments);
     const fragments = listDefaultModelCatalogFragments();
     expect(fragments).toHaveLength(14);
-    expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(312);
+    expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(315);
     expect(fragments.find((fragment) => fragment.provider === "openai")).toMatchObject({
       revision: "2026-11-17",
       verifiedAt: "2026-11-17",

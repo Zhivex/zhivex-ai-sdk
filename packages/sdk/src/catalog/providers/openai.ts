@@ -216,6 +216,10 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     },
     {
       "provider": "openai",
+      "modelId": "gpt-live-1.1"
+    },
+    {
+      "provider": "openai",
       "modelId": "gpt-6-astra",
       "inputCostPer1kTokens": 0.01,
       "cachedInputCostPer1kTokens": 0.001,
