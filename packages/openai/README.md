@@ -2,6 +2,16 @@
 
 OpenAI adapter for Zhivex AI SDK.
 
+## GPT-6.3 Astra
+
+Use `createOpenAI()("gpt-6.3-astra")` for [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra). Responses is the default for generation, streaming, native structured output and tools. For text without tools, `providerOptions.apiMode: "chat"` selects Chat Completions. The adapter sends `maxTokens` as `max_completion_tokens` in Chat.
+
+Choose `low`, `medium`, `high`, `xhigh` or `max` for `reasoning.effort`, or omit it. When [migrating from 6.2](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra), remove Pro mode and omit the service tier or use `service_tier: "fast"`. The adapter rejects Pro, Ultrafast, temperature, top-p and log probability controls before dispatch.
+
+- For [audio input](https://developers.openai.com/api/docs/guides/audio-understanding), pass `user([audioPart({ data: bytes, mediaType: "audio/wav" }), textPart("Describe the clip.")])` in `messages`. Use a file part with an audio MIME type and an uploaded file ID in `data` for stored audio. For raw mono PCM16, set `providerMetadata.sampleRate` on the audio part to the rate in Hz (8,000–48,000). Output is text.
+- For [hosted video](https://developers.openai.com/api/docs/guides/tools-video-understanding), pass a user file part with `mediaType: "video/mp4"` and the uploaded file ID in `data`. Include `hostedTool({ name: "video_read", provider: "openai", type: "video_read", config: { execution: "server" } })` in `tools`. The adapter maps the reference to `input_video_reference`.
+- For [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning) (beta), pass `providerOptions.reasoning.experimental.persistent.deadline: "24h"`, include `hostedTool({ name: "clock", provider: "openai", type: "clock" })` and omit effort. The adapter forwards these options. Applications manage request timeouts and background polling.
+
 ## GPT-6.2 Astra and Sol
 
 Use `createOpenAI()("gpt-6.2-astra")` or `createOpenAI()("gpt-6.2-sol")`. Both models accept text and images and return text. They default to the Responses API for streaming, native structured output, and tools, including hosted web search, computer use, and the Multi-agent beta. Set `providerOptions.apiMode: "chat"` for Chat Completions requests without tool calls.

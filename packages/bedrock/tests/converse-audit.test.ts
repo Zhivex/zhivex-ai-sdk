@@ -491,3 +491,30 @@ describe("Bedrock Ergo 1.0 on Converse", () => {
     expect(sendMock).toHaveBeenCalledOnce();
   });
 });
+
+describe("Converse request invariants", () => {
+  const modelId = "amazon.nova-lite-v1:0";
+  const messages = [createTextMessage("user", "hello")];
+  beforeEach(() => sendMock.mockReset());
+
+  it.each(["generate", "stream"] as const)("rejects a different model and unsupported media before %s", async method => {
+    const model = createBedrock({ region: "us-east-1" })(modelId);
+    await expect(model[method]!({ messages, providerOptions: { modelId: "other" } })).rejects.toThrow(ValidationError);
+    for (const type of ["audio", "file"] as const) {
+      await expect(model[method]!({ messages: [{ role: "user", parts: [
+        { type, mediaType: "application/octet-stream", data: "YQ==" }
+      ] }] })).rejects.toThrow(/audio|file/);
+    }
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the selected model and advertises reasoning only with a compatible mapper", async () => {
+    const provider = createBedrock({ region: "us-east-1" });
+    const model = provider(modelId);
+    expect(model.capabilities.reasoning).toBe(false);
+    expect(provider("us.amazon.nova-2-lite-v1:0").capabilities.reasoning).toBe(true);
+    sendMock.mockResolvedValueOnce(textResponse("end_turn"));
+    await model.generate({ messages, providerOptions: { modelId, requestMetadata: { source: "test" } } });
+    expect(commandInput()).toMatchObject({ modelId, requestMetadata: { source: "test" } });
+  });
+});

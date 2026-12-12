@@ -1,4 +1,5 @@
-import { UnsupportedFeatureError, ValidationError } from "./errors.js";
+import { validateInputParts } from "./call-capabilities.js";
+import { ValidationError } from "./errors.js";
 import type { ZodTypeAny } from "zod";
 import { isJsonSchema, type JsonSchemaType } from "./json-schema.js";
 import type {
@@ -304,31 +305,8 @@ export const resultMessages = (result: GenerateResult): ModelMessage[] => {
   return [];
 };
 
-export const validateMessageParts = (model: LanguageModel, messages: ModelMessage[]) => {
-  for (const message of messages) {
-    for (const part of message.parts) {
-      if (part.type === "image" && !model.capabilities.vision) {
-        throw new UnsupportedFeatureError(
-          `Model "${model.provider}/${model.modelId}" does not support image inputs.`
-        );
-      }
-
-      if (part.type === "file" && !model.capabilities.files) {
-        throw new UnsupportedFeatureError(
-          `Model "${model.provider}/${model.modelId}" does not support file inputs.`
-        );
-      }
-
-      if (part.type === "tool-call" || part.type === "tool-result") {
-        if (!model.capabilities.tools) {
-          throw new UnsupportedFeatureError(
-            `Model "${model.provider}/${model.modelId}" does not support tool calling.`
-          );
-        }
-      }
-    }
-  }
-};
+export const validateMessageParts = (model: LanguageModel, messages: ModelMessage[]) =>
+  validateInputParts(model, messages);
 
 export const getToolCallsFromEvents = (events: StreamEvent[]): ToolCall[] =>
   events

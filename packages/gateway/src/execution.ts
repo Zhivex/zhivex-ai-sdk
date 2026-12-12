@@ -1,12 +1,11 @@
 import { enforceEgressPolicy } from "@zhivex-ai/core/experimental";
 import { calculateModelCost } from "@zhivex-ai/core/catalog";
-import { createCachedGenerateMiddleware, ProviderToolCallError, type GenerateResult, type LanguageModel, type ModelGenerateInput, type StreamEvent, type TokenUsage } from "@zhivex-ai/core/generation";
+import { ProviderToolCallError, type GenerateResult, type LanguageModel, type ModelGenerateInput, type StreamEvent, type TokenUsage } from "@zhivex-ai/core/generation";
 import { type GatewayConfig, type GatewayModelTarget } from "./types.js";
 import { GatewayBudgetError, type GatewayBudgetReservation } from "./budget.js";
 import type { GatewayAdmissionLease } from "./admission.js";
-import { targetKey } from "./target.js";
+import { createGatewayCache } from "./cache.js";
 import { operationControl } from "./operation.js";
-export const cachedResults = new WeakSet<GenerateResult>();
 const reportedTokens = (usage?: TokenUsage) => usage?.totalTokens !== undefined && Number.isSafeInteger(usage.totalTokens) && usage.totalTokens >= 0 ? usage.totalTokens : undefined;
 /** Provider dispatch, resource lifetimes and exact caching are shared by every routed operation. */
 export const createGatewayExecutor = (config: GatewayConfig) => {
@@ -39,9 +38,8 @@ export const createGatewayExecutor = (config: GatewayConfig) => {
       endpoint: target.endpoint
     });
   };
-  const flights = new Map<string, { promise: Promise<GenerateResult>; controller: AbortController; users: number }>();
-  let settlementFailures = 0, droppedCacheWrites = 0;
-  const cacheWrites = new Set<Promise<void>>();
+  const cache = createGatewayCache(config.cache);
+  let settlementFailures = 0;
   const settlements = new Set<Promise<void>>();
   const safe = (action: () => void | Promise<void>) => {
     try {
@@ -106,64 +104,12 @@ export const createGatewayExecutor = (config: GatewayConfig) => {
     catch (error) { await lease.finish(error instanceof ProviderToolCallError ? error.usage : undefined); throw error; }
   };
   return {
-    diagnostics: () => ({ settlementFailures, pendingSettlements: settlements.size, pendingCacheWrites: cacheWrites.size, droppedCacheWrites, inFlightCacheKeys: flights.size }),
-    flush: async () => { await Promise.all([...settlements, ...cacheWrites]); },
+    diagnostics: () => ({ settlementFailures, pendingSettlements: settlements.size, ...cache.diagnostics() }),
+    flush: async () => { await Promise.all([...settlements, ...cache.pending()]); },
     async generate(model: LanguageModel, target: GatewayModelTarget, input: ModelGenerateInput, scope?: string, cacheScope?: string, messageJsonLength?: number): Promise<GenerateResult> {
       await authorize(target, input.providerOptions);
-      // Cache only pure text model steps; never replay tool calls, provider state or effects.
-      const eligible = config.cache && cacheScope?.trim() && !input.tools?.length && !input.providerOptions && input.messages.every(m => m.parts.every(p => p.type === "text"));
-      if (!eligible) return generate(model, target, input, scope, messageJsonLength);
-      let key: string | undefined, hit = false;
-      const middleware = createCachedGenerateMiddleware({
-        scope: JSON.stringify([config.cache!.scope, cacheScope, scope ?? null, targetKey(target)]),
-        cache: {
-          async get(id) {
-            key = id;
-            const control = operationControl(input.abortSignal, config.cache!.timeoutMs ?? 50);
-            try { const value = await control.wait(Promise.resolve(config.cache!.store.get(id))); if (value) { hit = true; return structuredClone(value); } }
-            catch { input.abortSignal?.throwIfAborted(); /* Cache outages are misses. */ }
-            finally { control.dispose(); }
-            return undefined;
-          },
-          set(id, value) {
-            // Stores may hang: writes must never delay a completed provider response.
-            if (value.finishReason === "tool-calls" || value.audio?.length || value.images?.length ||
-                value.message?.parts.some(part => part.type !== "text") ||
-                value.messages?.some(message => message.parts.some(part => part.type !== "text"))) return;
-            if (cacheWrites.size >= 256) { droppedCacheWrites++; return; }
-            const control = operationControl(undefined, config.cache!.timeoutMs ?? 50);
-            try {
-              const write = control.wait(Promise.resolve(config.cache!.store.set(id, structuredClone(value))))
-                .catch(() => undefined).finally(() => { control.dispose(); cacheWrites.delete(write); });
-              cacheWrites.add(write);
-            } catch { control.dispose(); }
-
-          }
-        }
-      });
-      const result = await middleware.wrapGenerate!({ model, input }, async () => {
-        input.abortSignal?.throwIfAborted();
-        if (!key) return generate(model, target, input, scope, messageJsonLength);
-        let flight = flights.get(key);
-        if (!flight) {
-          if (flights.size >= 1024) return generate(model, target, input, scope, messageJsonLength);
-          const controller = new AbortController();
-          const promise = generate(model, target, { ...input, abortSignal: controller.signal }, scope, messageJsonLength);
-          flight = { controller, promise, users: 0 }; flights.set(key, flight);
-          const id = key, current = flight;
-          void promise.finally(() => { if (flights.get(id) === current) flights.delete(id); }).catch(() => undefined);
-        } else hit = true;
-        flight.users++;
-        const wait = operationControl(input.abortSignal);
-        try { return structuredClone(await wait.wait(flight.promise)); }
-        finally {
-          wait.dispose(); flight.users--;
-          if (flight.users === 0) { if (flights.get(key) === flight) flights.delete(key); flight.controller.abort(); }
-        }
-      });
-      input.abortSignal?.throwIfAborted();
-      if (hit) cachedResults.add(result);
-      return result;
+      return cache.generate(model, target, input, scope, cacheScope,
+        request => generate(model, target, request, scope, messageJsonLength));
     },
     async stream(model: LanguageModel, target: GatewayModelTarget, input: ModelGenerateInput, scope?: string, messageJsonLength?: number): Promise<AsyncIterable<StreamEvent>> {
       await authorize(target, input.providerOptions);

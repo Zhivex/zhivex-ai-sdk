@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import {
   audioPart,
+  user,
   createTextMessage,
   embed,
   getAgentCapabilities,
@@ -1685,7 +1686,7 @@ describe("openai adapter", () => {
 
   it.each([
     "gpt-6-astra", "gpt-6-astra-2026-09-04", "gpt-6-sol", "gpt-6-luna",
-    "gpt-6-sol-2026-09-22", "gpt-6-luna-2026-09-22", "gpt-6.2-astra", "gpt-6.2-sol"
+    "gpt-6-sol-2026-09-22", "gpt-6-luna-2026-09-22", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"
   ])("routes %s tools and streaming through Responses", async (modelId) => {
     const output = [{ type: "message", content: [{ type: "output_text", text: "ok" }] }];
     fetchMock.mockResolvedValueOnce(Response.json({ id: "resp_astra", status: "completed", output }));
@@ -1709,8 +1710,9 @@ describe("openai adapter", () => {
     }
   });
 
-  describe.each(["gpt-6.2-astra", "gpt-6.2-sol"])("%s", (modelId) => {
-    it("maps native structured output, Ultrafast, and stateless reasoning through Responses", async () => {
+  describe.each(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"])("%s", (modelId) => {
+    const tier = modelId === "gpt-6.3-astra" ? "fast" : "ultrafast";
+    it("maps native structured output, a supported service tier, and stateless reasoning through Responses", async () => {
       fetchMock.mockResolvedValueOnce(Response.json({
         status: "completed",
         output: [{ type: "message", content: [{ type: "output_text", text: '{"ok":true}' }] }]
@@ -1722,7 +1724,7 @@ describe("openai adapter", () => {
         mode: "native",
         schema: z.object({ ok: z.boolean() }),
         reasoning: { effort: "max" },
-        providerOptions: { service_tier: "ultrafast", store: false, prompt_cache_options: { ttl: "12h" } }
+        providerOptions: { service_tier: tier, store: false, prompt_cache_options: { ttl: "12h" } }
       });
       expect(result.object).toEqual({ ok: true });
       expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.openai.com/v1/responses");
@@ -1730,7 +1732,7 @@ describe("openai adapter", () => {
         model: modelId,
         reasoning: { effort: "max" },
         text: { format: { type: "json_schema" } },
-        service_tier: "ultrafast",
+        service_tier: tier,
         store: false,
         prompt_cache_options: { ttl: "12h" },
         include: ["reasoning.encrypted_content"]
@@ -1779,6 +1781,91 @@ describe("openai adapter", () => {
       for (const [options, error] of cases) {
         await expect(model.generate({ messages, ...options })).rejects.toThrow(error);
         await expect(model.stream({ messages, ...options })).rejects.toThrow(error);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("GPT-6.3 Astra", () => {
+    const model = () => createOpenAI({ apiKey: "test", fetch: fetchMock as typeof fetch })("gpt-6.3-astra");
+    const persistent = { reasoning: { experimental: { persistent: { deadline: "24h" } } } };
+    const clock = hostedTool({ name: "clock", type: "clock", provider: "openai" });
+    const video = { type: "file" as const, mediaType: "video/mp4", data: "file-video" };
+
+    it("uses the Astra profile for grounded generation and rejects embedding calls", async () => {
+      const provider = createOpenAI({ apiKey: "test", fetch: fetchMock as typeof fetch });
+      const id = "gpt-6.3-astra";
+      const grounded = provider.groundedLanguageModel!(id);
+      await expect(generateGroundedText({ model: grounded, prompt: "test", temperature: 0 })).rejects.toThrow("sampling");
+      await expect(embed({ model: provider.embeddingModel(id), value: "test" })).rejects.toThrow("embeddings");
+      expect(fetchMock).not.toHaveBeenCalled();
+      fetchMock.mockResolvedValueOnce(Response.json({ status: "completed", output: [
+        { type: "message", content: [{ type: "output_text", text: "answer" }] }
+      ] }));
+      expect((await generateGroundedText({ model: grounded, prompt: "test" })).text).toBe("answer");
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).tools).toEqual([{ type: "web_search" }]);
+    });
+
+    it("maps audio bytes, PCM, uploaded audio and server video references in generation and streaming", async () => {
+      const output = [{ type: "message", content: [{ type: "output_text", text: "ok" }] }];
+      fetchMock.mockResolvedValueOnce(Response.json({ status: "completed", output }));
+      fetchMock.mockResolvedValueOnce(responsesSse(
+        { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "ok" },
+        { type: "response.completed", response: { status: "completed", output } }, "[DONE]"
+      ));
+      const input = {
+        model: model(),
+        messages: [user([
+          audioPart({ data: new Uint8Array([0, 1, 2]).subarray(1), mediaType: "audio/wav" }),
+          { type: "audio", mediaType: "audio/pcm", data: "AQI=", providerMetadata: { sampleRate: 16000 } },
+          { type: "audio", mediaType: "audio/x-pcm", format: "pcm16", data: "AwQ=", providerMetadata: { sampleRate: 24000 } },
+          audioPart({ data: "BQY=", mediaType: "application/octet-stream", format: "mp3" }),
+          { type: "file", mediaType: "audio/mpeg", data: "file-audio" }, video
+        ])],
+        tools: { video: hostedTool({ name: "video_read", provider: "openai", type: "video_read", config: { execution: "server" } }) }
+      };
+      await generateText(input);
+      await streamText(input).collect();
+      for (const [url, init] of fetchMock.mock.calls) {
+        expect(url).toBe("https://api.openai.com/v1/responses");
+        expect(JSON.parse(String(init.body))).toMatchObject({
+          tools: [{ type: "video_read", execution: "server" }],
+          input: [{ role: "user", content: [
+            { type: "input_audio", audio_url: "data:audio/wav;base64,AQI=" },
+            { type: "input_audio", audio_url: "data:audio/pcm;base64,AQI=", format: { type: "audio/pcm", sample_rate: 16000 } },
+            { type: "input_audio", audio_url: "data:audio/pcm;base64,AwQ=", format: { type: "audio/pcm", sample_rate: 24000 } },
+            { type: "input_audio", audio_url: "data:audio/mpeg;base64,BQY=" },
+            { type: "input_audio", file_id: "file-audio" },
+            { type: "input_video_reference", execution: "server", file_id: "file-video" }
+          ] }]
+        });
+      }
+    });
+
+    it("passes persistent reasoning with the hosted clock and no fixed effort", async () => {
+      fetchMock.mockResolvedValueOnce(Response.json({ status: "completed", output: [] }));
+      await model().generate({ messages: [createTextMessage("user", "Plan")], providerOptions: persistent, tools: { clock } });
+      const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+      expect(body.reasoning).toEqual(persistent.reasoning);
+      expect(body.tools).toEqual([{ type: "clock" }]);
+    });
+
+    it("rejects unsupported modes and media before network I/O", async () => {
+      const audio = audioPart({ data: "AQI=", mediaType: "audio/wav" });
+      const cases = [
+        [{ providerOptions: { service_tier: "ultrafast" } }, "ultrafast"],
+        [{ providerOptions: { reasoning: { mode: "pro" } } }, "Pro"],
+        [{ reasoning: { mode: "pro" } }, "Pro"],
+        [{ providerOptions: persistent }, "clock"],
+        [{ providerOptions: persistent, tools: { clock }, reasoning: { effort: "low" } }, "effort"],
+        [{ messages: [user([video])] }, "video_read"],
+        [{ messages: [user([audio])], providerOptions: { apiMode: "chat" } }, "Responses"],
+        [{ messages: [user([audioPart({ data: "AQI=", mediaType: "audio/pcm" })])] }, "sampleRate"]
+      ] as const;
+      for (const [options, error] of cases) {
+        const input = { messages: [createTextMessage("user", "test")], ...options };
+        await expect(model().generate(input)).rejects.toThrow(error);
+        await expect(model().stream(input)).rejects.toThrow(error);
       }
       expect(fetchMock).not.toHaveBeenCalled();
     });

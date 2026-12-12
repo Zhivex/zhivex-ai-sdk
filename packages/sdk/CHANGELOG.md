@@ -1,5 +1,19 @@
 # @zhivex-ai/sdk
 
+## 1.42.0
+
+### Minor Changes
+
+- c331ca4: Support GPT-6.3 Astra through OpenAI Responses and explicit Chat Completions. Map Responses audio input and hosted video references, validate persistent reasoning settings, and reject Pro and Ultrafast. Include the model's context limits, Standard text prices and long-context pricing in the SDK catalog.
+
+### Patch Changes
+
+- 87d599e: Validate the effective model and messages after step preparation, including audio, reasoning and structured output. Preserve the last responding model in durable agent state. Bedrock Converse rejects conflicting model IDs and unsupported media and advertises reasoning only for mapped families.
+
+  Gateway resolves capabilities per destination, keeps model selection and attempt reporting aligned, excludes tools from exact caching and accepts equivalent route bindings with reordered keys.
+- Updated dependencies [87d599e]
+  - @zhivex-ai/core@1.41.3
+
 ## 1.41.2
 
 ### Patch Changes

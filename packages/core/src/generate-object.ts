@@ -1,3 +1,4 @@
+import { callModel } from "./call-capabilities.js";
 import type { ZodTypeAny } from "zod";
 
 import { BoundedReplayBroadcast } from "./bounded-broadcast.js";
@@ -10,6 +11,7 @@ import type {
   GenerateObjectOptions,
   GenerateObjectOutput,
   GenerateTextOptions,
+  GenerateTextOutput,
   LanguageModel,
   ModelMessage,
   ObjectStreamEvent,
@@ -199,13 +201,21 @@ const getStructuredOutput = <TSchema extends ZodTypeAny>(
     : undefined;
 
 const createObjectOptions = <TSchema extends ZodTypeAny>(
-  options: Omit<GenerateObjectOptions<TSchema>, "model"> & { model: LanguageModel }
+  options: GenerateObjectOptions<TSchema> & { model: LanguageModel }
 ) => {
   const requestedMode = options.mode ?? "auto";
-  const objectMode = resolveObjectMode(requestedMode, options.model.capabilities.structuredOutput);
-  const source = options as GenerateObjectOptions<TSchema>;
-  const promptConfig = withStructuredPrompt(source, objectMode);
-  const structuredOutput = getStructuredOutput(source, objectMode);
+  // The final provider is only known inside planStep when a hook selects the model.
+  if (options.prepareStep) {
+    const { schema, mode, schemaName, schemaDescription, snapshotIntervalChars, ...base } = options;
+    return {
+      request: { ...base, structuredOutput: { schema, mode: requestedMode, name: schemaName, description: schemaDescription } },
+      objectMode: (result: GenerateTextOutput) => result.steps.at(-1)?.request.structuredOutput?.mode === "native"
+        ? "native" as const : "prompted" as const
+    };
+  }
+  const objectMode = resolveObjectMode(requestedMode, callModel(options.model, options.providerOptions).capabilities.structuredOutput);
+  const promptConfig = withStructuredPrompt(options, objectMode);
+  const structuredOutput = getStructuredOutput(options, objectMode);
   // Preserve policies, hooks, tool context and retry controls from GenerateTextOptions.
   const {
     schema: _schema, mode: _mode, schemaName: _name, schemaDescription: _description,
@@ -234,7 +244,7 @@ const createObjectOptions = <TSchema extends ZodTypeAny>(
   }
 
   return {
-    objectMode,
+    objectMode: () => objectMode,
     request
   };
 };
@@ -256,7 +266,7 @@ export const generateObject = async <TSchema extends ZodTypeAny>(
   return {
     ...textResult,
     object,
-    objectMode
+    objectMode: objectMode(textResult)
   };
 };
 
@@ -324,7 +334,7 @@ export const streamObject = <TSchema extends ZodTypeAny>(options: GenerateObject
     return {
       ...textResult,
       object,
-      objectMode
+      objectMode: objectMode(textResult)
     };
   })().catch(async (error) => {
     const streamError = error instanceof Error ? error : new Error(String(error));

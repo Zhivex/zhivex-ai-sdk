@@ -341,6 +341,7 @@ const capabilitiesForConverseModel = (modelId: string): ModelCapabilities => {
   // Ergo always reasons, but the documented Converse example does not expose
   // an effort control. Keep shared reasoning configuration off on this route.
   if (isErgoModel(modelId)) return { ...capabilities, vision: false, reasoning: false };
+  if (!converseReasoningMapper(modelId)) return { ...capabilities, reasoning: false };
   const reasoningEfforts = converseReasoningEfforts(modelId);
   return reasoningEfforts ? { ...capabilities, reasoningEfforts } : capabilities;
 };
@@ -530,23 +531,25 @@ const novaReasoningFields = (input: ModelGenerateInput): Record<string, unknown>
   };
 };
 
-const bedrockReasoningFields = (modelId: string, input: ModelGenerateInput): Record<string, unknown> => {
-  if (!input.reasoning) {
-    return {};
-  }
-  if (isClaudeModel(modelId)) {
-    return claudeThinkingFields(modelId, input);
-  }
-  if (isNova2Model(modelId)) {
-    return novaReasoningFields(input);
-  }
+const converseReasoningMapper = (modelId: string) => {
+  if (isClaudeModel(modelId)) return (input: ModelGenerateInput) => claudeThinkingFields(modelId, input);
+  if (isNova2Model(modelId)) return novaReasoningFields;
   if (readsReasoningContent(modelId)) {
-    if (input.reasoning.budgetTokens !== undefined) {
-      throw new UnsupportedFeatureError('Provider "bedrock" does not support "reasoning.budgetTokens" for this model.');
-    }
-    return {};
+    return (input: ModelGenerateInput) => {
+      if (input.reasoning?.budgetTokens !== undefined) {
+        throw new UnsupportedFeatureError('Provider "bedrock" does not support "reasoning.budgetTokens" for this model.');
+      }
+      return {};
+    };
   }
-  throw new UnsupportedFeatureError(`Provider "bedrock" does not support reasoning for model "${modelId}".`);
+  return undefined;
+};
+
+const bedrockReasoningFields = (modelId: string, input: ModelGenerateInput): Record<string, unknown> => {
+  if (!input.reasoning) return {};
+  const map = converseReasoningMapper(modelId);
+  if (!map) throw new UnsupportedFeatureError(`Provider "bedrock" does not support reasoning for model "${modelId}".`);
+  return map(input);
 };
 
 const mapMessagePart = (part: ModelMessage["parts"][number]): ContentBlock[] => {
@@ -1133,6 +1136,16 @@ class BedrockLanguageModel implements LanguageModel<BedrockLanguageModelOptions>
       assertErgoTextInput(input);
     }
     const providerOptions = (input.providerOptions ?? {}) as Record<string, unknown>;
+    if (providerOptions.modelId !== undefined && providerOptions.modelId !== this.modelId) {
+      throw new ValidationError("Choose the Bedrock deployment through languageModel(modelId).");
+    }
+    for (const message of input.messages) {
+      for (const part of message.parts) {
+        if (part.type === "audio" || part.type === "file") {
+          throw new UnsupportedFeatureError(`Bedrock Converse does not support ${part.type} message parts.`);
+        }
+      }
+    }
     const outputConfigFromProviderOptions =
       typeof providerOptions.outputConfig === "object" && providerOptions.outputConfig
         ? (providerOptions.outputConfig as Record<string, unknown>)
@@ -1170,7 +1183,6 @@ class BedrockLanguageModel implements LanguageModel<BedrockLanguageModelOptions>
     const toolChoice = input.toolChoice === "none" ? undefined : mapToolChoice(input.toolChoice);
 
     return {
-      modelId: this.modelId,
       messages: mapMessages(input.messages),
       system: systemBlocksFromMessages(input.messages),
       inferenceConfig: {
@@ -1196,7 +1208,8 @@ class BedrockLanguageModel implements LanguageModel<BedrockLanguageModelOptions>
       ...(Object.keys(additionalModelRequestFields).length
         ? { additionalModelRequestFields: additionalModelRequestFields as ConverseCommandInput["additionalModelRequestFields"] }
         : {}),
-      ...otherProviderOptions
+      ...otherProviderOptions,
+      modelId: this.modelId
     };
   }
 

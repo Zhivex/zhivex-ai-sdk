@@ -52,6 +52,19 @@ describe("OpenAI model profile policy", () => {
     expect(createOpenAI({ apiKey: "test" })("gpt-6-astra-2026-01-01-extra").capabilities.tools).toBe(false);
   });
 
+  it("recognizes only the published GPT-6.3 Astra ID", () => {
+    const provider = createOpenAI({ apiKey: "test" });
+    expect(provider("gpt-6.3-astra").capabilities).toMatchObject({
+      streaming: true, tools: true, vision: true, structuredOutput: true, reasoning: true,
+      audioInput: true, audioOutput: false, embeddings: false, explicitPromptCaching: true,
+      reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], reasoningModes: ["standard"],
+      agentCapabilities: { toolSearch: true, computerUse: true, shell: true, applyPatch: true }
+    });
+    for (const id of ["gpt-6.3", "gpt-6.3-sol", "gpt-6.3-astra-preview", "gpt-6.3-astra-2026-12-11"]) {
+      expect(provider(id).capabilities).toMatchObject({ tools: false, reasoning: false, audioInput: false });
+    }
+  });
+
   it("advertises GPT-6.2 capabilities for the published model IDs only", () => {
     const provider = createOpenAI({ apiKey: "test" });
     for (const id of ["gpt-6.2-astra", "gpt-6.2-sol"]) {

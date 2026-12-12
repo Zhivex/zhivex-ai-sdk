@@ -117,9 +117,11 @@ Capability differs by adapter. Tiers describe agent support in this SDK:
 
 `deriveAgentSupportTier()` computes the tier from capability flags. Tier A requires callable tools, approval-capable remote MCP, and hosted web search, or the same approvals on a tool-capable realtime session that already declares them. Tier B requires callable tools and `durableAgent`. Tier C is everything else. A new Tier A declaration needs a passed live certification; provider documentation alone does not promote a surface. Qwen 3.8 Omni Flash realtime stays Tier B. Live certification is a separate column in the capability matrix. Many unsupported combinations are rejected before the request is sent.
 
+Generation checks the model and messages selected by `prepareStep` before each provider call. Per-call profiles such as Azure `providerOptions.baseModel` participate in validation. Unsupported audio input fails before dispatch. When using Gateway, choose the model through the route target. See [routing and model identity](./docs/ARCHITECTURE.md#routing-and-model-identity).
+
 The [full capability matrix](./docs/reference/PROVIDERS.md#provider-compatibility) is the source of truth.
 
-Recent model additions, including GPT-6.2 Astra and Sol, Qwen4-Max, Claude Fable 5.2, and Gemini 4, are summarized in [model and provider updates](./docs/MODEL_UPDATES.md). Each adapter README has the setup details.
+Use `openai("gpt-6.3-astra")` or resolve `openai/gpt-6.3-astra` for Astra 6.3. See the [OpenAI adapter](./packages/openai/README.md) for audio input and reasoning controls and [model and provider updates](./docs/MODEL_UPDATES.md) for catalog changes.
 
 ## Supported Packages
 

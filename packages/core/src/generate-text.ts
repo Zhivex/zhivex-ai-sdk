@@ -1,3 +1,4 @@
+import { callModel, validateInputParts, validateReasoningConfig, validateReasoningSupport, type CallModel } from "./call-capabilities.js";
 import { createHash } from "node:crypto";
 import { enforceEgressPolicy } from "./egress-policy.js";
 import {
@@ -32,14 +33,14 @@ import {
   resultMessages,
   serializeJsonValue,
   toolCallPart,
-  toolResultPart,
-  validateMessageParts
+  toolResultPart
 } from "./messages.js";
 import { createMergedAbortSignal, withTimeoutSignal } from "./runtime.js";
 import { isComputerEffectTool, isUnknownToolExecution, unknownToolExecution } from "./tool-execution-outcome.js";
 import { resolveStepCeiling, selectActiveTools, stopConditionMet } from "./loop-controls.js";
 import { resolveLanguageModel } from "./model-registry.js";
 import { applyOutputSpec, readObjectOutput, type GenerateOutputSpec } from "./output.js";
+import { createStructuredOutputPrompt } from "./structured-output-prompt.js";
 import { validateSamplingOptions, warnUnsupportedSampling } from "./sampling.js";
 import { toToolSet } from "./tool-registry.js";
 import { ToolExecutionSuspendedError } from "./tool-execution-suspension.js";
@@ -74,6 +75,7 @@ const bindGenerateOptions = (input: GenerateTextOptions<any, any>): AnyGenerateT
     ? { ...input.toolContext, context: input.toolsContext }
     : input.toolContext;
   validateSamplingOptions(input);
+  validateReasoningConfig(input.reasoning);
   return applyOutputSpec({ ...input, model, toolContext }) as AnyGenerateTextOptions;
 };
 
@@ -168,77 +170,21 @@ const withToolTimeout = async <T>(
   });
 };
 
-const validateReasoning = (
-  options: Pick<AnyGenerateTextOptions, "model" | "reasoning" | "providerOptions">
-) => {
-  const { reasoning } = options;
-  if (!reasoning) {
-    return;
-  }
-
-  const capabilities = options.model.resolveCapabilities?.({ providerOptions: options.providerOptions })
-    ?? options.model.capabilities;
-  if (!capabilities.reasoning) {
-    throw new UnsupportedFeatureError(
-      `Model "${options.model.provider}/${options.model.modelId}" does not support reasoning.`
-    );
-  }
-
-  if (
-    reasoning.effort === undefined &&
-    reasoning.mode === undefined &&
-    reasoning.context === undefined &&
-    reasoning.budgetTokens === undefined &&
-    reasoning.includeThoughts === undefined
-  ) {
-    throw new ValidationError('The "reasoning" config must include at least one supported field.');
-  }
-
-  if (
-    reasoning.budgetTokens !== undefined &&
-    (!Number.isInteger(reasoning.budgetTokens) || reasoning.budgetTokens <= 0)
-  ) {
-    throw new ValidationError('The "reasoning.budgetTokens" field must be a positive integer.');
-  }
-
-  if (
-    reasoning.effort !== undefined &&
-    ((capabilities.reasoningEfforts !== undefined &&
-      !capabilities.reasoningEfforts.includes(reasoning.effort)) ||
-      (reasoning.effort === "max" && capabilities.reasoningEfforts === undefined))
-  ) {
-    throw new UnsupportedFeatureError(
-      `Model "${options.model.provider}/${options.model.modelId}" does not support reasoning effort "${reasoning.effort}".`
-    );
-  }
-
-  if (
-    reasoning.mode !== undefined &&
-    !capabilities.reasoningModes?.includes(reasoning.mode)
-  ) {
-    throw new UnsupportedFeatureError(
-      `Model "${options.model.provider}/${options.model.modelId}" does not support reasoning mode "${reasoning.mode}".`
-    );
-  }
-
-  if (
-    reasoning.context !== undefined &&
-    !capabilities.reasoningContexts?.includes(reasoning.context)
-  ) {
-    throw new UnsupportedFeatureError(
-      `Model "${options.model.provider}/${options.model.modelId}" does not support reasoning context "${reasoning.context}".`
-    );
-  }
-};
-
 type GenerateTextStepTiming = {
+  provider: string;
+  modelId: string;
   startedAt: number;
   finishedAt: number;
 };
 
 const stepTimings = new WeakMap<ModelGenerateInput, GenerateTextStepTiming>();
 
-/** @internal Used by the agent runtime to preserve the model-call interval. */
+// A routed model can change identity during dispatch. Capture the winner after completion.
+const recordStepTiming = (request: ModelGenerateInput, model: LanguageModel, startedAt: number) => {
+  stepTimings.set(request, { startedAt, finishedAt: Date.now(), provider: model.provider, modelId: model.modelId });
+};
+
+/** @internal Used by the agent runtime to preserve the model-call interval and identity. */
 export const getGenerateTextStepTiming = (request: ModelGenerateInput): GenerateTextStepTiming | undefined =>
   stepTimings.get(request);
 
@@ -362,13 +308,23 @@ const planStep = async (
   }
   const visibleTools = selectActiveTools(tools, activeTools);
   const stepOptions: AnyGenerateTextOptions = { ...options, model, tools: visibleTools, toolChoice };
-  if (visibleTools && !model.capabilities.tools) {
-    throw new UnsupportedFeatureError(`Model "${model.provider}/${model.modelId}" does not support tools.`);
+  const effective = validateStep(stepOptions, requestMessages, visibleTools);
+  const structured = stepOptions.structuredOutput;
+  if (options.prepareStep && structured && structured.mode !== "native") {
+    if (structured.mode === "auto" && effective.capabilities.structuredOutput) {
+      stepOptions.structuredOutput = { ...structured, mode: "native" };
+    } else {
+      // Keep the instruction local to this request. The next step may support native output.
+      const prompt = createStructuredOutputPrompt(structured.schema, {
+        name: structured.name, description: structured.description
+      });
+      requestMessages = [...requestMessages, createTextMessage("system", prompt)];
+      stepOptions.structuredOutput = undefined;
+    }
   }
-  validateToolChoice({ model, tools: visibleTools, toolChoice });
   const request = toRequest(stepOptions, sealModelMessages(requestMessages, activeRedaction));
-  warnUnsupportedSampling(model, request);
-  return { stepOptions, request, model, tools: visibleTools ?? {} };
+  warnUnsupportedSampling(effective, request);
+  return { stepOptions, request, model, capabilities: effective.capabilities, tools: visibleTools ?? {} };
 };
 
 type ValidatedToolCall = {
@@ -734,7 +690,7 @@ const executeTools = async (
   }
 ): Promise<ToolExecutionResult[]> => {
   const { validatedCalls, decisions } = preflight;
-  const parallel = !validatedCalls.some(item => isComputerEffectTool(item.tool)) && (options.toolExecution?.parallel ?? options.model.capabilities.parallelToolCalls);
+  const parallel = !validatedCalls.some(item => isComputerEffectTool(item.tool)) && (options.toolExecution?.parallel ?? callModel(options.model, options.providerOptions).capabilities.parallelToolCalls);
   const maxConcurrency = Math.max(1, options.toolExecution?.maxConcurrency ?? validatedCalls.length ?? 1);
   const timeoutMs = options.toolExecution?.timeoutMs;
   const stopOnError = options.toolExecution?.stopOnError ?? false;
@@ -991,7 +947,7 @@ const extractUnresolvedToolCalls = (messages: ModelMessage[]): ToolCall[] => {
 };
 
 const validateToolChoice = (options: {
-  model: AnyGenerateTextOptions["model"];
+  model: CallModel;
   tools?: ReturnType<typeof toToolSet>;
   toolChoice?: AnyGenerateTextOptions["toolChoice"];
 }) => {
@@ -1018,6 +974,25 @@ const validateToolChoice = (options: {
   }
 };
 
+// Preflight fixed requests synchronously, then check the final plan after any step hooks.
+const validateStep = (
+  options: AnyGenerateTextOptions,
+  messages: ModelMessage[],
+  tools: ReturnType<typeof toToolSet>
+) => {
+  const model = callModel(options.model, options.providerOptions);
+  validateInputParts(model, messages);
+  validateReasoningSupport(model, options.reasoning);
+  validateToolChoice({ model, tools, toolChoice: options.toolChoice });
+  if (tools && !model.capabilities.tools) {
+    throw new UnsupportedFeatureError(`Model "${model.provider}/${model.modelId}" does not support tools.`);
+  }
+  if (options.structuredOutput?.mode === "native" && !model.capabilities.structuredOutput) {
+    throw new UnsupportedFeatureError("Model does not support native structured output.");
+  }
+  return model;
+};
+
 export const generateText = async <
   TModel extends LanguageModel,
   TContext = unknown
@@ -1035,17 +1010,8 @@ export const generateText = async <
   const steps: GenerateTextOutput["steps"] = [];
   const tools = selectActiveTools(toToolSet(options.tools), options.activeTools);
   const resolvedTools = tools ?? {};
-  validateMessageParts(options.model, allMessages);
-  validateReasoning(options);
   if (!options.prepareStep) {
-    validateToolChoice({
-      model: options.model,
-      tools,
-      toolChoice: options.toolChoice
-    });
-    if (tools && !options.model.capabilities.tools) {
-      throw new UnsupportedFeatureError(`Model "${options.model.provider}/${options.model.modelId}" does not support tools.`);
-    }
+    validateStep(options, options.prepareModelMessages ? [] : allMessages, tools);
   }
 
   const toolResults: ToolExecutionResult[] = [];
@@ -1137,7 +1103,7 @@ export const generateText = async <
     } catch (error) {
       throw withPossibleToolEffects(error, effectsPossible);
     }
-    stepTimings.set(request, { startedAt, finishedAt: Date.now() });
+    recordStepTiming(request, planned.model, startedAt);
 
     const responseMessages = resultMessages(response);
     const toolCalls = extractToolCalls(responseMessages);
@@ -1242,19 +1208,10 @@ export const streamText = <
   const baseMessages = buildMessages(options);
   const tools = selectActiveTools(toToolSet(options.tools), options.activeTools);
   const resolvedTools = tools ?? {};
-  validateMessageParts(options.model, baseMessages);
-  validateReasoning(options);
   if (!options.prepareStep) {
-    validateToolChoice({
-      model: options.model,
-      tools,
-      toolChoice: options.toolChoice
-    });
-    if (!options.model.stream) {
+    const effective = validateStep(options, options.prepareModelMessages ? [] : baseMessages, tools);
+    if (!options.model.stream || !effective.capabilities.streaming) {
       throw new ValidationError(`Model "${options.model.provider}/${options.model.modelId}" does not support streaming.`);
-    }
-    if (tools && !options.model.capabilities.tools) {
-      throw new UnsupportedFeatureError(`Model "${options.model.provider}/${options.model.modelId}" does not support tools.`);
     }
   }
 
@@ -1375,7 +1332,7 @@ export const streamText = <
       const planned = await planStep(options, allMessages, steps, absoluteStep, step, activeRedaction);
       const request = planned.request;
       const stepOptions = planned.stepOptions;
-      if (!planned.model.stream) {
+      if (!planned.model.stream || !planned.capabilities.streaming) {
         throw new ValidationError(`Model "${planned.model.provider}/${planned.model.modelId}" does not support streaming.`);
       }
       await options.onBeforeModelStep?.({ request, step: absoluteStep });
@@ -1466,7 +1423,7 @@ export const streamText = <
         textBuffer = textRedactor.value();
       }
       if (pendingFinish) await publish(pendingFinish);
-      stepTimings.set(request, { startedAt, finishedAt: Date.now() });
+      recordStepTiming(request, planned.model, startedAt);
 
       if (textBuffer) {
         const assistant = stepMessages.find((message) => message.role === "assistant");

@@ -2,6 +2,12 @@
 
 Dated notes on catalog and adapter changes. Package READMEs hold the full setup for each provider. Release notes for every version are on [GitHub Releases](https://github.com/Zhivex/zhivex-ai-sdk/releases).
 
+## December 2026 · GPT-6.3 Astra
+
+The [OpenAI adapter](../packages/openai/README.md) recognizes `gpt-6.3-astra` and uses Responses by default. When migrating from 6.2 Astra, remove Pro mode and replace Ultrafast with Fast or omit the service tier. Existing defaults and the Core compatibility catalog stay unchanged.
+
+The December 12 SDK catalog records the [published limits](https://developers.openai.com/api/docs/models/gpt-6.3-astra) and [Standard prices](https://developers.openai.com/api/docs/pricing) for text. The combined context window is 1,050,000 tokens with up to 922,000 input and 128,000 output tokens. Per million tokens the rates are $8 input, $0.40 cached input, $10 for 30-minute cache writes, $20 for 12-hour writes and $40 output. Above 272,000 input tokens the entire request uses twice the input and cache rates and 1.5 times the output rate.
+
 ## November 2026 provider alignment
 
 The release-managed catalog includes GLM FlashX/Legal and Qwen TTS 3.1, current

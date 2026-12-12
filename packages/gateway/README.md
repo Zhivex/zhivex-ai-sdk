@@ -41,6 +41,8 @@ The gateway now supports:
 
 Tool loops run in one Core execution; later model steps can fail over without replaying completed tools. Streaming fallbacks are resolved before the first provider event is emitted.
 
+Each candidate resolves its capabilities with the request's `providerOptions`. For Azure, `baseModel` describes the model behind the selected deployment. Set model identity through `primary` and `fallbacks`. A candidate whose model ID conflicts with `providerOptions.model` or `providerOptions.modelId` is skipped before admission and billing.
+
 For agent routing, the gateway can also filter by `agentCapabilities`, such as provider support tier or approval-capable MCP support, before selecting the final target.
 
 ## Install
@@ -276,6 +278,8 @@ The score is quality reward minus normalized p95 latency, estimated request cost
 Pass `agent: configuredAgent` to `runAgent` or `streamAgent`. The gateway substitutes a routed LanguageModel and uses the existing Core runtime. Context schema, guardrails, output schema, compactor, approval signer, subagents, harness binding, environment, hooks and store remain on the definition. Supply ephemeral `context` on each invocation. Defined request options override definition defaults; policy and metadata merge shallowly. `compaction: false` explicitly disables the default for an invocation. The original definition is not mutated.
 
 Configured gateway runs persist a `gatewayAgentRouteBinding` metadata value for agent ID, primary/fallback targets, routing policy version and harness fingerprint. Resume must retain that binding; changing it fails before provider work. An older direct run without this binding requires a separately designed migration instead of silent adoption. Core still validates harness/environment fingerprints. Reserve `gatewayAgentRouteBinding` and `gatewayPortableHistory` for runtime use.
+
+The binding preserves the order of fallback targets and the values of provider, model, deployment, region and endpoint. Object key order does not matter, including in previously stored version 1 bindings. The last successful model step determines the provider and model recorded on the run.
 
 For canonical history, import a fresh run with `messages` only. Do not combine import with prompt, state, runId, handoff, approvals or idempotencyKey. Resolved historical tools are input, never effects to replay. Then resume with store/runId or state and approvals as needed, without messages. Portable-history capability checks survive store reloads and compaction. Legacy inputs remain supported. Provider-specific approval data stays in durable state; it is not part of the portable history import format.
 
