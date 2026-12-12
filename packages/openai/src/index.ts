@@ -1448,7 +1448,8 @@ const extractMessageText = (message: ModelMessage) =>
 type ResponsesMediaPart = Extract<ModelMessage["parts"][number], { type: "audio" | "file" }>;
 
 const astraAudioInput = (part: ResponsesMediaPart) => {
-  const format = inferOpenAIAudioFormat(part.mediaType);
+  const explicit = part.type === "audio" ? part.format?.trim().toLowerCase() : undefined;
+  const format = inferOpenAIAudioFormat(explicit ? `audio/${explicit}` : part.mediaType);
   const mime = format === "mp3" ? "audio/mpeg" : format === "pcm16" ? "audio/pcm" : `audio/${format}`;
   if (!["wav", "mp3", "mp4", "webm", "ogg", "pcm16"].includes(format)) {
     throw new UnsupportedFeatureError("Unsupported GPT-6.3 Astra audio format.");

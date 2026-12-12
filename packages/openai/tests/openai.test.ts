@@ -1818,6 +1818,8 @@ describe("openai adapter", () => {
         messages: [user([
           audioPart({ data: new Uint8Array([0, 1, 2]).subarray(1), mediaType: "audio/wav" }),
           { type: "audio", mediaType: "audio/pcm", data: "AQI=", providerMetadata: { sampleRate: 16000 } },
+          { type: "audio", mediaType: "audio/x-pcm", format: "pcm16", data: "AwQ=", providerMetadata: { sampleRate: 24000 } },
+          audioPart({ data: "BQY=", mediaType: "application/octet-stream", format: "mp3" }),
           { type: "file", mediaType: "audio/mpeg", data: "file-audio" }, video
         ])],
         tools: { video: hostedTool({ name: "video_read", provider: "openai", type: "video_read", config: { execution: "server" } }) }
@@ -1831,6 +1833,8 @@ describe("openai adapter", () => {
           input: [{ role: "user", content: [
             { type: "input_audio", audio_url: "data:audio/wav;base64,AQI=" },
             { type: "input_audio", audio_url: "data:audio/pcm;base64,AQI=", format: { type: "audio/pcm", sample_rate: 16000 } },
+            { type: "input_audio", audio_url: "data:audio/pcm;base64,AwQ=", format: { type: "audio/pcm", sample_rate: 24000 } },
+            { type: "input_audio", audio_url: "data:audio/mpeg;base64,BQY=" },
             { type: "input_audio", file_id: "file-audio" },
             { type: "input_video_reference", execution: "server", file_id: "file-video" }
           ] }]
