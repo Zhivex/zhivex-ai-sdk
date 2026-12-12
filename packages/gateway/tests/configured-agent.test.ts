@@ -42,3 +42,47 @@ it("validates configured context before provider calls and respects invocation o
   await gateway.runAgent({ primary, agent, prompt: "hello", context: { tenant: "one" }, maxTokens: 7 });
   expect(model.generate).toHaveBeenCalledWith(expect.objectContaining({ maxTokens: 7 }));
 });
+
+it("accepts reordered legacy targets but retains deployment, endpoint and fallback identity", async () => {
+  const model = createMockLanguageModel({ responses: [{ text: "ok", messages: [] }] });
+  const agent = createAgent({ id: "resume", model, store: createInMemoryAgentRunStore() });
+  const gateway = createGateway({ adapters: { gemini: { name: "gemini", languageModel: () => model } } });
+  const target = { ...primary, region: "east", endpoint: "example.test" };
+  const fallbacks = [{ ...primary, modelId: "a" }, { ...primary, modelId: "b" }];
+  const initial = await gateway.runAgent({ primary: target, fallbacks, agent, prompt: "hi" });
+  const reordered = { endpoint: target.endpoint, region: target.region, modelId: target.modelId, provider: target.provider };
+  const resume = { agent, primary: reordered, fallbacks, runId: initial.state.runId };
+  await expect(gateway.runAgent(resume)).resolves.toMatchObject({ status: "completed" });
+  const state = structuredClone(initial.state);
+  state.metadata!.gatewayAgentRouteBinding = JSON.stringify([1, "resume", reordered, fallbacks, "legacy", null]);
+  await expect(gateway.streamAgent({ agent, primary: target, fallbacks, state }).collect()).resolves.toMatchObject({ status: "completed" });
+  for (const change of [{ endpoint: "other.test" }, { region: "west" }, { deploymentId: "other" }]) {
+    await expect(gateway.runAgent({ ...resume, primary: { ...target, ...change } })).rejects.toThrow(ConflictError);
+  }
+  await expect(gateway.runAgent({ ...resume, fallbacks: [...fallbacks].reverse() })).rejects.toThrow(ConflictError);
+});
+
+it.each([false, true])("persists the fallback winner and preserves it on a read-only resume (stream=%s)", async stream => {
+  const store = createInMemoryAgentRunStore();
+  const first = createMockLanguageModel();
+  const second = createMockLanguageModel({
+    responses: [{ text: "done", messages: [] }],
+    streamEvents: [[{ type: "text-delta", textDelta: "done" }, { type: "finish", finishReason: "stop" }]]
+  });
+  const agent = createAgent({ id: "routed", model: first, store });
+  const gateway = createGateway({
+    maxRetries: 0, scoreTarget: ({ isPrimary }) => isPrimary ? 1 : 0,
+    adapters: {
+      gemini: { name: "gemini", languageModel: () => first },
+      openai: { name: "openai", languageModel: () => second }
+    }
+  });
+  const fallback = { provider: "openai" as const, modelId: "second" };
+  const request = { agent, primary, fallbacks: [fallback] };
+  const input = { ...request, prompt: "hello" };
+  const result = await (stream ? gateway.streamAgent(input).collect() : gateway.runAgent(input));
+  expect(result.state).toMatchObject(fallback);
+  expect(await store.load(result.state.runId)).toMatchObject(fallback);
+  const resumed = await gateway.runAgent({ ...request, runId: result.state.runId });
+  expect(resumed).toMatchObject({ attempts: [], providerUsed: "openai", modelUsed: "second", state: fallback });
+});

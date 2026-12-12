@@ -210,7 +210,7 @@ const prepareFreshMessages = async <TModel extends AgentDefinition["model"]>(
   let messages = normalizeMessages({
     prompt: input.prompt,
     messages: input.messages,
-    system: joinInstructions(agent.instructions, input.system, promptedOutputInstruction(agent))
+    system: joinInstructions(agent.instructions, input.system, promptedOutputInstruction(agent, input.providerOptions))
   });
 
   const handoffMessages = input.handoff
@@ -366,7 +366,7 @@ export const resolveContext = async <
       input.parentRunId,
       input.idempotencyKey,
       inputScope,
-      resolveAgentOutputMode(agent),
+      resolveAgentOutputMode(agent, input.providerOptions),
       agent.harness,
       executionEnvironmentBinding,
       input.memory
@@ -425,6 +425,7 @@ export const resolveContext = async <
 
     return {
       state: {
+        // Keep the last completed dispatch until another step actually runs.
         ...loadedState,
         ...(input.memory === false ? { memory: false as const } : {}),
         schemaVersion: AGENT_RUN_STATE_SCHEMA_VERSION,
@@ -432,8 +433,6 @@ export const resolveContext = async <
         scope: loadedState.scope ?? inputScope,
         agentId: loadedState.agentId ?? agent.id,
         parentRunId: loadedState.parentRunId ?? input.parentRunId,
-        provider: agent.model.provider,
-        modelId: agent.model.modelId,
         maxSteps,
         messages: resumed.messages,
         pendingApprovals: resumed.pendingApprovals,
@@ -466,7 +465,7 @@ export const resolveContext = async <
       input.parentRunId,
       input.idempotencyKey,
       inputScope,
-      resolveAgentOutputMode(agent),
+      resolveAgentOutputMode(agent, input.providerOptions),
       agent.harness,
       executionEnvironmentBinding,
       input.memory

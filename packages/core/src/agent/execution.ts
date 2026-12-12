@@ -708,6 +708,10 @@ const createGenerateOptions = <
         ? 0
         : messagePrefixLength(checkpointState.messages, request.messages);
       const timing = getGenerateTextStepTiming(request);
+      if (timing) {
+        state.provider = timing.provider;
+        state.modelId = timing.modelId;
+      }
       const finishedAt = timing?.finishedAt ?? Date.now();
       const checkpointStep = {
         index: step,
@@ -720,6 +724,8 @@ const createGenerateOptions = <
       } satisfies AgentStep;
       checkpointState = {
         ...checkpointState,
+        provider: state.provider,
+        modelId: state.modelId,
         status: approvals.length ? "waiting_approval" : toolCalls.length ? "running" : "completed",
         messages: [...request.messages, ...responseSnapshot.messages,
           ...(failedToolResults ?? []).map(toolResult => ({ role: "tool" as const, parts: [{ type: "tool-result" as const, toolResult }] }))],
@@ -810,7 +816,7 @@ const createGenerateOptions = <
     maxTokens,
     reasoning: input.reasoning ?? agent.reasoning,
     structuredOutput:
-      agent.outputSchema && resolveAgentOutputMode(agent) === "native"
+      agent.outputSchema && resolveAgentOutputMode(agent, input.providerOptions) === "native"
         ? {
             schema: agent.outputSchema,
             mode: "native",

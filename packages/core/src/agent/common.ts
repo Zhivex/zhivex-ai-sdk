@@ -1,3 +1,4 @@
+import { callModel } from "../call-capabilities.js";
 import { isUnknownToolExecution } from "../tool-execution-outcome.js";
 import { jsonEquivalent } from "../json-equivalent.js";
 import {
@@ -47,26 +48,28 @@ export const joinInstructions = (...parts: Array<string | undefined>): string | 
 };
 
 export const resolveAgentOutputMode = (
-  agent: AgentDefinition
+  agent: AgentDefinition,
+  providerOptions = agent.providerOptions
 ): "native" | "prompted" | undefined => {
   if (!agent.outputSchema) {
     return undefined;
   }
+  const { capabilities } = callModel(agent.model, providerOptions);
   const requested = agent.outputMode ?? "auto";
-  if (requested === "native" && !agent.model.capabilities.structuredOutput) {
+  if (requested === "native" && !capabilities.structuredOutput) {
     throw new UnsupportedFeatureError(
       `Model "${agent.model.provider}/${agent.model.modelId}" does not support native structured output.`
     );
   }
   return requested === "auto"
-    ? agent.model.capabilities.structuredOutput
+    ? capabilities.structuredOutput
       ? "native"
       : "prompted"
     : requested;
 };
 
-export const promptedOutputInstruction = (agent: AgentDefinition): string | undefined =>
-  agent.outputSchema && resolveAgentOutputMode(agent) === "prompted"
+export const promptedOutputInstruction = (agent: AgentDefinition, providerOptions = agent.providerOptions): string | undefined =>
+  agent.outputSchema && resolveAgentOutputMode(agent, providerOptions) === "prompted"
     ? createStructuredOutputPrompt(agent.outputSchema, {
         name: agent.outputName,
         description: agent.outputDescription

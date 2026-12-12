@@ -1,3 +1,4 @@
+import { callModel } from "./call-capabilities.js";
 import type { ZodTypeAny } from "zod";
 
 import { ParseError, UnsupportedFeatureError, ValidationError } from "./errors.js";
@@ -49,7 +50,7 @@ export const Output = {
 
 type OutputCarrier = GenerateTextOptions<LanguageModel, any> & { model: LanguageModel };
 
-/** Apply `output` once, before the tool loop. Existing `structuredOutput` calls are unchanged. */
+/** Defer output mode selection when the step hook can replace the model. */
 export const applyOutputSpec = <T extends OutputCarrier>(options: T): T => {
   const output = options.output as GenerateOutputSpec | undefined;
   if (!output) return options;
@@ -58,7 +59,12 @@ export const applyOutputSpec = <T extends OutputCarrier>(options: T): T => {
     throw new ValidationError('Pass either "output" or "structuredOutput", but not both.');
   }
   const requested = output.mode ?? "auto";
-  const native = options.model.capabilities.structuredOutput === true;
+  if (options.prepareStep) {
+    return { ...options, structuredOutput: {
+      schema: output.schema, mode: requested, name: output.name, description: output.description
+    } };
+  }
+  const native = callModel(options.model, options.providerOptions).capabilities.structuredOutput === true;
   const objectMode = requested === "auto" ? (native ? "native" : "prompted") : requested;
   if (objectMode === "native" && !native) {
     throw new UnsupportedFeatureError("Model does not support native structured output.");

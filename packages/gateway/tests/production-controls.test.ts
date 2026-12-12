@@ -211,3 +211,37 @@ it.each(["generateObject", "streamObject", "runAgent", "streamAgent"] as const)(
     : gateway.streamAgent({ primary: target, prompt: "hello" }).collect();
   await expect(result).rejects.toBeInstanceOf(GatewayDeadlineError);
 });
+
+it("bypasses both exact caching and shared misses for hosted tools", async () => {
+  const model = fixture();
+  const generate = vi.spyOn(model, "generate");
+  const store = createInMemoryGenerateCache();
+  const read = vi.spyOn(store, "get");
+  const gateway = createGateway({ adapters: adapter(model), cache: { store, scope: "credential" } });
+  const input = { ...request, cacheScope: "tenant", tools: {
+    search: { kind: "hosted" as const, name: "search", type: "web_search" }
+  } };
+  await Promise.all([gateway.generate(input), gateway.generate(input)]);
+  await gateway.generate(input);
+  expect(read).not.toHaveBeenCalled();
+  expect(generate).toHaveBeenCalledTimes(3);
+  await gateway.generate({ ...input, tools: {} });
+  expect((await gateway.generate({ ...input, tools: {} })).attempts[0]?.cacheHit).toBe(true);
+});
+
+it.each([false, true])("selects a compatible fallback using per-call reasoning capabilities (stream=%s)", async stream => {
+  const a = fixture(), b = fixture();
+  const skipped = vi.spyOn(a, stream ? "stream" : "generate");
+  a.resolveCapabilities = () => ({ ...a.capabilities, reasoning: true, reasoningEfforts: ["low"] });
+  b.resolveCapabilities = ({ providerOptions }) => ({ ...b.capabilities, reasoning: true,
+    reasoningEfforts: providerOptions?.baseModel === "advanced" ? ["max"] : ["low"] });
+  const gateway = createGateway({ adapters: { gemini: {
+    name: "gemini", languageModel: id => id === target.modelId ? a : b
+  } } });
+  const input = { ...request, providerOptions: { baseModel: "advanced" }, reasoning: { effort: "max" as const },
+    fallbacks: [{ ...target, modelId: "second" }] };
+  const result = await (stream ? gateway.streamText(input).collect() : gateway.generate(input));
+  expect(skipped).not.toHaveBeenCalled();
+  expect(result.modelUsed).toBe("second");
+  expect(result.attempts[0]?.reasonCode).toBe("model-capabilities");
+});

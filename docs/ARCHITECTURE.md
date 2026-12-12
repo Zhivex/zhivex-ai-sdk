@@ -61,6 +61,20 @@ Gateway applies catalog lifecycle before constructing candidate models across ge
 
 The maintenance-only registry in `scripts/ci/provider-registry.ts` generates CLI package/default metadata and catalog fragment composition. `bun run provider:check` verifies generated files and package inventories against Gateway IDs, factory exports and TypeScript references. Published packages do not load the registry. Versioning regenerates CLI versions from package manifests. See [model onboarding](./maintainers/MODEL_ONBOARDING.md) for the update workflow.
 
+## Routing and model identity
+
+Core validates the shape of reasoning options at entry. The shared step planner checks the effective model and final messages after message preparation and `prepareStep`. It resolves per-call capabilities without modifying the provider instance. With a step override, automatic object output follows the selected model. A prompted instruction stays local to its step. Agent checkpoints capture the responding provider and model after dispatch, and a resume that performs no new model work retains the stored identity.
+
+Gateway keeps one Core execution and uses these internal modules.
+
+- `route.ts` defines the request, candidate and context used across modules.
+- `routing.ts` snapshots targets, selects candidates and records attempts, costs and affinity.
+- `routed-model.ts` runs a shared attempt loop for generation and stream startup. `attempt-policy.ts` owns deadlines, retry classification and backoff. After the first provider event the stream owns completion.
+- `execution.ts` controls admission, authorization, budget reservations and settlement. `cache.ts` handles exact keys, shared misses and bounded writes for eligible requests.
+- `agent-routing.ts` composes agent definitions and checks versioned route bindings. The runtime still loads lazily through `gateway/agents`.
+
+The route target supplies the model ID for catalog checks, accounting and attempt metadata. Provider options cannot select a different ID. A base model declaration such as Azure's describes capabilities while the deployment remains the selected target. Custom adapters must dispatch the target supplied to their factory.
+
 ## Documentation ownership
 
 The root README is the adoption entry point. The [provider compatibility matrix](./reference/PROVIDERS.md#provider-compatibility) is the source of truth for cross-provider behavior. Application guides own adoption and operational guidance; `docs/reference/` contains extended API recipes. Historical reports record dated evidence, not current certification. [Release procedures](./maintainers/RELEASE.md) have one canonical home; [versioning policy](../VERSIONING.md) defines bump decisions.
