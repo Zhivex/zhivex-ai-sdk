@@ -25,6 +25,7 @@ describe("SDK model catalog ownership", () => {
   });
 
   it.each([
+    ["gpt-6.3-astra", 0.008, 0.0004, 0.01, 0.04],
     ["gpt-6.2-astra", 0.008, 0.0004, 0.01, 0.04],
     ["gpt-6.2-sol", 0.002, 0.0001, 0.0025, 0.01]
   ])("records the published context and Standard pricing for %s", (modelId, input, cached, write, output) => {
@@ -34,7 +35,7 @@ describe("SDK model catalog ownership", () => {
       maxInputTokens: 922_000,
       maxOutputTokens: 128_000,
       evidence: {
-        contextWindowTokens: { source: `https://developers.openai.com/api/docs/models/${modelId}`, verifiedAt: "2026-11-17" }
+        contextWindowTokens: { source: `https://developers.openai.com/api/docs/models/${modelId}`, verifiedAt: modelId === "gpt-6.3-astra" ? "2026-12-12" : "2026-11-17" }
       },
       inputCostPer1kTokens: input,
       cachedInputCostPer1kTokens: cached,
@@ -88,10 +89,10 @@ describe("SDK model catalog ownership", () => {
     expect(rootDefaultModelCatalog).toBe(defaultModelCatalog);
     expect(defaultModelCatalog).not.toBe(coreCompatibilityCatalog);
     expect(defaultModelCatalog.metadata).toMatchObject({
-      snapshotVersion: "2026-12-03",
+      snapshotVersion: "2026-12-12",
       policy: { data: "rolling", updates: "package-release" },
       pricing: {
-        version: "2026-12-03",
+        version: "2026-12-12",
         source: "zhivex-ai-sdk-default-catalog"
       }
     });
@@ -167,9 +168,9 @@ describe("SDK model catalog ownership", () => {
     expect(fragments).toHaveLength(14);
     expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(defaultModelCatalog.list().length);
     expect(fragments.find((fragment) => fragment.provider === "openai")).toMatchObject({
-      revision: "2026-12-03",
-      verifiedAt: "2026-12-03",
-      pricingEffectiveAt: "2026-12-03",
+      revision: "2026-12-12",
+      verifiedAt: "2026-12-12",
+      pricingEffectiveAt: "2026-12-12",
       sources: [
         "https://developers.openai.com/api/docs/models/gpt-4o-mini",
         "https://developers.openai.com/api/docs/deprecations",
@@ -181,6 +182,7 @@ describe("SDK model catalog ownership", () => {
         "https://developers.openai.com/api/docs/guides/daybreak",
         "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
         "https://developers.openai.com/api/docs/models/gpt-6.1-terra",
+        "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
         "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
         "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
         "https://developers.openai.com/api/docs/models/gpt-5.6-sol",

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { embed, generateObject, generateText, streamText, tool } from "@zhivex-ai/core";
+import { embed, generateObject, generateText, streamText, textPart, tool, user } from "@zhivex-ai/core";
 import { createOpenAI } from "../src/index.js";
-import { isOpenAIGpt62Model, supportsOpenAIModernResponses } from "../src/model-profiles.js";
+import { requiresChatCompletionTokenLimit, supportsOpenAIModernResponses } from "../src/model-profiles.js";
 
 const apiKey = process.env.OPENAI_API_KEY;
 const baseURL = process.env.OPENAI_BASE_URL;
@@ -35,7 +35,7 @@ describeIntegration("openai adapter integration", () => {
     expect(result.usage?.totalTokens).toBeGreaterThan(0);
   });
 
-  it.skipIf(!isOpenAIGpt62Model(textModelId))("respects the GPT-6.2 token limit in Chat Completions", async () => {
+  it.skipIf(!requiresChatCompletionTokenLimit(textModelId))("respects the completion token limit in Chat Completions", async () => {
     const result = await generateText({
       model: provider()(textModelId),
       prompt: "Reply with just OK.",
@@ -46,6 +46,25 @@ describeIntegration("openai adapter integration", () => {
     expect(result.text.trim()).toBe("OK");
     expect(result.usage?.outputTokens).toBeGreaterThan(0);
     expect(result.usage?.outputTokens).toBeLessThanOrEqual(generationMaxTokens);
+  });
+
+  it.skipIf(textModelId !== "gpt-6.3-astra")("accepts a synthetic audio clip in Responses", async () => {
+    const pcm = new Uint8Array(16_000);
+    const samples = new DataView(pcm.buffer);
+    for (let i = 0; i < pcm.length / 2; i++) {
+      samples.setInt16(i * 2, Math.round(8000 * Math.sin(2 * Math.PI * 440 * i / 16000)), true);
+    }
+    const result = await generateText({
+      model: provider()(textModelId),
+      messages: [user([
+        { type: "audio", data: pcm, mediaType: "audio/pcm", providerMetadata: { sampleRate: 16000 } },
+        textPart("Does this contain a steady tone or spoken words? Reply with TONE or SPEECH.")
+      ])],
+      maxTokens: 256,
+      reasoning: { effort: "low" },
+      providerOptions: { store: false }
+    });
+    expect(result.text.toUpperCase()).toContain("TONE");
   });
 
   it("streams text against the real OpenAI API", async () => {

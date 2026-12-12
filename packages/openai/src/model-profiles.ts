@@ -1,4 +1,4 @@
-import { UnsupportedFeatureError, ValidationError } from "@zhivex-ai/core/provider";
+import { isHostedToolDefinition, UnsupportedFeatureError, ValidationError } from "@zhivex-ai/core/provider";
 import type {
   ModelCapabilities,
   RealtimeSessionConfig,
@@ -66,6 +66,12 @@ export const isOpenAIGpt61TerraModel = (modelId: string) =>
 export const isOpenAIGpt62Model = (modelId: string) =>
   /^gpt-6\.2-(?:astra|sol)$/.test(normalizeModelId(modelId));
 
+export const isOpenAIGpt63AstraModel = (modelId: string) =>
+  normalizeModelId(modelId) === "gpt-6.3-astra";
+
+export const requiresChatCompletionTokenLimit = (modelId: string) =>
+  isOpenAIGpt62Model(modelId) || isOpenAIGpt63AstraModel(modelId);
+
 /**
  * Exact published id. The model page lists only the `gpt-6-cyber` snapshot,
  * so dated suffixes stay unrecognized.
@@ -79,7 +85,8 @@ export const supportsOpenAIModernResponses = (modelId: string) =>
   isOpenAISolLunaModel(modelId) ||
   isOpenAIGpt61SolModel(modelId) ||
   isOpenAIGpt61TerraModel(modelId) ||
-  isOpenAIGpt62Model(modelId);
+  isOpenAIGpt62Model(modelId) ||
+  isOpenAIGpt63AstraModel(modelId);
 
 const isOpenAIGpt55BaseModel = (modelId: string) =>
   /^gpt-5\.5(?:-\d{4}-\d{2}-\d{2})?$/.test(normalizeModelId(modelId));
@@ -128,6 +135,7 @@ const supportsOpenAIChatAudio = (modelId: string) =>
 
 export const isKnownOpenAIChatModel = (modelId: string) =>
   isOpenAIGpt6CyberModel(modelId) ||
+  isOpenAIGpt63AstraModel(modelId) ||
   isOpenAIGpt62Model(modelId) ||
   ["gpt-4-0613", "gpt-4-1106-preview", "gpt-4-0125-preview", "gpt-3.5-turbo-0125", "gpt-3.5-turbo-1106"].includes(normalizeModelId(modelId)) ||
   /^(?:gpt-(?:3\.5-turbo|4(?:o|\.1|\.5|-turbo)?(?:-mini|-nano)?|5(?:\.[1-6])?(?:-sol|-terra|-luna|-mini|-nano|-pro|-chat-latest)?|(?:6-(?:sol|luna|astra)|6\.1-(?:sol|terra)))|o[134](?:-mini|-pro)?)(?:$|-\d{4}-\d{2}-\d{2}$|-preview$)/.test(normalizeModelId(modelId)) || supportsOpenAIChatAudio(modelId);
@@ -164,14 +172,19 @@ export const modelCapabilities = (modelId: string, unknownPolicy: "conservative"
     ? { embeddings: false, jsonMode: false, parallelToolCalls: false }
     : {}),
   ...(isOpenAIGpt62Model(modelId) ? { embeddings: false } : {}),
+  ...(isOpenAIGpt63AstraModel(modelId) ? {
+    embeddings: false,
+    inputMediaTypes: ["image/*", "application/pdf", "audio/wav", "audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg", "audio/pcm", "video/*"]
+  } : {}),
   explicitPromptCaching: supportsOpenAIModernResponses(modelId) || isOpenAIGpt6CyberModel(modelId),
   files: supportsOpenAIModernResponses(modelId),
   reasoningEfforts: resolveOpenAIModelProfile(modelId).reasoningEfforts ? [...resolveOpenAIModelProfile(modelId).reasoningEfforts!] : undefined,
-  reasoningModes: supportsOpenAIModernResponses(modelId) ? ["standard", "pro"] : undefined,
+  reasoningModes: isOpenAIGpt63AstraModel(modelId) ? ["standard"]
+    : supportsOpenAIModernResponses(modelId) ? ["standard", "pro"] : undefined,
   reasoningContexts: supportsOpenAIModernResponses(modelId)
     ? ["auto", "current_turn", "all_turns"]
     : undefined,
-  audioInput: supportsOpenAIChatAudio(modelId),
+  audioInput: supportsOpenAIChatAudio(modelId) || isOpenAIGpt63AstraModel(modelId),
   audioOutput: supportsOpenAIChatAudio(modelId),
   agentCapabilities: {
     ...capabilities.agentCapabilities!,
@@ -327,12 +340,13 @@ export const resolveOpenAIModelProfile = (modelId: string) => {
   const sol61 = isOpenAIGpt61SolModel(modelId);
   const terra61 = isOpenAIGpt61TerraModel(modelId);
   const gpt62 = isOpenAIGpt62Model(modelId);
+  const astra63 = isOpenAIGpt63AstraModel(modelId);
   const solLuna = isOpenAISolLunaModel(modelId);
   const modern = supportsOpenAIModernResponses(modelId);
-  const fixedEffort = astra || sol61 || gpt62;
+  const fixedEffort = astra || sol61 || gpt62 || astra63;
   const effortNoneSampling = solLuna || terra61;
   return {
-    label: gpt62 ? "GPT-6.2" : astra ? "GPT-6 Astra" : sol61 ? "GPT-6.1 Sol" : terra61 ? "GPT-6.1 Terra" : "GPT-6 Sol/Luna",
+    label: astra63 ? "GPT-6.3 Astra" : gpt62 ? "GPT-6.2" : astra ? "GPT-6 Astra" : sol61 ? "GPT-6.1 Sol" : terra61 ? "GPT-6.1 Terra" : "GPT-6 Sol/Luna",
     defaultApi: modern ? "responses" : "chat",
     modern,
     reasoningEfforts: modern ? (fixedEffort ? ["low", "medium", "high", "xhigh", "max"] as const : ["none", "low", "medium", "high", "xhigh", "max"] as const) : undefined,
@@ -384,6 +398,37 @@ const assertGpt6CyberAccessProgram = (
   }
 };
 
+const assertAstra63Request = (input: ModelGenerateInput, raw: Record<string, any>, apiMode?: string) => {
+  const effort = input.reasoning?.effort ?? raw.reasoning?.effort ?? raw.reasoning_effort;
+  if (input.reasoning?.mode === "pro" || raw.reasoning?.mode === "pro") {
+    throw new UnsupportedFeatureError("GPT-6.3 Astra does not support Pro reasoning.");
+  }
+  if (raw.service_tier === "ultrafast") {
+    throw new UnsupportedFeatureError("GPT-6.3 Astra does not support ultrafast. Use fast or omit service_tier.");
+  }
+  const persistent = raw.reasoning?.experimental?.persistent;
+  if (persistent !== undefined && (apiMode === "chat" || effort !== undefined ||
+      persistent?.deadline !== "24h" || !Object.values(input.tools ?? {}).some(tool =>
+        isHostedToolDefinition(tool) && tool.type === "clock"))) {
+    throw new ValidationError("GPT-6.3 Astra persistent reasoning requires Responses, a 24h deadline, the hosted clock tool and no reasoning effort.");
+  }
+  for (const message of input.messages) {
+    for (const part of message.parts) {
+      const mime = part.type === "file" ? part.mediaType.toLowerCase() : "";
+      const video = mime.startsWith("video/");
+      if (part.type !== "audio" && !mime.startsWith("audio/") && !video) continue;
+      if (apiMode === "chat" || message.role !== "user") {
+        throw new UnsupportedFeatureError("GPT-6.3 Astra audio and video require a Responses user message.");
+      }
+      if (video && !Object.values(input.tools ?? {}).some(tool =>
+        isHostedToolDefinition(tool) && tool.type === "video_read" && tool.config &&
+        typeof tool.config === "object" && !Array.isArray(tool.config) && tool.config.execution === "server")) {
+        throw new ValidationError("GPT-6.3 Astra video files require the hosted video_read tool with server execution.");
+      }
+    }
+  }
+};
+
 export const assertOpenAIModelRequestSupported = (
   modelId: string,
   input: ModelGenerateInput,
@@ -398,6 +443,7 @@ export const assertOpenAIModelRequestSupported = (
     );
   }
   const effort = input.reasoning?.effort ?? raw.reasoning?.effort ?? raw.reasoning_effort;
+  if (isOpenAIGpt63AstraModel(modelId)) assertAstra63Request(input, raw, options.apiMode);
   if (options.apiMode === "chat" && Object.keys(input.tools ?? {}).length &&
     (profile.toolsRequireResponses === "always" || (profile.toolsRequireResponses === "unless-effort-none" && effort !== "none"))) {
     throw new UnsupportedFeatureError(isOpenAIGpt6CyberModel(modelId)

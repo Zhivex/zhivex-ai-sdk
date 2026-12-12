@@ -26,7 +26,8 @@ import {
   capabilities,
   groundedCapabilities,
   supportsOpenAIModernResponses,
-  isOpenAIGpt62Model,
+  isOpenAIGpt63AstraModel,
+  requiresChatCompletionTokenLimit,
   assertOpenAIModelRequestSupported,
   resolveOpenAIModelProfile,
   modelCapabilities
@@ -1112,7 +1113,7 @@ const mapChatReasoningAndTokenLimit = (modelId: string, input: ModelGenerateInpu
     );
   }
 
-  const tokenLimit = isOpenAIGpt62Model(modelId)
+  const tokenLimit = requiresChatCompletionTokenLimit(modelId)
     ? (input.maxTokens === undefined ? {} : { max_completion_tokens: input.maxTokens })
     : reasoning ? { max_completion_tokens: input.maxTokens } : { max_tokens: input.maxTokens };
   return {
@@ -1444,7 +1445,27 @@ const extractMessageText = (message: ModelMessage) =>
     })
     .join("");
 
+type ResponsesMediaPart = Extract<ModelMessage["parts"][number], { type: "audio" | "file" }>;
+
+const astraAudioInput = (part: ResponsesMediaPart) => {
+  const format = inferOpenAIAudioFormat(part.mediaType);
+  const mime = format === "mp3" ? "audio/mpeg" : format === "pcm16" ? "audio/pcm" : `audio/${format}`;
+  if (!["wav", "mp3", "mp4", "webm", "ogg", "pcm16"].includes(format)) {
+    throw new UnsupportedFeatureError("Unsupported GPT-6.3 Astra audio format.");
+  }
+  const sampleRate = part.providerMetadata?.sampleRate;
+  if (format === "pcm16" && (typeof sampleRate !== "number" || !Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 48000)) {
+    throw new ValidationError("Raw PCM requires providerMetadata.sampleRate between 8000 and 48000 Hz.");
+  }
+  return {
+    type: "input_audio",
+    ...(part.type === "file" ? { file_id: part.data } : { audio_url: `data:${mime};base64,${toBase64(part.data)}` }),
+    ...(format === "pcm16" ? { format: { type: mime, sample_rate: sampleRate } } : {})
+  };
+};
+
 const toResponsesInput = (
+  modelId: string,
   messages: ModelMessage[],
   format?: ModelGenerateInput["toolResultFormat"],
   history: ModelMessage[] = messages
@@ -1494,7 +1515,24 @@ const toResponsesInput = (
             ...promptCacheBreakpointForContentPart(part)
           });
           break;
+        case "audio":
+          if (!isOpenAIGpt63AstraModel(modelId)) {
+            throw new UnsupportedFeatureError("Audio input on Responses requires GPT-6.3 Astra.");
+          }
+          content.push(astraAudioInput(part));
+          break;
         case "file":
+          if (isOpenAIGpt63AstraModel(modelId)) {
+            const mime = part.mediaType.toLowerCase();
+            if (mime.startsWith("audio/")) {
+              content.push(astraAudioInput(part));
+              break;
+            }
+            if (mime.startsWith("video/")) {
+              content.push({ type: "input_video_reference", execution: "server", file_id: part.data });
+              break;
+            }
+          }
           content.push({
             type: "input_file",
             file_id: part.data,
@@ -2479,7 +2517,7 @@ class OpenAILanguageModel implements LanguageModel<OpenAILanguageModelOptions> {
         ? input.messages.slice(previousResponse.index + 1)
         : input.messages;
     let nextPreviousResponseId = previousResponse?.responseId;
-    let nextInput = messages.length ? toResponsesInput(messages, input.toolResultFormat, input.messages) : [];
+    let nextInput = messages.length ? toResponsesInput(this.modelId, messages, input.toolResultFormat, input.messages) : [];
     let accumulatedUsage: ReturnType<typeof mapResponsesUsage>;
     const ptc = hasProgrammaticToolCalling(input.tools);
     const requestLimit = Math.min(input.maxProviderRequests ?? 8, 8);
@@ -2697,7 +2735,7 @@ class OpenAILanguageModel implements LanguageModel<OpenAILanguageModelOptions> {
               ...responseBodyOptions,
               model: this.modelId,
               ...(previousResponse ? { previous_response_id: previousResponse.responseId } : {}),
-              ...(messages.length ? { input: toResponsesInput(messages, input.toolResultFormat, input.messages) } : {}),
+              ...(messages.length ? { input: toResponsesInput(this.modelId, messages, input.toolResultFormat, input.messages) } : {}),
               tools: mapResponsesTools(input.tools),
               ...(input.toolChoice ? { tool_choice: mapResponsesToolChoice(input.toolChoice) } : {}),
               text: mapResponsesStructuredOutput(input) ?? responseBodyOptions.text,
@@ -2766,14 +2804,16 @@ class OpenAILanguageModel implements LanguageModel<OpenAILanguageModelOptions> {
 
 class OpenAIGroundedLanguageModel implements GroundedLanguageModel {
   readonly provider = "openai";
-  readonly capabilities = groundedCapabilities;
+  readonly capabilities: ModelCapabilities;
 
   constructor(
     readonly modelId: string,
     private readonly apiKey: string,
     private readonly baseURL: string,
     private readonly fetcher: typeof globalThis.fetch
-  ) {}
+  ) {
+    this.capabilities = isOpenAIGpt63AstraModel(modelId) ? modelCapabilities(modelId) : groundedCapabilities;
+  }
 
   async generate(input: {
     messages: ModelMessage[];
@@ -2791,6 +2831,8 @@ class OpenAIGroundedLanguageModel implements GroundedLanguageModel {
     const responseBodyOptions = openAIResponsesBodyOptions(options.bodyOptions, this.modelId);
 
     try {
+      const astra63 = isOpenAIGpt63AstraModel(this.modelId);
+      if (astra63) assertOpenAIModelRequestSupported(this.modelId, input, options);
       const response = await withRetry(
         () =>
           this.fetcher(`${this.baseURL}/responses`, {
@@ -2800,8 +2842,8 @@ class OpenAIGroundedLanguageModel implements GroundedLanguageModel {
             body: JSON.stringify({
               ...responseBodyOptions,
               model: this.modelId,
-              input: toResponsesInput(input.messages),
-              tools: [{ type: "web_search_preview" }],
+              input: toResponsesInput(this.modelId, input.messages),
+              tools: [{ type: astra63 ? "web_search" : "web_search_preview" }],
               temperature: input.temperature,
               max_output_tokens: input.maxTokens,
               ...mapResponsesReasoning(input as ModelGenerateInput, responseBodyOptions.reasoning)
@@ -2812,7 +2854,7 @@ class OpenAIGroundedLanguageModel implements GroundedLanguageModel {
 
       const json = await parseJson(response);
       return {
-        text: json.output_text ?? "",
+        text: json.output_text ?? (astra63 ? extractMessageText(parseResponsesAssistantMessage(json)) : ""),
         sources: extractSources(json),
         usage: mapResponsesUsage(json.usage),
         finishReason: normalizeFinishReason(json.status),
