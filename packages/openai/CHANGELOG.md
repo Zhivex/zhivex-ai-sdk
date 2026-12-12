@@ -1,5 +1,16 @@
 # @zhivex-ai/openai
 
+## 0.20.0
+
+### Minor Changes
+
+- c331ca4: Support GPT-6.3 Astra through OpenAI Responses and explicit Chat Completions. Map Responses audio input and hosted video references, validate persistent reasoning settings, and reject Pro and Ultrafast. Include the model's context limits, Standard text prices and long-context pricing in the SDK catalog.
+
+### Patch Changes
+
+- Updated dependencies [87d599e]
+  - @zhivex-ai/core@1.41.3
+
 ## 0.19.1
 
 ### Patch Changes

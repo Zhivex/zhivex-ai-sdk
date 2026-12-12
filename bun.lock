@@ -42,9 +42,9 @@
     },
     "packages/agents": {
       "name": "@zhivex-ai/agents",
-      "version": "1.13.1",
+      "version": "1.13.2",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.1",
+        "@zhivex-ai/core": "^1.41.3",
       },
     },
     "packages/anthropic": {
@@ -66,16 +66,16 @@
     },
     "packages/bedrock": {
       "name": "@zhivex-ai/bedrock",
-      "version": "2.1.4",
+      "version": "2.1.5",
       "dependencies": {
         "@aws-sdk/client-bedrock-runtime": "^3.1181.0",
-        "@zhivex-ai/core": "^1.41.2",
+        "@zhivex-ai/core": "^1.41.3",
         "zod": "^4.6.7",
       },
     },
     "packages/core": {
       "name": "@zhivex-ai/core",
-      "version": "1.41.2",
+      "version": "1.41.3",
       "dependencies": {
         "ws": "^8.23.1",
         "zod": "^4.6.7",
@@ -97,9 +97,9 @@
     },
     "packages/gateway": {
       "name": "@zhivex-ai/gateway",
-      "version": "1.8.3",
+      "version": "1.8.4",
       "dependencies": {
-        "@zhivex-ai/core": "^1.39.0",
+        "@zhivex-ai/core": "^1.41.3",
         "zod": "^4.6.7",
       },
     },
@@ -137,9 +137,9 @@
     },
     "packages/openai": {
       "name": "@zhivex-ai/openai",
-      "version": "0.19.1",
+      "version": "0.20.0",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.2",
+        "@zhivex-ai/core": "^1.41.3",
         "zod": "^4.6.7",
       },
     },
@@ -192,12 +192,12 @@
     },
     "packages/sdk": {
       "name": "@zhivex-ai/sdk",
-      "version": "1.41.2",
+      "version": "1.42.0",
       "bin": {
         "zhivex-ai": "dist/cli.js",
       },
       "dependencies": {
-        "@zhivex-ai/core": "~1.41.2",
+        "@zhivex-ai/core": "~1.41.3",
       },
     },
     "packages/trace-viewer": {
@@ -209,23 +209,23 @@
     },
     "packages/vertex": {
       "name": "@zhivex-ai/vertex",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "dependencies": {
         "@google-cloud/aiplatform": "^7.8.0",
         "@zhivex-ai/anthropic": "^0.16.2",
-        "@zhivex-ai/core": "^1.41.0",
+        "@zhivex-ai/core": "^1.41.3",
         "@zhivex-ai/gemini": "^0.16.0",
-        "@zhivex-ai/openai": "^0.19.0",
+        "@zhivex-ai/openai": "^0.20.0",
         "google-auth-library": "^11.3.2",
         "zod": "^4.6.7",
       },
     },
     "packages/xai": {
       "name": "@zhivex-ai/xai",
-      "version": "0.4.3",
+      "version": "0.4.4",
       "dependencies": {
-        "@zhivex-ai/core": "^1.38.0",
-        "@zhivex-ai/openai": "^0.19.0",
+        "@zhivex-ai/core": "^1.41.3",
+        "@zhivex-ai/openai": "^0.20.0",
       },
     },
     "packages/zai": {
