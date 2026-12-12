@@ -16,12 +16,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ai-sdk/react": "4.0.188",
+    "@ai-sdk/react": "4.0.199",
     "@zhivex-ai/openai": "0.20.0",
     "@zhivex-ai/react": "0.10.0",
     "@zhivex-ai/sdk": "1.42.0",
-    "ai": "7.0.183",
-    "next": "16.4.6",
+    "ai": "7.1.4",
+    "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
