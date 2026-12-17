@@ -116,6 +116,14 @@ does not establish full provider certification.
 
 Optional variables such as provider base URLs, model overrides, API versions, and embedding model overrides are read by `packages/core/tests/integration-registry.ts`.
 
+Run `bun run test:integration:deepseek` with `DEEPSEEK_API_KEY` to check DeepSeek in isolation.
+The text and streaming cases use temperature zero with thinking disabled for literal marker
+copying. Both require a normal stop, and streamed chunks must reconstruct the collected text.
+The reasoning case uses high effort without a temperature override and allows 512 tokens
+for thinking and the visible answer together. It checks the exact product of two integers,
+positive reasoning token usage and a normal stop. The tool and structured output cases
+keep their existing settings.
+
 For the extended DeepSeek V4 smoke, enable the provider-specific suite explicitly:
 
 ```bash

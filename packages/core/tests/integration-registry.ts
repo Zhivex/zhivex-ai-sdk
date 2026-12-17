@@ -643,9 +643,10 @@ const allIntegrationLanguageProviders: IntegrationLanguageProvider[] = [
               baseURL: deepSeekBaseURL
             })(deepSeekTextModelId),
           omitTemperature: true,
-          // Thinking shares the output budget; 32 tokens can end before visible text.
+          // Thinking shares the output budget with the visible answer.
           textMaxTokens: 256,
           toolMaxTokens: 256,
+          reasoningMaxTokens: 512,
           supports: deepSeekSupports
         } satisfies IntegrationLanguageProvider
       ]
