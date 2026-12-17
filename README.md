@@ -136,9 +136,11 @@ Use `openai("gpt-6.3-astra")` or resolve `openai/gpt-6.3-astra` for Astra 6.3. S
 | `@zhivex-ai/ag-ui` | Opt-in AG-UI 1.0 stream adapter and client approval gate. Not part of `@zhivex-ai/sdk`. |
 | `@zhivex-ai/sandbox-docker` | Experimental reference Docker execution environment for workspace agents. |
 
-Provider adapters: `@zhivex-ai/openai`, `@zhivex-ai/anthropic`, `@zhivex-ai/gemini`, `@zhivex-ai/vertex`, `@zhivex-ai/azure-openai`, `@zhivex-ai/bedrock`, `@zhivex-ai/xai`, `@zhivex-ai/meta`, `@zhivex-ai/qwen`, `@zhivex-ai/kimi`, `@zhivex-ai/deepseek`, `@zhivex-ai/zai`, `@zhivex-ai/openrouter`, and `@zhivex-ai/ollama`.
+Provider adapters: `@zhivex-ai/openai`, `@zhivex-ai/anthropic`, `@zhivex-ai/gemini`, `@zhivex-ai/vertex`, `@zhivex-ai/azure-openai`, `@zhivex-ai/bedrock`, `@zhivex-ai/xai`, `@zhivex-ai/meta`, `@zhivex-ai/qwen`, `@zhivex-ai/kimi`, `@zhivex-ai/deepseek`, `@zhivex-ai/zai`, `@zhivex-ai/minimax`, `@zhivex-ai/openrouter`, and `@zhivex-ai/ollama`.
 
 ## Documentation
+
+- [December 2026 model support and migrations](./docs/reference/DECEMBER_MODELS.md) covers MiniMax M4, Gemini Live and Duplex, Lyria 4, Meta media, Qwen4 and new hosted routes.
 
 - [Docs site](https://sdk.zhivex.ai) and the [guide index](./docs/README.md)
 - [Quickstart](./docs/QUICKSTART.md), [governance kit](./docs/GOVERNANCE.md), [agents](./docs/AGENTS.md), [production](./docs/PRODUCTION.md), and [Next.js](./docs/NEXTJS.md)
@@ -170,6 +172,7 @@ packages/
   qwen/           Qwen adapter
   kimi/           Kimi adapter
   deepseek/       DeepSeek adapter
+  minimax/        MiniMax M4 adapter
   zai/            Z.ai GLM adapter
   openrouter/     OpenRouter adapter
   bedrock/        AWS Bedrock adapter

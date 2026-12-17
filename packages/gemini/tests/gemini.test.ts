@@ -1732,7 +1732,7 @@ describe("gemini adapter", () => {
     expect(result.text).toBe("hello from gemini audio");
   });
 
-  it("uses Files and Interactions for Gemini 3.5 Transcribe", async () => {
+  it.each(["gemini-3.5-transcribe", "gemini-transcribe-1"])("uses Files and Interactions for %s", async (id) => {
     fetchMock.mockResolvedValueOnce(
       new Response(null, {
         headers: {
@@ -1752,7 +1752,7 @@ describe("gemini adapter", () => {
     fetchMock.mockResolvedValueOnce(
       Response.json({
         id: "interactions/transcription-1",
-        model: "gemini-3.5-transcribe",
+        model: id,
         status: "completed",
         output_text: "hola mundo",
         steps: [
@@ -1781,7 +1781,7 @@ describe("gemini adapter", () => {
 
     const provider = createGemini({ apiKey: "test", fetch: fetchMock as typeof fetch });
     const result = await transcribeAudio({
-      model: provider.transcriptionModel!("gemini-3.5-transcribe"),
+      model: provider.transcriptionModel!(id),
       audio: {
         data: "AQID",
         mediaType: "audio/wav",
@@ -1810,7 +1810,7 @@ describe("gemini adapter", () => {
       String((fetchMock.mock.calls[2]?.[1] as RequestInit).body)
     ) as Record<string, any>;
     expect(interactionBody).toMatchObject({
-      model: "gemini-3.5-transcribe",
+      model: id,
       input: [
         {
           type: "audio",
@@ -2408,7 +2408,7 @@ describe("gemini adapter", () => {
     await session.close();
   });
 
-  it("connects Gemini 3.5 Transcribe Live as a text-only audio session", async () => {
+  it.each(["gemini-3.5-transcribe-live", "gemini-transcribe-live-1"])("connects %s as a text-only audio session", async (id) => {
     const sent: Record<string, unknown>[] = [];
     const connectionFactory = vi.fn(async () => {
       let reads = 0;
@@ -2439,7 +2439,7 @@ describe("gemini adapter", () => {
       fetch: fetchMock as typeof fetch,
       realtimeConnectionFactory: connectionFactory
     });
-    const model = provider.realtimeModel!("gemini-3.5-transcribe-live");
+    const model = provider.realtimeModel!(id);
     expect(model.capabilities).toMatchObject({
       tools: false,
       vision: false,
@@ -2465,7 +2465,7 @@ describe("gemini adapter", () => {
 
     expect(sent[0]).toMatchObject({
       setup: {
-        model: "models/gemini-3.5-transcribe-live",
+        model: "models/" + id,
         generationConfig: { responseModalities: ["TEXT"] },
         inputAudioTranscription: {
           languageCodes: [],

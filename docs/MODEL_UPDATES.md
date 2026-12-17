@@ -2,6 +2,10 @@
 
 Dated notes on catalog and adapter changes. Package READMEs hold the full setup for each provider. Release notes for every version are on [GitHub Releases](https://github.com/Zhivex/zhivex-ai-sdk/releases).
 
+## December 16, 2026 · Model routes and retirements
+
+The [December model guide](reference/DECEMBER_MODELS.md) lists the new routes, verified operations and migration from the retired Meta Contributor IDs.
+
 ## December 2026 · GPT-6.3 Astra
 
 The [OpenAI adapter](../packages/openai/README.md) recognizes `gpt-6.3-astra` and uses Responses by default. When migrating from 6.2 Astra, remove Pro mode and replace Ultrafast with Fast or omit the service tier. Existing defaults and the Core compatibility catalog stay unchanged.

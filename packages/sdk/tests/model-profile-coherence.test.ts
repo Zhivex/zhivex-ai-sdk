@@ -10,7 +10,8 @@ import { defaultModelCatalog } from "../src/catalog.js";
 const lookup = tool({ name: "lookup", schema: z.object({}), execute: () => "found" });
 
 describe("model profiles through the SDK facade", () => {
-  it.each(["z-ai/glm-5.4", "stepfun/step-5", "openai/gpt-6.2-sol"])(
+  it.each(["z-ai/glm-5.4", "stepfun/step-5", "openai/gpt-6.2-sol", "openai/gpt-6.3-astra", "minimax/minimax-m4",
+    "qwen/qwen4-35b-a3b", "meta/muse-ember-1.1", "deepseek/deepseek-v4.1-flash-1214"])(
     "resolves OpenRouter route %s and sends tools with reasoning through generateText",
     async (id) => {
       const fetcher = vi.fn(async (_url: unknown, _init?: RequestInit) => Response.json({

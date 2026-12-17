@@ -35,7 +35,7 @@ export const capabilities: ModelCapabilities = {
 const normalizeModelId = (modelId: string) => modelId.trim().toLowerCase();
 
 export const isAzureAstraModel = (modelId: string) =>
-  /^gpt-6-astra(?:$|-\d{4}-\d{2}-\d{2})/.test(normalizeModelId(modelId));
+  /^gpt-6(?:\.2)?-astra(?:$|-\d{4}-\d{2}-\d{2})/.test(normalizeModelId(modelId));
 
 /** Chat models that reject `max_tokens` and require `max_completion_tokens`. */
 export const isAzureReasoningChatModel = (modelId: string) =>

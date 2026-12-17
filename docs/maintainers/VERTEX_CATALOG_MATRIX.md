@@ -1,6 +1,6 @@
 # Vertex catalog and adapter matrix
 
-Inventory revision: 2026-10-20. Entries: 70.
+Inventory revision: 2026-12-16. Entries: 76.
 
 Generated with `bun scripts/smoke/vertex/vertex-catalog-audit.ts`. Capabilities come from the
 adapter factories, not from the catalog. This is an offline routing/contract
@@ -16,6 +16,12 @@ session contract even where that flag is false. Native OCR has no such flags.
 
 | Model | Factory / native client | Lifecycle | Streaming | Tools | Structured output | Vision | Reasoning |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| gemini-4-carbon | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
+| gemini-nano-banana-3 | imageGenerationModel | no retirement recorded | no | no | no | yes | no |
+| gemini-4-neon | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
+| gemini-4-hydrogen | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
+| claude-fable-5-2 | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
+| claude-mythos-5-2 | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | gemini-3.5-transcribe-live-preview | realtimeModel | no retirement recorded | no | no | no | no | no |
 | gemini-3.5-transcribe-preview | transcriptionModel | no retirement recorded | no | no | no | no | no |
 | virtual-try-on-001 | virtualTryOn.generate (native) | no retirement recorded | native contract | native contract | native contract | native contract | native contract |
@@ -36,22 +42,22 @@ session contract even where that flag is false. Native OCR has no such flags.
 | xai/grok-4.20-non-reasoning | languageModel / responsesModel (global) | no retirement recorded | yes | yes | yes | yes | no |
 | xai/grok-4.1-fast-reasoning | languageModel / responsesModel (global) | retired | yes | yes | yes | yes | yes |
 | xai/grok-4.1-fast-non-reasoning | languageModel / responsesModel (global) | retired | yes | yes | yes | yes | no |
-| intfloat/multilingual-e5-small-maas | embeddingModel | deprecated | no | no | no | no | no |
-| intfloat/multilingual-e5-large-instruct-maas | embeddingModel | deprecated | no | no | no | no | no |
-| deepseek-ai/deepseek-ocr-maas | ocr.process (native) | deprecated | native contract | native contract | native contract | native contract | native contract |
-| deepseek-ai/deepseek-r1-0528-maas | languageModel | deprecated | yes | yes | yes | no | yes |
-| deepseek-ai/deepseek-v3.2-maas | languageModel | deprecated | yes | yes | yes | no | yes |
-| deepseek-ai/deepseek-v3.1-maas | languageModel | deprecated | yes | yes | yes | no | yes |
-| zai-org/glm-5-maas | languageModel | deprecated | yes | yes | yes | no | yes |
-| zai-org/glm-4.7-maas | languageModel | deprecated | yes | yes | yes | no | yes |
-| openai/gpt-oss-20b-maas | languageModel | deprecated | yes | yes | yes | no | yes |
-| moonshotai/kimi-k2-thinking-maas | languageModel | deprecated | yes | yes | yes | no | yes |
-| meta/llama-3.3-70b-instruct-maas | languageModel | deprecated | yes | yes | yes | no | no |
-| minimaxai/minimax-m2-maas | languageModel | deprecated | yes | yes | yes | no | yes |
-| qwen/qwen3-235b-a22b-instruct-2507-maas | languageModel | deprecated | yes | yes | yes | no | no |
-| qwen/qwen3-coder-480b-a35b-instruct-maas | languageModel | deprecated | yes | yes | yes | no | no |
-| qwen/qwen3-next-80b-a3b-instruct-maas | languageModel | deprecated | yes | yes | yes | no | no |
-| qwen/qwen3-next-80b-a3b-thinking-maas | languageModel | deprecated | yes | yes | yes | no | yes |
+| intfloat/multilingual-e5-small-maas | embeddingModel | retired | no | no | no | no | no |
+| intfloat/multilingual-e5-large-instruct-maas | embeddingModel | retired | no | no | no | no | no |
+| deepseek-ai/deepseek-ocr-maas | ocr.process (native) | retired | native contract | native contract | native contract | native contract | native contract |
+| deepseek-ai/deepseek-r1-0528-maas | languageModel | retired | yes | yes | yes | no | yes |
+| deepseek-ai/deepseek-v3.2-maas | languageModel | retired | yes | yes | yes | no | yes |
+| deepseek-ai/deepseek-v3.1-maas | languageModel | retired | yes | yes | yes | no | yes |
+| zai-org/glm-5-maas | languageModel | retired | yes | yes | yes | no | yes |
+| zai-org/glm-4.7-maas | languageModel | retired | yes | yes | yes | no | yes |
+| openai/gpt-oss-20b-maas | languageModel | retired | yes | yes | yes | no | yes |
+| moonshotai/kimi-k2-thinking-maas | languageModel | retired | yes | yes | yes | no | yes |
+| meta/llama-3.3-70b-instruct-maas | languageModel | retired | yes | yes | yes | no | no |
+| minimaxai/minimax-m2-maas | languageModel | retired | yes | yes | yes | no | yes |
+| qwen/qwen3-235b-a22b-instruct-2507-maas | languageModel | retired | yes | yes | yes | no | no |
+| qwen/qwen3-coder-480b-a35b-instruct-maas | languageModel | retired | yes | yes | yes | no | no |
+| qwen/qwen3-next-80b-a3b-instruct-maas | languageModel | retired | yes | yes | yes | no | no |
+| qwen/qwen3-next-80b-a3b-thinking-maas | languageModel | retired | yes | yes | yes | no | yes |
 | mistralai/mistral-medium-3 | languageModel | no retirement recorded | yes | yes | yes | yes | no |
 | mistralai/mistral-small-2503 | languageModel | no retirement recorded | yes | yes | yes | yes | no |
 | mistralai/codestral-2 | languageModel / fim (native) | no retirement recorded | yes | yes | yes | no | no |
@@ -68,7 +74,7 @@ session contract even where that flag is false. Native OCR has no such flags.
 | gemini-4-argon | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | gemini-3.8-flash | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | gemini-3.7-flash | languageModel | retiring 2027-01-28 | yes | yes | yes | yes | yes |
-| gemini-3.6-flash | languageModel | retiring 2026-11-19 | yes | yes | yes | yes | yes |
+| gemini-3.6-flash | languageModel | retired | yes | yes | yes | yes | yes |
 | gemini-3.5-flash-lite | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | gemini-3.5-flash | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | gemini-3.5-live-translate-preview | realtimeModel | no retirement recorded | no | no | no | no | no |
@@ -79,7 +85,7 @@ session contract even where that flag is false. Native OCR has no such flags.
 | gemini-3.1-flash-image | imageGenerationModel | no retirement recorded | no | no | no | yes | no |
 | gemini-3-pro-image | imageGenerationModel | no retirement recorded | no | no | no | yes | no |
 | gemini-2.5-flash-image | imageGenerationModel | retiring 2027-03-15 | no | no | no | yes | no |
-| gemini-live-2.5-flash-native-audio | realtimeModel | retiring 2026-12-13 | no | yes | no | yes | yes |
+| gemini-live-2.5-flash-native-audio | realtimeModel | retiring 2027-03-31 | no | yes | no | yes | yes |
 | gemini-3.1-flash-tts-preview | speechModel | no retirement recorded | yes | no | no | no | no |
 | gemini-embedding-2 | embeddingModel | no retirement recorded | no | no | no | yes | no |
 | veo-3.1-generate-001 | videoGenerationModel | no retirement recorded | no | no | no | no | no |

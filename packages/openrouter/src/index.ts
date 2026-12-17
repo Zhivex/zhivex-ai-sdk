@@ -1,3 +1,4 @@
+import { routerMedia } from "./media.js";
 import { withManualRedirect } from "./manual-redirect.js";
 import { resolveOpenRouterCapabilities } from "./model-profiles.js";
 import { toJSONSchema } from "zod";
@@ -416,6 +417,7 @@ export const createOpenRouter = (
 
   return createProviderAdapter({
     name: "openrouter",
+    ...routerMedia(baseURL, jsonHeaders(apiKey, options.appName, options.appURL), fetcher),
     languageModel: (modelId) => new OpenRouterLanguageModel(modelId, apiKey, baseURL, options.appName, options.appURL, fetcher, options),
     rawFetch
   });

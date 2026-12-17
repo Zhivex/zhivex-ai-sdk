@@ -7,9 +7,10 @@ const ergoEvidence = {
 
 export const bedrockCatalogFragment = defineModelCatalogFragment({
   provider: "bedrock",
-  revision: "2026-12-03",
-  verifiedAt: "2026-12-03",
+  revision: "2026-12-16",
+  verifiedAt: "2026-12-16",
   sources: [
+    "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-zai-glm-5-4.html",
     "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
     "https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2",
     "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html",
@@ -18,6 +19,8 @@ export const bedrockCatalogFragment = defineModelCatalogFragment({
     "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html"
   ],
   entries: [
+    { provider: "bedrock", modelId: "global.zai.glm-5.4", inputCostPer1kTokens: 0.0014, outputCostPer1kTokens: 0.0044, cachedInputCostPer1kTokens: 0.00026, cacheWriteCostPer1kTokens: 0.00175, recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "bedrock", modelId: "us.zai.glm-5.4", inputCostPer1kTokens: 0.00154, outputCostPer1kTokens: 0.00484, cachedInputCostPer1kTokens: 0.000286, cacheWriteCostPer1kTokens: 0.001925, recommendedFor: ["chat", "tools", "reasoning", "vision"] },
     {
       provider: "bedrock", modelId: "global.amazon.ergo-1.0",
       contextWindowTokens: 1_048_568, contextWindowType: "combined", maxOutputTokens: 131_072,

@@ -19,17 +19,17 @@ export const listDefaultModelCatalogFragments = (): ModelCatalogProviderSnapshot
 export const defaultModelCatalog = createModelCatalog(
   defaultModelCatalogFragments.flatMap((fragment) => fragment.entries),
   {
-    snapshotVersion: "2026-12-12",
-    publishedAt: "2026-12-12T00:00:00.000Z",
+    snapshotVersion: "2026-12-16",
+    publishedAt: "2026-12-16T00:00:00.000Z",
     policy: {
       data: "rolling",
       updates: "package-release"
     },
     pricing: {
-      version: "2026-12-12",
+      version: "2026-12-16",
       currency: "USD",
       unit: "per_1k_tokens",
-      effectiveAt: "2026-12-12",
+      effectiveAt: "2026-12-16",
       source: "zhivex-ai-sdk-default-catalog"
     }
   }

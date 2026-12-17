@@ -23,6 +23,7 @@
 - `packages/qwen`: Qwen provider.
 - `packages/kimi`: Kimi provider.
 - `packages/deepseek`: DeepSeek provider.
+- `packages/minimax`: MiniMax M4 provider.
 - `packages/zai`: Z.ai GLM provider.
 - `packages/gateway`: gateway / routing layer.
 - `packages/sandbox-docker`: experimental reference Docker execution environment for workspace agents.
@@ -50,6 +51,7 @@ Packages currently publishable to npm:
 - `@zhivex-ai/qwen`
 - `@zhivex-ai/kimi`
 - `@zhivex-ai/deepseek`
+- `@zhivex-ai/minimax`
 - `@zhivex-ai/zai`
 - `@zhivex-ai/gateway`
 - `@zhivex-ai/sandbox-docker`

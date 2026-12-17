@@ -72,6 +72,7 @@ const GATEWAY_PROVIDERS = new Set<GatewayProviderId>([
   "qwen",
   "kimi",
   "deepseek",
+  "minimax",
   "zai",
   "bedrock",
   "ollama",

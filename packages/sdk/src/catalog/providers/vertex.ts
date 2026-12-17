@@ -2,10 +2,11 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const vertexCatalogFragment = defineModelCatalogFragment({
   provider: "vertex",
-  revision: "2026-12-03",
-  verifiedAt: "2026-12-03",
+  revision: "2026-12-16",
+  verifiedAt: "2026-12-16",
   pricingEffectiveAt: "2026-12-01",
   sources: [
+    "https://docs.cloud.google.com/gemini/platform/models/model-versions",
     "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon",
     "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen",
     "https://cloud.google.com/model-garden/pricing",
@@ -36,6 +37,8 @@ export const vertexCatalogFragment = defineModelCatalogFragment({
     "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/deepseek/deepseek-v41-flash"
   ],
   entries: [
+    { provider: "vertex", modelId: "gemini-4-carbon", recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "vertex", modelId: "gemini-nano-banana-3" },
     {
       provider: "vertex", modelId: "gemini-4-neon",
       inputCostPer1kTokens: 0.003, cachedInputCostPer1kTokens: 0.00015, outputCostPer1kTokens: 0.015,
@@ -281,7 +284,7 @@ export const vertexCatalogFragment = defineModelCatalogFragment({
       "provider": "vertex",
       "modelId": "gemini-live-2.5-flash-native-audio",
       "lifecycle": {
-        "retiredAt": "2026-12-13",
+        "retiredAt": "2027-03-31",
         "source": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/model-versions"
       }
     },

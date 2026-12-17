@@ -101,7 +101,7 @@ const xaiTextModelId = process.env.XAI_INTEGRATION_MODEL ?? "grok-4.6";
 
 const metaApiKey = process.env.MODEL_API_KEY;
 const metaBaseURL = process.env.META_BASE_URL;
-const metaTextModelId = process.env.META_INTEGRATION_MODEL ?? "muse-spark-1.2-contributor";
+const metaTextModelId = process.env.META_INTEGRATION_MODEL ?? "muse-ember-1.1";
 
 const azureOpenAIApiKey = process.env.AZURE_OPENAI_API_KEY;
 const azureOpenAIEndpoint = process.env.AZURE_OPENAI_ENDPOINT;

@@ -290,6 +290,8 @@ const stripBedrockModelId = (modelId: string) => {
   return raw.replace(/^(?:global|us|eu|apac|jp|au|in)\./, "");
 };
 
+const isGlm54 = (modelId: string) => /^(?:us|global)\.zai\.glm-5\.4$/.test(modelId);
+const glm54Efforts = ["low", "high", "max"] as const;
 const isErgoModel = (modelId: string) => stripBedrockModelId(modelId) === "amazon.ergo-1.0";
 
 const assertErgoTextInput = (input: ModelGenerateInput) => {
@@ -326,6 +328,7 @@ const nova2Efforts: NonNullable<ModelCapabilities["reasoningEfforts"]> = ["none"
 const isNova2Model = (modelId: string) => /amazon\.nova-2/.test(stripBedrockModelId(modelId));
 
 const converseReasoningEfforts = (modelId: string): ModelCapabilities["reasoningEfforts"] | undefined => {
+  if (isGlm54(modelId)) return [...glm54Efforts];
   if (usesAdaptiveClaudeThinking(modelId)) {
     return isFableOrMythos(modelId)
       ? adaptiveClaudeEfforts.filter((effort) => effort !== "none")
@@ -533,6 +536,12 @@ const novaReasoningFields = (input: ModelGenerateInput): Record<string, unknown>
 
 const converseReasoningMapper = (modelId: string) => {
   if (isClaudeModel(modelId)) return (input: ModelGenerateInput) => claudeThinkingFields(modelId, input);
+  if (isGlm54(modelId)) return (input: ModelGenerateInput) => {
+    if (input.reasoning?.budgetTokens !== undefined || input.reasoning?.mode || input.reasoning?.context) {
+      throw new UnsupportedFeatureError("Bedrock GLM 5.4 only supports reasoning effort.");
+    }
+    return input.reasoning?.effort ? { reasoning_effort: input.reasoning.effort } : {};
+  };
   if (isNova2Model(modelId)) return novaReasoningFields;
   if (readsReasoningContent(modelId)) {
     return (input: ModelGenerateInput) => {
@@ -1161,6 +1170,13 @@ class BedrockLanguageModel implements LanguageModel<BedrockLanguageModelOptions>
         ? userRequestFields as Record<string, unknown>
         : {};
     const additionalModelRequestFields = { ...generatedFields, ...userFields };
+    if (isGlm54(this.modelId)) {
+      const effort = additionalModelRequestFields.reasoning_effort;
+      if ((effort !== undefined && !glm54Efforts.some(value => value === effort)) ||
+          (input.reasoning?.effort && input.reasoning.effort !== effort)) {
+        throw new UnsupportedFeatureError("Bedrock GLM 5.4 expects one reasoning effort of low, high or max.");
+      }
+    }
     if (/claude-(?:fable|mythos)-5-2(?:[:@-]|$)/.test(stripBedrockModelId(this.modelId))) {
       const rawToolConfig = providerOptions.toolConfig as { toolChoice?: { any?: unknown; tool?: unknown } } | undefined;
       const thinking = additionalModelRequestFields.thinking as { type?: string } | undefined;

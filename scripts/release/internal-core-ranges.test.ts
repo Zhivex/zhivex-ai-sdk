@@ -24,6 +24,7 @@ const reviewedProviderCoreRanges = {
   gemini: "^1.19.0",
   kimi: "^1.19.0",
   meta: "^1.20.0",
+  minimax: "^1.41.3",
   ollama: "^1.19.0",
   openai: "^1.22.0",
   openrouter: "^1.20.0",

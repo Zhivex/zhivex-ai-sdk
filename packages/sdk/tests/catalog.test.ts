@@ -89,10 +89,10 @@ describe("SDK model catalog ownership", () => {
     expect(rootDefaultModelCatalog).toBe(defaultModelCatalog);
     expect(defaultModelCatalog).not.toBe(coreCompatibilityCatalog);
     expect(defaultModelCatalog.metadata).toMatchObject({
-      snapshotVersion: "2026-12-12",
+      snapshotVersion: "2026-12-16",
       policy: { data: "rolling", updates: "package-release" },
       pricing: {
-        version: "2026-12-12",
+        version: "2026-12-16",
         source: "zhivex-ai-sdk-default-catalog"
       }
     });
@@ -115,10 +115,11 @@ describe("SDK model catalog ownership", () => {
     expect(defaultModelCatalog.find("gemini", "gemini-4-live")?.modelId).toBe("gemini-4-live");
     expect(defaultModelCatalog.find("gemini", "gemini-4-live-translate")?.modelId).toBe("gemini-4-live-translate");
     expect(defaultModelCatalog.find("openai", "gpt-live-1.1")?.modelId).toBe("gpt-live-1.1");
-    expect(defaultModelCatalog.find("meta", "muse-spark-1.3-contributor")).toMatchObject({
-      provider: "meta", modelId: "muse-spark-1.3-contributor",
-      recommendedFor: ["chat", "reasoning", "tools", "vision"]
-    });
+    for (const id of ["muse-spark-1.2-contributor", "muse-spark-1.3-contributor"]) {
+      const entry = defaultModelCatalog.find("meta", id);
+      expect(entry?.lifecycle?.retiredAt).toBe("2026-12-16");
+      expect(entry?.recommendedFor).toBeUndefined();
+    }
     const entries = defaultModelCatalog.list();
     expect(new Set(entries.map(({ provider, modelId }) => `${provider}/${modelId}`)).size).toBe(entries.length);
     expect(defaultModelCatalog.find("vertex", "virtual-try-on-001")).toMatchObject({ provider: "vertex", modelId: "virtual-try-on-001" });
@@ -152,6 +153,7 @@ describe("SDK model catalog ownership", () => {
       "gemini",
       "kimi",
       "meta",
+      "minimax",
       "ollama",
       "openai",
       "openrouter",
@@ -165,7 +167,7 @@ describe("SDK model catalog ownership", () => {
   it("publishes immutable provider-scoped freshness and provenance metadata", () => {
     expect(listRootFragments).toBe(listDefaultModelCatalogFragments);
     const fragments = listDefaultModelCatalogFragments();
-    expect(fragments).toHaveLength(14);
+    expect(fragments).toHaveLength(15);
     expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(defaultModelCatalog.list().length);
     expect(fragments.find((fragment) => fragment.provider === "openai")).toMatchObject({
       revision: "2026-12-12",
@@ -205,10 +207,10 @@ describe("SDK model catalog ownership", () => {
       modelCount: 6
     });
     expect(fragments.find((fragment) => fragment.provider === "qwen")).toMatchObject({
-      revision: "2026-11-16",
-      verifiedAt: "2026-11-16",
+      revision: "2026-12-16",
+      verifiedAt: "2026-12-16",
       pricingEffectiveAt: "2026-11-04",
-      modelCount: 87,
+      modelCount: 89,
       sources: expect.arrayContaining(["https://docs.qwencloud.com/api-reference/video-generation/pixverse-image-to-video/create-task"])
     });
     for (const id of ["pixverse/pixverse-v6-t2v", "pixverse/pixverse-v6-it2v", "pixverse/pixverse-v6-kf2v", "pixverse/pixverse-v6-r2v"]) {
@@ -224,7 +226,7 @@ describe("SDK model catalog ownership", () => {
     expect(entry?.inputCostPer1kTokens).toBeUndefined();
     expect(entry?.recommendedFor).toBeUndefined();
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "anthropic")?.revision).toBe("2026-11-11");
-    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "bedrock")?.revision).toBe("2026-12-03");
+    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "bedrock")?.revision).toBe("2026-12-16");
     expect(defaultModelCatalog.find("bedrock", "anthropic.claude-3-5-sonnet")).toBeUndefined();
     expect(defaultModelCatalog.find("bedrock", "anthropic.claude-sonnet-5-5")?.modelId).toBe("anthropic.claude-sonnet-5-5");
     expect(defaultModelCatalog.find("bedrock", "us.anthropic.claude-haiku-4-5-20251001-v1:0")?.modelId).toBe(
@@ -233,15 +235,15 @@ describe("SDK model catalog ownership", () => {
     expect(defaultModelCatalog.find("bedrock", "amazon.nova-2-lite-v1:0")?.modelId).toBe("amazon.nova-2-lite-v1:0");
     expect(defaultModelCatalog.find("azure-openai", "gpt-5.4-nano")?.modelId).toBe("gpt-5.4-nano");
     expect(defaultModelCatalog.find("azure-openai", "text-embedding-3-large")?.inputCostPer1kTokens).toBeUndefined();
-    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "vertex")?.revision).toBe("2026-12-03");
+    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "vertex")?.revision).toBe("2026-12-16");
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "gemini")).toMatchObject({
-      revision: "2026-12-03",
-      verifiedAt: "2026-12-03",
+      revision: "2026-12-16",
+      verifiedAt: "2026-12-16",
       sources: expect.arrayContaining(["https://ai.google.dev/gemini-api/docs/deprecations"])
     });
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "azure-openai")).toMatchObject({
-      revision: "2026-10-26",
-      verifiedAt: "2026-10-26",
+      revision: "2026-12-16",
+      verifiedAt: "2026-12-16",
       sources: expect.arrayContaining(["https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule"])
     });
   });
@@ -364,10 +366,10 @@ describe("SDK model catalog ownership", () => {
     expect(defaultModelCatalog.find("openrouter", "openai/gpt-4o-mini")?.recommendedFor).toBeUndefined();
     expect(defaultModelCatalog.find("openrouter", "openai/gpt-4o-mini")?.costPer1kTokens).toBe(0.0007);
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "openrouter")).toMatchObject({
-      revision: "2026-12-03",
-      verifiedAt: "2026-12-03",
+      revision: "2026-12-16",
+      verifiedAt: "2026-12-16",
       pricingEffectiveAt: "2026-12-03",
-      modelCount: 15,
+      modelCount: 23,
       sources: expect.arrayContaining([
         "https://openrouter.ai/meta/muse-spark-open",
         "https://research.meta.ai/blog/muse-spark-open",
@@ -375,10 +377,10 @@ describe("SDK model catalog ownership", () => {
       ])
     });
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "ollama")).toMatchObject({
-      revision: "2026-10-16",
-      verifiedAt: "2026-10-16",
+      revision: "2026-12-16",
+      verifiedAt: "2026-12-16",
       pricingEffectiveAt: "2026-10-16",
-      modelCount: 10,
+      modelCount: 12,
       sources: expect.arrayContaining([
         "https://ollama.com/library/muse-spark-open",
         "https://research.meta.ai/blog/muse-spark-open"
@@ -525,7 +527,7 @@ describe("SDK model catalog ownership", () => {
     expect(defaultModelCatalog.find("gemini", "gemini-robotics-er-1.6-preview")?.recommendedFor).toBeUndefined();
     for (const modelId of ["gemini-3.1-flash-live-preview", "gemini-3.1-flash-tts-preview"]) {
       const entry = defaultModelCatalog.find("gemini", modelId);
-      expect(entry?.lifecycle).toEqual({ retiredAt: "2026-11-17", source: geminiDeprecations });
+      expect(entry?.lifecycle).toEqual({ retiredAt: modelId.includes("tts") ? "2026-12-18" : "2026-11-17", source: geminiDeprecations });
       expect(entry?.recommendedFor).toBeUndefined();
     }
     expect(defaultModelCatalog.find("gemini", "gemini-3.1-flash-lite")?.lifecycle).toEqual({
@@ -545,7 +547,7 @@ describe("SDK model catalog ownership", () => {
     });
     expect(defaultModelCatalog.find("vertex", "gemini-3.6-flash")?.recommendedFor).toBeUndefined();
     expect(defaultModelCatalog.find("vertex", "gemini-live-2.5-flash-native-audio")?.lifecycle).toEqual({
-      retiredAt: "2026-12-13",
+      retiredAt: "2027-03-31",
       source: vertexModelVersions
     });
     expect(defaultModelCatalog.find("vertex", "gemini-live-2.5-flash-native-audio")?.recommendedFor).toBeUndefined();
@@ -573,8 +575,8 @@ describe("SDK model catalog ownership", () => {
       });
     }
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "xai")).toMatchObject({
-      revision: "2026-10-15",
-      verifiedAt: "2026-10-15",
+      revision: "2026-12-16",
+      verifiedAt: "2026-12-16",
       pricingEffectiveAt: "2026-10-14",
       modelCount: 10,
       sources: expect.arrayContaining(["https://docs.x.ai/docs/models"])

@@ -127,6 +127,13 @@
         "zod": "^4.6.7",
       },
     },
+    "packages/minimax": {
+      "name": "@zhivex-ai/minimax",
+      "version": "0.1.0",
+      "dependencies": {
+        "@zhivex-ai/core": "^1.41.3",
+      },
+    },
     "packages/ollama": {
       "name": "@zhivex-ai/ollama",
       "version": "0.6.2",
@@ -586,6 +593,8 @@
     "@zhivex-ai/kimi": ["@zhivex-ai/kimi@workspace:packages/kimi"],
 
     "@zhivex-ai/meta": ["@zhivex-ai/meta@workspace:packages/meta"],
+
+    "@zhivex-ai/minimax": ["@zhivex-ai/minimax@workspace:packages/minimax"],
 
     "@zhivex-ai/ollama": ["@zhivex-ai/ollama@workspace:packages/ollama"],
 
