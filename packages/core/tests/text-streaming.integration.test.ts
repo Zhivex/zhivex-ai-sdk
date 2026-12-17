@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { generateText, streamText } from "../src/index.js";
 import { integrationLanguageProviders } from "./integration-registry.js";
+import { textRequestOptions } from "./integration-text-profile.js";
 
 const textProviders = integrationLanguageProviders;
 const streamingProviders = integrationLanguageProviders.filter((provider) => provider.supports.streaming);
@@ -15,12 +16,12 @@ describeTextIntegration("generateText capability integration", () => {
       const result = await generateText({
         model: provider.createModel(),
         prompt: "Reply with exactly: zx-text-cert-7f3k-ok",
-        ...(provider.omitTemperature ? {} : { temperature: provider.temperature ?? 0 }),
-        maxTokens: provider.textMaxTokens ?? 32
+        ...textRequestOptions(provider)
       });
 
       expect(result.text.toLowerCase()).toContain("zx-text-cert-7f3k-ok");
-      expect(result.finishReason).toBeDefined();
+      if (provider.name === "deepseek") expect(result.finishReason).toBe("stop");
+      else expect(result.finishReason).toBeDefined();
       expect(result.usage?.totalTokens ?? result.usage?.inputTokens ?? 0).toBeGreaterThan(0);
     });
   }
@@ -33,8 +34,7 @@ describeStreamingIntegration("streamText capability integration", () => {
       const result = streamText({
         model: provider.createModel(),
         prompt: "Reply with exactly: zx-stream-cert-7f3k-ok",
-        ...(provider.omitTemperature ? {} : { temperature: provider.temperature ?? 0 }),
-        maxTokens: provider.textMaxTokens ?? 32
+        ...textRequestOptions(provider)
       });
 
       const chunks: string[] = [];
@@ -45,7 +45,12 @@ describeStreamingIntegration("streamText capability integration", () => {
       const final = await result.collect();
       expect(chunks.join("")).not.toHaveLength(0);
       expect(final.text.toLowerCase()).toContain("zx-stream-cert-7f3k-ok");
-      expect(final.finishReason).toBeDefined();
+      if (provider.name === "deepseek") {
+        expect(chunks.join("")).toBe(final.text);
+        expect(final.finishReason).toBe("stop");
+      } else {
+        expect(final.finishReason).toBeDefined();
+      }
     });
   }
 });

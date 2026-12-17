@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { generateText } from "../src/index.js";
 import { integrationLanguageProviders } from "./integration-registry.js";
+import { reasoningProbe } from "./integration-text-profile.js";
 
 const reasoningProviders = integrationLanguageProviders.filter((provider) => provider.supports.reasoning);
 const describeReasoningIntegration = reasoningProviders.length ? describe : describe.skip;
@@ -9,18 +10,20 @@ const describeReasoningIntegration = reasoningProviders.length ? describe : desc
 describeReasoningIntegration("reasoning capability integration", () => {
   for (const provider of reasoningProviders) {
     it(`${provider.name} accepts the common reasoning config`, async () => {
+      const { expected, ...request } = reasoningProbe(provider);
       const result = await generateText({
         model: provider.createModel(),
-        prompt: `Reply with exactly: integration-${provider.name}-reasoning-ok`,
-        ...(provider.omitTemperature || provider.omitTemperatureForReasoning
-          ? {}
-          : { temperature: provider.temperature ?? 0 }),
-        maxTokens: provider.reasoningMaxTokens ?? 64,
-        reasoning: provider.supports.reasoning
+        ...request
       });
 
-      expect(result.text.toLowerCase()).toContain(`integration-${provider.name}-reasoning-ok`);
-      expect(result.finishReason).toBeDefined();
+      if (provider.name === "deepseek") {
+        expect(result.text.trim()).toBe(expected);
+        expect(result.finishReason).toBe("stop");
+        expect(result.usage?.reasoningTokens).toBeGreaterThan(0);
+      } else {
+        expect(result.text.toLowerCase()).toContain(expected);
+        expect(result.finishReason).toBeDefined();
+      }
     });
   }
 });
