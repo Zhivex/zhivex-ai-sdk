@@ -51,8 +51,8 @@ const imageQualityRetirement = "https://docs.x.ai/developers/migration/imagine-i
 
 export const xaiCatalogFragment = defineModelCatalogFragment({
   provider: "xai",
-  revision: "2026-10-15",
-  verifiedAt: "2026-10-15",
+  revision: "2026-12-16",
+  verifiedAt: "2026-12-16",
   pricingEffectiveAt: "2026-10-14",
   sources: [
     modelsSource,
@@ -75,7 +75,12 @@ export const xaiCatalogFragment = defineModelCatalogFragment({
       contextWindowTokens: 1_000_000,
       recommendedFor: ["chat", "tools", "vision"]
     }),
-    textModel({ modelId: "grok-build-0.1", perMillion: { input: 1, cachedInput: 0.2, output: 2 }, contextWindowTokens: 256_000, recommendedFor: agentic }),
+    {
+      provider: "xai", modelId: "grok-build-0.1", contextWindowTokens: 256_000, contextWindowType: "combined",
+      evidence: { contextWindowTokens: priceEvidence.contextWindowTokens, contextWindowType: priceEvidence.contextWindowType },
+      inputCostPer1kTokens: 0.001, cachedInputCostPer1kTokens: 0.0002, outputCostPer1kTokens: 0.002,
+      lifecycle: { retiredAt: "2026-11-19", source: "https://docs.x.ai/developers/release-notes" }
+    },
     textModel({ modelId: "grok-4.20-multi-agent-0309", perMillion: { input: 1.25, cachedInput: 0.2, output: 2.5 }, contextWindowTokens: 1_000_000, recommendedFor: agentic }),
     {
       provider: "xai",

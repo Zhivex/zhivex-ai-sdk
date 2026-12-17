@@ -46,7 +46,7 @@ QWEN_API_KEY=... bun run examples/sdk/computer-use-qwen.ts
 
 The [example](../examples/sdk/computer-use-qwen.ts) uses an isolated page with a filters panel and search field. It does not open external sites. It fails if the panel is closed or the search value differs from `penguin`.
 
-To run the same portable fixture with Muse Spark 1.3 Contributor, set `MODEL_API_KEY` and run `COMPUTER_USE_PROVIDER=meta bun run examples/sdk/computer-use-qwen.ts`. Meta also provides a native Responses `computer` tool, which the SDK Meta adapter does not yet implement.
+To run the same portable fixture with Muse Spark 1.3 Standard, set `MODEL_API_KEY` and run `COMPUTER_USE_PROVIDER=meta bun run examples/sdk/computer-use-qwen.ts`. Meta also provides a native Responses `computer` tool, which the SDK exposes through `metaComputerTool()`.
 
 For DeepSeek Flash, set `DEEPSEEK_API_KEY` and run `COMPUTER_USE_PROVIDER=deepseek bun run examples/sdk/computer-use-qwen.ts`.
 

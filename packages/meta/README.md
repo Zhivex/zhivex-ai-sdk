@@ -1,6 +1,6 @@
 # @zhivex-ai/meta
 
-Meta Model API adapter for Zhivex AI SDK. `muse-spark-1.3` is the recommended direct Meta model; the official `muse-spark-1.3-contributor` and `muse-spark-1.2-contributor` variants and older IDs such as `muse-spark-1.1` remain usable when they are available to your Meta project.
+Meta Model API adapter for Zhivex AI SDK. Use `muse-spark-1.3` or `muse-ember-1.1` in Standard mode.
 
 ## Install
 
@@ -76,7 +76,7 @@ Repository and full documentation:
 
 ## Muse Spark 1.3
 
-The SDK catalog includes `muse-spark-1.3` and `muse-spark-1.3-contributor`. Pass either exact ID to `languageModel()` to use the existing Chat or Responses adapter, including structured output, tools, streaming, and reasoning. Meta's announcement confirms `max` reasoning availability for Standard 1.3. Pricing is omitted from the catalog; no 1.2 price is inherited. Existing 1.2 integrations and smoke defaults remain available.
+Use `muse-spark-1.3` for Chat or Responses, including structured output, tools, streaming and reasoning. Meta [retired Contributor mode](https://dev.meta.ai/help/policies-and-privacy/contributor-tier) on December 16, 2026. Replace `muse-spark-1.3-contributor` and `muse-spark-1.2-contributor` with the corresponding Standard IDs. The SDK retains their historical pricing for past usage.
 
 See [Meta's release announcement](https://research.meta.ai/blog/introducing-muse-spark-1-3).
 
@@ -102,7 +102,28 @@ its opaque `meta_safety_replay_receipt` unchanged, without attaching a previous
 response ID. For server-managed state, explicitly opt in with `store: true`.
 See [Meta computer use](https://dev.meta.ai/docs/computer-use).
 
-Contributor model IDs grant Meta permission to use content for training. Their
-lower catalog prices do not enable that mode or substitute those IDs for Standard
-models. Choose them only with the required consent; explicit candidate lists in
-cost-based routing should exclude Contributor variants unless authorized.
+## Ember and media generation
+
+Use `meta("muse-ember-1.1")` for high-volume tasks or `meta("muse-ember-1.0")` for existing workloads. Both use standard mode and support reasoning from minimal through max. [Muse Ember reference](https://dev.meta.ai/docs/muse-ember).
+
+```ts
+import { generateImage, generateVideo } from "@zhivex-ai/core";
+import { createMeta } from "@zhivex-ai/meta";
+
+const meta = createMeta({ apiKey: process.env.MODEL_API_KEY });
+const image = await generateImage({
+  model: meta.imageGenerationModel!("muse-image-2.0"),
+  prompt: "A sailboat crossing a blue lake",
+  size: "1280x720",
+  outputMimeType: "image/png"
+});
+const clip = await generateVideo({
+  model: meta.videoGenerationModel!("muse-video-2.0"),
+  prompt: "The sailboat in @Image1 turns into the wind.",
+  image: image.images[0],
+  durationSeconds: 6
+});
+console.log(clip.operationName);
+```
+
+[Image edits](https://dev.meta.ai/docs/muse-image) use up to ten reference images. [Video generation](https://dev.meta.ai/docs/muse-video) creates one job for 4–30 seconds of footage, polls it, then downloads the MP4. Pass `abortSignal` to stop waiting locally. A job already accepted by Meta can continue to incur charges.

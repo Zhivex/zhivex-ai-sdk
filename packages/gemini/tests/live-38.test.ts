@@ -63,14 +63,27 @@ describe("Gemini 3.8 Live", () => {
 describe("Gemini 4 Live", () => {
   const weather = tool({ name: "weather", schema: z.object({}), execute: () => "sunny" });
 
-  it("uses the fast default and leaves function behavior unset", async () => {
+  it.each(["gemini-4-live", "gemini-live-1"])("%s uses the fast default and leaves function behavior unset", async (id) => {
     const { provider, sent } = fixture([{ serverContent: { turnComplete: true } }]);
-    const model = provider.realtimeModel!("gemini-4-live");
+    const model = provider.realtimeModel!(id);
     expect(model.capabilities.reasoningEfforts).toEqual(["minimal", "low", "medium", "high"]);
     const session = await model.connect({ tools: { weather } });
-    expect(sent[0]).toMatchObject({ setup: { model: "models/gemini-4-live", generationConfig: { responseModalities: ["AUDIO"] } } });
+    expect(sent[0]).toMatchObject({ setup: { model: "models/" + id, generationConfig: { responseModalities: ["AUDIO"] } } });
     expect(sent[0]).not.toHaveProperty("setup.generationConfig.thinkingConfig");
     expect(sent[0]).not.toHaveProperty("setup.tools.0.functionDeclarations.0.behavior");
+    await session.close();
+  });
+
+  it("reports the PCM rate from Live 1 audio frames", async () => {
+    const { provider } = fixture([{ serverContent: { modelTurn: { parts: [
+      { inlineData: { mimeType: "audio/pcm;rate=24000", data: "AQI=" } }
+    ] } } }]);
+    const session = await provider.realtimeModel!("gemini-live-1").connect();
+    for await (const event of session.eventStream()) {
+      if (event.type !== "realtime-audio-output") continue;
+      expect(event.sampleRateHz).toBe(24000);
+      break;
+    }
     await session.close();
   });
 

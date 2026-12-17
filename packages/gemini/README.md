@@ -73,7 +73,7 @@ await generateText({
 });
 
 await generateSpeech({
-  model: gemini.speechModel!("gemini-3.1-flash-tts-preview"),
+  model: gemini.speechModel!("gemini-3.8-flash-tts"),
   input: "Welcome to Zhivex."
 });
 
@@ -220,7 +220,7 @@ Current model guidance:
 - Managed agents: pass `deep-research-preview-04-2026`, `deep-research-max-preview-04-2026`, or `antigravity-preview-05-2026` through the `agent` field instead of `modelId`.
 - Image generation: `gemini-3.1-flash-lite-image` for 1K low-cost output, `gemini-3.1-flash-image` for up to 4K/high-volume work, or `gemini-3-pro-image` for highest-quality composition.
 - Video: `gemini-omni-1.1-flash` is the GA Interactions-only model for conversational video generation/editing, including extension, interpolation, and `360p` through `4k` resolution controls. The catalog keeps `gemini-omni-flash-preview` for migration: the [changelog](https://ai.google.dev/gemini-api/docs/changelog) deprecated it on 2026-09-30, and the [deprecations page](https://ai.google.dev/gemini-api/docs/deprecations) shuts it down on 2026-10-22. The `generateVideo()` helper still accepts `veo-3.1-lite-generate-preview`, `veo-3.1-generate-preview`, and `veo-3.1-fast-generate-preview`; those three shut down on 2026-10-22, with `gemini-omni-1.1-flash` listed as the replacement.
-- Live and speech previews: `gemini-3.1-flash-live-preview` and `gemini-3.1-flash-tts-preview` shut down on 2026-11-17. `gemini-robotics-er-1.6-preview` shut down on 2026-08-31. `gemini-2.5-flash-image` shuts down on 2027-03-15. The catalog no longer recommends those IDs. `gemini-3.6-flash` has no Gemini API shutdown date.
+- Live and speech previews: `gemini-3.1-flash-live-preview` has been retired. `gemini-3.1-flash-tts-preview` shuts down on 2026-12-18. `gemini-robotics-er-1.6-preview` shut down on 2026-08-31. `gemini-2.5-flash-image` shuts down on 2027-03-15. The catalog no longer recommends those IDs. `gemini-3.6-flash` has no Gemini API shutdown date.
 - Imagen 4 IDs are intentionally no longer recommended: Google has announced shutdown for August 17, 2026. Gemini 2.0 model IDs and the old image preview IDs are already shut down.
 
 Gemini 3.7 Flash, Gemini 3.6 Flash, and Gemini 3.5 Flash-Lite use provider-managed sampling. Do not pass `temperature`, `topP` / `top_p`, `topK` / `top_k`, `candidateCount` / `candidate_count`, or frequency/presence penalties; the adapter rejects those controls locally for these model IDs. Gemini 3.7 Flash accepts `low`, `medium`, and `high`; it rejects `minimal`. Gemini 3.6 Flash and Gemini 3.5 Flash-Lite accept `minimal`, `low`, `medium`, and `high`. These models also reject a final assistant/model-output prefill: end `generateText()` history with a user or tool-result turn, and use `previousInteractionId` for stateful Interactions continuation.
@@ -499,3 +499,24 @@ The adapter does not automatically concatenate foreground continuation segments.
 See [thinking](https://aistudio.google.com/docs/thinking) and
 [pricing](https://aistudio.google.com/docs/pricing#gemini-4-hydrogen).
 Coverage uses mocked HTTP contracts; this is not live credentialed certification.
+
+## December models
+
+- Use `imageGenerationModel("gemini-nano-banana-3")` for generation and edits. Pass reference images with `images` and choose an aspect ratio. Leave `outputMimeType` unset for automatic output. On the Gemini API, use `providerOptions.generationConfig.imageConfig.background` to select `"TRANSPARENT"` for PNG or `"OPAQUE"` for JPEG. The `imageOutputOptions` field is specific to Vertex.
+- `decisionModel("gemini-decision-2")` accepts the same question types as Decision 1. Its predicate probabilities include 0 and 1. Review thresholds when switching models.
+- `transcriptionModel("gemini-transcribe-1")` uploads audio, calls Interactions, then cleans up the upload. For captions, connect `realtimeModel("gemini-transcribe-live-1")` with `mode: "transcription"`.
+- `realtimeModel("gemini-live-1")` uses BidiGenerateContent. The adapter also supports `gemini-live-duplex-1` on server-side [Live Interactions WebSockets](https://aistudio.google.com/docs/live-api/live-interactions). Send continuous mono PCM16 at 16 kHz, including silence during pauses and tool calls. Play 24 kHz audio with a shallow buffer. JPEG frames are limited to one per second. Use low, medium or high thinking. Duplex does not accept discrete text turns, manual VAD, or session updates in this adapter. WebRTC and browser tokens are unavailable for Duplex. Save the handle from the `realtime-session-resumption` event. After a server reconnection notice and socket shutdown, pass it as `providerOptions.interactionId` to `connect` to resume a warm interaction.
+- `musicGenerationModel("lyria-4")` uses [Interactions](https://aistudio.google.com/docs/music-generation). For WAV set `outputMimeType: "audio/wav"`. For MP3 use `"audio/mpeg"`. The adapter maps this to `audio/mp3` in the Interactions request. Use `providerOptions.referenceAudio` with an instrumental WAV or MP3 (`mediaType` and `data` or `uri`). For subsequent edits opt into `providerOptions.store: true` and pass the returned `audio[0].providerMetadata.interactionId` as `providerOptions.previousInteractionId`. Each turn is billable. Choose a timeout suitable for full songs.
+
+```ts
+import { generateMusic } from "@zhivex-ai/core";
+import { createGemini } from "@zhivex-ai/gemini";
+
+const gemini = createGemini({ apiKey: process.env.GEMINI_API_KEY });
+const song = await generateMusic({
+  model: gemini.musicGenerationModel!("lyria-4"),
+  prompt: "An instrumental piano nocturne, 60 seconds",
+  timeoutMs: 300_000
+});
+console.log(song.audio[0]?.mediaType);
+```

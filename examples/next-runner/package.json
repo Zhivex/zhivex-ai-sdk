@@ -19,7 +19,7 @@
     "@ai-sdk/react": "4.0.188",
     "@zhivex-ai/openai": "0.20.0",
     "@zhivex-ai/react": "0.10.0",
-    "@zhivex-ai/sdk": "1.42.0",
+    "@zhivex-ai/sdk": "1.43.0",
     "ai": "7.0.183",
     "next": "16.4.6",
     "react": "19.3.1",

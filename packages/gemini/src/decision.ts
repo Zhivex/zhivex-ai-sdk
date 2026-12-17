@@ -121,7 +121,7 @@ export function createGeminiDecisionModel(modelId: string, apiKey: string, baseU
           if (!decisionRecord(a) || !decisionProbability(a.confidence)) return invalidDecision();
           const providerConfidence = a.confidence;
           if (q.type === 'predicate') {
-            if (a.type !== 'noul' || !decisionProbability(a.noul) || a.noul < 0.01 || a.noul > 0.99) invalidDecision();
+            if (a.type !== 'noul' || !decisionProbability(a.noul) || (modelId !== "gemini-decision-2" && (a.noul < 0.01 || a.noul > 0.99))) invalidDecision();
             answers[key] = { type: 'predicate', probability: a.noul as number, providerConfidence };
           } else if (q.type === 'choice') {
             if (a.type !== 'choice' || typeof a.choice !== 'string') return invalidDecision();

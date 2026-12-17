@@ -6,7 +6,7 @@ class FakeWebSocket {
   static latest?: FakeWebSocket;
   closeCalled = false;
   onopen: ((event: unknown) => void) | null = null;
-  onmessage: ((event: { data: string | ArrayBuffer | Blob }) => void) | null = null;
+  onmessage: ((event: { data: string | ArrayBuffer | ArrayBufferView | Blob }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   onclose: ((event: unknown) => void) | null = null;
 
@@ -22,7 +22,7 @@ class FakeWebSocket {
     this.onclose?.({});
   }
 
-  emit(data: string | ArrayBuffer | Blob) {
+  emit(data: string | ArrayBuffer | ArrayBufferView | Blob) {
     this.onmessage?.({ data });
   }
 
@@ -47,7 +47,7 @@ class CloseBeforeOpenWebSocket {
   static latest?: CloseBeforeOpenWebSocket;
   closeCalled = false;
   onopen: ((event: unknown) => void) | null = null;
-  onmessage: ((event: { data: string | ArrayBuffer | Blob }) => void) | null = null;
+  onmessage: ((event: { data: string | ArrayBuffer | ArrayBufferView | Blob }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   onclose: ((event: unknown) => void) | null = null;
 
@@ -115,13 +115,29 @@ describe("realtime frame security", () => {
     }
   });
 
-  it("rejects oversized string, ArrayBuffer, and Blob frames before decoding", async () => {
+  it("decodes the exact byte range of Bun WebSocket Buffer frames", async () => {
+    const original = globalThis.WebSocket;
+    globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+    try {
+      const connection = await openWebSocketConnection("wss://example.com", {}, { maxIncomingFrameBytes: 20 });
+      const frame = Buffer.from('prefix{"setupComplete":{}}suffix').subarray(6, -6);
+      FakeWebSocket.latest!.emit(frame);
+      await expect(connection.recvJson()).resolves.toEqual({ setupComplete: {} });
+      await connection.close();
+    } finally {
+      globalThis.WebSocket = original;
+    }
+  });
+
+  it("rejects oversized text and binary frames before decoding", async () => {
     const original = globalThis.WebSocket;
     globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
     try {
       for (const frame of [
         "x".repeat(9),
         new Uint8Array(9).buffer,
+        Buffer.alloc(9),
+        new DataView(new ArrayBuffer(9)),
         new Blob([new Uint8Array(9)])
       ]) {
         const connection = await openWebSocketConnection("wss://example.com", {}, {

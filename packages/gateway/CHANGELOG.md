@@ -1,5 +1,16 @@
 # @zhivex-ai/gateway
 
+## 1.9.0
+
+### Minor Changes
+
+- 1d4a84f: Accept MiniMax in gateway provider selection and model routing.
+
+### Patch Changes
+
+- Updated dependencies [1d4a84f]
+  - @zhivex-ai/core@1.41.4
+
 ## 1.8.4
 
 ### Patch Changes

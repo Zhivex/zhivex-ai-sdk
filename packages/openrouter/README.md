@@ -81,3 +81,9 @@ host profiles currently preserve the existing behavior for `openai/gpt-4o-mini`,
 Muse Spark Open accepts reasoning efforts `low`, `medium`, `high`, and `xhigh`.
 Reasoning is mandatory, so `none`, `minimal`, and `max` are rejected. The OpenRouter
 models API does not list `parallel_tool_calls` for this id, so that request flag stays off.
+
+## December routes
+
+Use `openai/gpt-6.3-astra`, `deepseek/deepseek-v4.1-flash-1214`, `meta/muse-ember-1.1`, `qwen/qwen4-35b-a3b` or `qwen/qwen3.8-flash-next` for image input, tools and native schemas. Flash Next accepts reasoning budgets. The other four use model-specific effort levels. `minimax/minimax-m4` supports tools and JSON mode. Use prompted schemas on that route.
+
+For images use `imageGenerationModel("google/gemini-nano-banana-3")` with a prompt and optional reference images. For text-to-music use `musicGenerationModel("google/lyria-4")` and `generateMusic`. The adapter assembles audio from the stream. See the [route inventory](https://openrouter.ai/api/v1/models).

@@ -2,15 +2,19 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const ollamaCatalogFragment = defineModelCatalogFragment({
   provider: "ollama",
-  revision: "2026-10-16",
-  verifiedAt: "2026-10-16",
+  revision: "2026-12-16",
+  verifiedAt: "2026-12-16",
   pricingEffectiveAt: "2026-10-16",
   sources: [
+    "https://ollama.com/library/deepseek-v4.1-flash",
+    "https://ollama.com/library/qwen4",
     "https://ollama.com/library/qwen3.8",
     "https://ollama.com/library/muse-spark-open",
     "https://research.meta.ai/blog/muse-spark-open",
     "catalog-release:2026-08-16"],
   entries: [
+    { provider: "ollama", modelId: "qwen4", aliases: ["qwen4:35b-a3b"], recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "ollama", modelId: "deepseek-v4.1-flash:cloud", aliases: ["deepseek-v4.1-flash:1214-cloud"], recommendedFor: ["chat", "tools", "reasoning", "vision"] },
     {
       "provider": "ollama",
       "modelId": "qwen3.8",

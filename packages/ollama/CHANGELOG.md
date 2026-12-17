@@ -1,5 +1,16 @@
 # @zhivex-ai/ollama
 
+## 0.7.0
+
+### Minor Changes
+
+- 1d4a84f: Recognize reasoning support for Qwen4 and DeepSeek V4.1 Flash cloud tags while preserving the requested tag.
+
+### Patch Changes
+
+- Updated dependencies [1d4a84f]
+  - @zhivex-ai/core@1.41.4
+
 ## 0.6.2
 
 ### Patch Changes

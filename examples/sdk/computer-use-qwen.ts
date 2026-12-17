@@ -13,7 +13,7 @@ if (!useOllama && !apiKey) throw new Error(`Set ${useMeta ? "MODEL_API_KEY" : us
 const model = useOllama
   ? createOllama()(process.env.COMPUTER_USE_MODEL ?? "gemma4:e4b")
   : useMeta
-    ? createMeta({ apiKey: apiKey! })("muse-spark-1.3-contributor")
+    ? createMeta({ apiKey: apiKey! })("muse-spark-1.3")
     : useDeepSeek
       ? createDeepSeek({ apiKey: apiKey! })("deepseek-flash")
       : createQwen({ apiKey: apiKey! })("qwen3.8-flash");

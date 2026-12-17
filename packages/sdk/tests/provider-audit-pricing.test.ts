@@ -3,6 +3,10 @@ import { calculateModelCost, defaultModelCatalog as catalog } from "../src/index
 it("captures verified current provider rates and promotion terms without substituting future rates", () => {
   for (const [provider, id, input, cached, output] of [
     ["openai", "gpt-5.6-sol", .005, .0005, .03],
+    ["minimax", "MiniMax-M4", .0008, .00005, .0031],
+    ["minimax", "MiniMax-M4-Highspeed", .0016, .0001, .0062],
+    ["meta", "muse-ember-1.1", .00007, .000002, .00035],
+    ["meta", "muse-ember-1.0", .0001, .000004, .0005],
     ["meta", "muse-spark-1.3", .00125, .00015, .00425],
     ["meta", "muse-spark-1.3-contributor", .0001, .000002, .0002],
     ["zai", "glm-5.3", .0014, .00026, .0044],

@@ -75,3 +75,7 @@ includes usage even when Azure sends it in a separate trailing chunk. Streams
 that end without a finish reason fail explicitly; length-limited or filtered
 responses do not emit partial tool calls. Stopping stream iteration releases the
 response body.
+
+## GPT-6.2 Astra
+
+Use `gpt-6.2-astra` or a dated deployment ID with the Astra Responses profile. For opaque names configure `deployments: { production: { model: "gpt-6.2-astra" } }` and call `azure("production")`. The wire request preserves the deployment name.

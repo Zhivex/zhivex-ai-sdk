@@ -157,7 +157,7 @@ const isMuseSparkOpenModel = (modelId: string) =>
 
 const isKnownThinkingModel = (modelId: string) =>
   isMuseSparkOpenModel(modelId) ||
-  /(?:^|[/:-])(?:qwen3(?:\.[58])?|gpt-oss|deepseek-(?:r1|v3\.1)|gemma4|muse-glimmer)(?=$|[/:-])/i.test(
+  /(?:^|[/:-])(?:qwen4|deepseek-v4\.1-flash|qwen3(?:\.[58])?|gpt-oss|deepseek-(?:r1|v3\.1)|gemma4|muse-glimmer)(?=$|[/:-])/i.test(
     modelId
   );
 

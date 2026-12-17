@@ -1,9 +1,14 @@
 import { defineModelCatalogFragment } from "../fragment.js";
 
+const decemberSource = {
+  source: "https://openrouter.ai/api/v1/models",
+  sourceType: "primary", verifiedAt: "2026-12-16"
+} as const;
+
 export const openrouterCatalogFragment = defineModelCatalogFragment({
   provider: "openrouter",
-  revision: "2026-12-03",
-  verifiedAt: "2026-12-03",
+  revision: "2026-12-16",
+  verifiedAt: "2026-12-16",
   pricingEffectiveAt: "2026-12-03",
   sources: [
     "https://openrouter.ai/openai/gpt-6.1-terra",
@@ -14,6 +19,45 @@ export const openrouterCatalogFragment = defineModelCatalogFragment({
     "catalog-release:2026-08-16"
   ],
   entries: [
+    { provider: "openrouter", modelId: "openai/gpt-6.3-astra",
+      contextWindowTokens: 1050000, contextWindowType: "combined",
+      evidence: { contextWindowTokens: decemberSource, contextWindowType: decemberSource, maxOutputTokens: decemberSource },
+      maxOutputTokens: 128000,
+      inputCostPer1kTokens: 0.008, outputCostPer1kTokens: 0.04,
+      pricingTerms: { source: "https://openrouter.ai/api/v1/models", verifiedAt: "2026-12-16", notes: "Default endpoint snapshot. Provider selection may change the price." },
+      longContextPricing: { inputTokenThreshold: 272_000, inputMultiplier: 2, outputMultiplier: 1.5 }, recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "openrouter", modelId: "minimax/minimax-m4",
+      contextWindowTokens: 1000000, contextWindowType: "combined",
+      evidence: { contextWindowTokens: decemberSource, contextWindowType: decemberSource, maxOutputTokens: decemberSource },
+      maxOutputTokens: 524288,
+      inputCostPer1kTokens: 0.0008, outputCostPer1kTokens: 0.0031,
+      pricingTerms: { source: "https://openrouter.ai/api/v1/models", verifiedAt: "2026-12-16", notes: "Default endpoint snapshot. Provider selection may change the price." }, recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "openrouter", modelId: "deepseek/deepseek-v4.1-flash-1214",
+      contextWindowTokens: 1048576, contextWindowType: "combined",
+      evidence: { contextWindowTokens: decemberSource, contextWindowType: decemberSource, maxOutputTokens: decemberSource },
+      maxOutputTokens: 131072,
+      inputCostPer1kTokens: 0.000035, outputCostPer1kTokens: 0.00022,
+      pricingTerms: { source: "https://openrouter.ai/api/v1/models", verifiedAt: "2026-12-16", notes: "Default endpoint snapshot. Provider selection may change the price." }, recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "openrouter", modelId: "meta/muse-ember-1.1",
+      contextWindowTokens: 1048576, contextWindowType: "combined",
+      evidence: { contextWindowTokens: decemberSource, contextWindowType: decemberSource, maxOutputTokens: decemberSource },
+      maxOutputTokens: 943718,
+      inputCostPer1kTokens: 0.00007, outputCostPer1kTokens: 0.00035,
+      pricingTerms: { source: "https://openrouter.ai/api/v1/models", verifiedAt: "2026-12-16", notes: "Default endpoint snapshot. Provider selection may change the price." }, recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "openrouter", modelId: "qwen/qwen4-35b-a3b",
+      contextWindowTokens: 1048576, contextWindowType: "combined",
+      evidence: { contextWindowTokens: decemberSource, contextWindowType: decemberSource, maxOutputTokens: decemberSource },
+      maxOutputTokens: 65536,
+      inputCostPer1kTokens: 0.000024, outputCostPer1kTokens: 0.000144,
+      pricingTerms: { source: "https://openrouter.ai/api/v1/models", verifiedAt: "2026-12-16", notes: "Default endpoint snapshot. Provider selection may change the price." }, recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "openrouter", modelId: "qwen/qwen3.8-flash-next",
+      contextWindowTokens: 262144, contextWindowType: "combined",
+      evidence: { contextWindowTokens: decemberSource, contextWindowType: decemberSource, maxOutputTokens: decemberSource },
+      maxOutputTokens: 32768,
+      inputCostPer1kTokens: 0.00015, outputCostPer1kTokens: 0.0005,
+      pricingTerms: { source: "https://openrouter.ai/api/v1/models", verifiedAt: "2026-12-16", notes: "Default endpoint snapshot. Provider selection may change the price." }, recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "openrouter", modelId: "google/gemini-nano-banana-3" },
+    { provider: "openrouter", modelId: "google/lyria-4" },
     {
       provider: "openrouter", modelId: "z-ai/glm-5.4",
       contextWindowTokens: 1_048_576, contextWindowType: "combined",

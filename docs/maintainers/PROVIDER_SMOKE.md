@@ -73,7 +73,7 @@ Postgres gate, run `bun run test:integration:agents` as documented in
 | --- | --- |
 | `openai` | `OPENAI_API_KEY`; optional `OPENAI_INTEGRATION_MODEL` (defaults to `gpt-5.6-luna`) and `OPENAI_INTEGRATION_EMBEDDING_MODEL` |
 | `xai` | `XAI_API_KEY` |
-| `meta` | `MODEL_API_KEY`; optional `META_BASE_URL` and `META_INTEGRATION_MODEL`. Smoke defaults to the reduced-cost `muse-spark-1.2-contributor`; production examples continue to use `muse-spark-1.2`. |
+| `meta` | `MODEL_API_KEY`; optional `META_BASE_URL` and `META_INTEGRATION_MODEL`. Smoke defaults to `muse-ember-1.1` in Standard mode. |
 | `azure-openai` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` |
 | `anthropic` | `ANTHROPIC_API_KEY` |
 | `gemini` | `GEMINI_API_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY` |

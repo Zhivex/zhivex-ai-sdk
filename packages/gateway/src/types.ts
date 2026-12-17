@@ -46,6 +46,7 @@ export type GatewayProviderId =
   | "qwen"
   | "kimi"
   | "deepseek"
+  | "minimax"
   | "zai"
   | "bedrock"
   | "ollama"

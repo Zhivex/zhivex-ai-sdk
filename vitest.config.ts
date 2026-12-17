@@ -15,6 +15,7 @@ export const workspaceAliases = {
   "@zhivex-ai/core": resolve(import.meta.dirname, "packages/core/src/index.ts"),
   "@zhivex-ai/openai": resolve(import.meta.dirname, "packages/openai/src/index.ts"),
   "@zhivex-ai/deepseek": resolve(import.meta.dirname, "packages/deepseek/src/index.ts"),
+  "@zhivex-ai/minimax": resolve(import.meta.dirname, "packages/minimax/src/index.ts"),
   "@zhivex-ai/zai": resolve(import.meta.dirname, "packages/zai/src/index.ts"),
   "@zhivex-ai/anthropic": resolve(import.meta.dirname, "packages/anthropic/src/index.ts"),
   "@zhivex-ai/gemini/neon": resolve(import.meta.dirname, "packages/gemini/src/neon.ts"),

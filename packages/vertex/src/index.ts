@@ -28,7 +28,7 @@ export type { VertexChatModelOptions } from "./chat.js";
 import { createVertexClaudeModel } from "./anthropic.js";
 import { createVertexClaudeClient, type VertexClaudeClient } from "./token-counting.js";
 export type { VertexClaudeClient, VertexClaudeTokenCountInput, VertexClaudeTokenCountResult } from "./token-counting.js";
-import { usesGeminiThinkingLevel } from "@zhivex-ai/gemini";
+import { geminiImageGenerationConfig, usesGeminiThinkingLevel } from "@zhivex-ai/gemini";
 import { GoogleAuth } from "google-auth-library";
 import { toJSONSchema } from "zod";
 import {
@@ -1198,7 +1198,7 @@ const isGemini3ProModel = (modelId: string) => /^gemini-3([.-].*)?pro([.-]|$)/.t
 const usesCurrentGeminiRequestRules = (modelId: string) =>
   modelId === GEMINI_4_NEON ||
   modelId === "gemini-4-hydrogen" ||
-  modelId === "gemini-4-argon" ||
+  modelId === "gemini-4-carbon" || modelId === "gemini-4-argon" ||
   modelId === "gemini-3.8-flash" ||
   modelId === "gemini-3.7-flash" ||
   modelId === "gemini-3.6-flash" ||
@@ -1214,7 +1214,7 @@ const currentGeminiReasoningEfforts: NonNullable<ModelCapabilities["reasoningEff
 const reasoningEffortsForModel = (modelId: string): Readonly<NonNullable<ModelCapabilities["reasoningEfforts"]>> =>
   modelId === "gemini-4-hydrogen" || modelId === GEMINI_4_NEON
     ? neonThinkingLevels
-    : (modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash" || modelId === "gemini-3.7-flash")
+    : (modelId === "gemini-4-carbon" || modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash" || modelId === "gemini-3.7-flash")
     ? (["low", "medium", "high"] satisfies NonNullable<ModelCapabilities["reasoningEfforts"]>)
     : currentGeminiReasoningEfforts;
 
@@ -1225,13 +1225,14 @@ const modelCapabilities = (
   usesCurrentGeminiRequestRules(modelId)
     ? {
         ...baseCapabilities,
-        computerUse: modelId === GEMINI_4_NEON || modelId === "gemini-4-hydrogen" || modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash",
+        computerUse: modelId === GEMINI_4_NEON || modelId === "gemini-4-hydrogen" || modelId === "gemini-4-carbon" || modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash",
         reasoningEfforts: [...reasoningEffortsForModel(modelId)],
+        ...(modelId === "gemini-4-carbon" ? { contextCaching: false, explicitPromptCaching: false } : {}),
         ...(modelId === GEMINI_4_NEON ? { contextCaching: false, explicitPromptCaching: false, embeddings: false, interactions: true, parallelToolCalls: true } : {}),
         agentCapabilities: baseCapabilities.agentCapabilities
           ? {
               ...baseCapabilities.agentCapabilities,
-              computerUse: modelId === GEMINI_4_NEON || modelId === "gemini-4-hydrogen" || modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash"
+              computerUse: modelId === GEMINI_4_NEON || modelId === "gemini-4-hydrogen" || modelId === "gemini-4-carbon" || modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash"
             }
           : undefined
       }
@@ -1277,7 +1278,7 @@ const assertCurrentGeminiGenerateInput = (
   input: ModelGenerateInput
 ) => {
   if (modelId === GEMINI_4_NEON) validateNeonOutputLimit(input.maxTokens);
-  if ((modelId === "gemini-4-hydrogen" || modelId === GEMINI_4_NEON) &&
+  if ((modelId === "gemini-4-hydrogen" || modelId === "gemini-4-carbon" || modelId === GEMINI_4_NEON) &&
       (input.providerOptions?.cachedContent !== undefined || input.providerOptions?.cached_content !== undefined)) {
     throw new UnsupportedFeatureError(`Model "${modelId}" supports implicit caching only.`);
   }
@@ -1454,7 +1455,7 @@ class VertexContextCachesClient implements ContextCachesClient {
   async create(input: ContextCacheCreateInput): Promise<CachedContent> {
     const modelId = input.modelId.replace(/^publishers\/google\/models\//, "");
     this.assertModelLocation(modelId);
-    if (modelId === "gemini-4-hydrogen" || modelId === GEMINI_4_NEON) throw new UnsupportedFeatureError(`Model "${modelId}" supports implicit caching only.`);
+    if (modelId === "gemini-4-hydrogen" || modelId === "gemini-4-carbon" || modelId === GEMINI_4_NEON) throw new UnsupportedFeatureError(`Model "${modelId}" supports implicit caching only.`);
     if (input.ttl !== undefined && input.expireTime !== undefined) {
       throw new ConfigurationError("Vertex context caches accept either ttl or expireTime, not both.");
     }
@@ -2225,20 +2226,7 @@ class VertexImageGenerationModel implements ImageGenerationModel {
                 }
               ],
               ...providerOptions,
-              generationConfig: {
-                responseModalities: ["TEXT", "IMAGE"],
-                ...(input.count ? { candidateCount: input.count } : {}),
-                ...(input.outputMimeType ? { responseMimeType: input.outputMimeType } : {}),
-                ...(input.aspectRatio || input.size
-                  ? {
-                      imageConfig: {
-                        ...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
-                        ...(input.size ? { imageSize: input.size } : {})
-                      }
-                    }
-                  : {}),
-                ...generationConfig
-              }
+              generationConfig: geminiImageGenerationConfig(this.modelId, input, generationConfig, "vertex")
             })
           }).then(parseJson),
         { ...input, abortSignal: signal }
@@ -2826,9 +2814,9 @@ export const createVertex = (
       return;
     }
     const supportedLocations: readonly string[] | undefined = modelId === GEMINI_4_NEON ? neonLocations :
-      modelId === "gemini-3.7-flash" || modelId === "gemini-3.6-flash" || modelId === "gemini-3.5-transcribe-preview" || isVertexLiveTranscribeModel(modelId) || isGeminiLiveTranslateModel(modelId)
+      modelId === "gemini-nano-banana-3" || modelId === "gemini-3.7-flash" || modelId === "gemini-3.6-flash" || modelId === "gemini-3.5-transcribe-preview" || isVertexLiveTranscribeModel(modelId) || isGeminiLiveTranslateModel(modelId)
         ? ["global"]
-        : modelId === "gemini-4-hydrogen" || modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash" || modelId === "gemini-3.5-flash-lite"
+        : modelId === "gemini-4-hydrogen" || modelId === "gemini-4-carbon" || modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash" || modelId === "gemini-3.5-flash-lite"
           ? ["global", "us", "eu"]
           : undefined;
     if (supportedLocations && !supportedLocations.includes(location)) {

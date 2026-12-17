@@ -1,3 +1,4 @@
+import { createMiniMax } from "../../minimax/src/index.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -60,6 +61,7 @@ const azure = createAzureOpenAI({
 const anthropic = createAnthropic({ apiKey: "test", fetch: fetchMock as typeof fetch });
 const gemini = createGemini({ apiKey: "test", fetch: fetchMock as typeof fetch });
 const vertex = createVertex({ apiKey: "test", projectId: "test", location: "us-central1", fetch: fetchMock as typeof fetch });
+const minimax = createMiniMax({ apiKey: "test", fetch: fetchMock as typeof fetch });
 const openrouter = createOpenRouter({ apiKey: "test", fetch: fetchMock as typeof fetch });
 const qwen = createQwen({ apiKey: "test", fetch: fetchMock as typeof fetch });
 const kimi = createKimi({ apiKey: "test", fetch: fetchMock as typeof fetch });
@@ -136,6 +138,11 @@ const matrixEntries: ProviderSupportMatrixEntry[] = [
       hostedToolSummary: "native",
       liveCertified: "2026-09-19 local pass; not release-certified"
     }
+  },
+  {
+    provider: "MiniMax",
+    model: minimax("MiniMax-M4"),
+    summary: { structuredOutputSummary: "prompted", reasoningSummary: "low to max", hostedToolSummary: "no" }
   },
   {
     provider: "OpenRouter",
@@ -222,6 +229,7 @@ const expectedDrift: ProviderSupportDriftExpectedMatrix = {
     { provider: "qwen", agentTier: "tier-b", portableToolLoop: true, webSearch: true },
     { provider: "deepseek", agentTier: "tier-b", portableToolLoop: true, webSearch: false },
     { provider: "zai", agentTier: "tier-b", portableToolLoop: true, toolChoice: false, webSearch: false },
+    { provider: "minimax", agentTier: "tier-c", portableToolLoop: true, toolChoice: false, webSearch: false },
     { provider: "openrouter", agentTier: "tier-c", portableToolLoop: true, hostedTools: true },
     { provider: "kimi", agentTier: "tier-c", portableToolLoop: true, embeddings: false },
     { provider: "ollama", agentTier: "tier-c", toolChoice: false, embeddings: true },
@@ -281,6 +289,7 @@ describe("provider parity documentation", () => {
       qwen("qwen-plus"),
       deepseek("deepseek-v4-flash"),
       zai("glm-5.3"),
+      minimax("MiniMax-M4"),
       openrouter("openai/gpt-4o-mini"),
       kimi("kimi-k3"),
       ollama("llama3.2"),
