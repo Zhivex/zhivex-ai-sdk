@@ -1,5 +1,16 @@
 # @zhivex-ai/bedrock
 
+## 2.2.0
+
+### Minor Changes
+
+- 1d4a84f: Support US and global GLM 5.4 inference profiles, including reasoning effort validation and Converse mapping.
+
+### Patch Changes
+
+- Updated dependencies [1d4a84f]
+  - @zhivex-ai/core@1.41.4
+
 ## 2.1.5
 
 ### Patch Changes

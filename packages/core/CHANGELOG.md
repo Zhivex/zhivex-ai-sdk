@@ -1,5 +1,11 @@
 # @zhivex-ai/core
 
+## 1.41.4
+
+### Patch Changes
+
+- 1d4a84f: Decode binary WebSocket frames returned by Bun, including pooled Buffer views. Enforce the incoming frame limit on the visible byte range before JSON parsing.
+
 ## 1.41.3
 
 ### Patch Changes

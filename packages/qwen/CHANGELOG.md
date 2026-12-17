@@ -1,5 +1,16 @@
 # @zhivex-ai/qwen
 
+## 0.21.0
+
+### Minor Changes
+
+- 1d4a84f: Support Qwen4 35B via Chat and Responses, and Qwen Audio 3.1 Understanding with synchronous and incremental output on the international endpoint or a supported workspace.
+
+### Patch Changes
+
+- Updated dependencies [1d4a84f]
+  - @zhivex-ai/core@1.41.4
+
 ## 0.20.1
 
 ### Patch Changes

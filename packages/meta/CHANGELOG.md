@@ -1,5 +1,16 @@
 # @zhivex-ai/meta
 
+## 0.5.0
+
+### Minor Changes
+
+- 1d4a84f: Add Muse Ember 1.0 and 1.1 reasoning profiles, Muse Image 2.0 generation and editing, and Muse Video 2.0 job polling with bounded MP4 downloads.
+
+### Patch Changes
+
+- Updated dependencies [1d4a84f]
+  - @zhivex-ai/core@1.41.4
+
 ## 0.4.0
 
 ### Minor Changes
