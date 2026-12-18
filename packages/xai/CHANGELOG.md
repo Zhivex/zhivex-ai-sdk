@@ -1,5 +1,12 @@
 # @zhivex-ai/xai
 
+## 0.4.5
+
+### Patch Changes
+
+- Updated dependencies [766380e]
+  - @zhivex-ai/openai@0.21.0
+
 ## 0.4.4
 
 ### Patch Changes

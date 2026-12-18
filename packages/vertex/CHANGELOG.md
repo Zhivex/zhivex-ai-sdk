@@ -1,5 +1,12 @@
 # @zhivex-ai/vertex
 
+## 1.5.1
+
+### Patch Changes
+
+- Updated dependencies [766380e]
+  - @zhivex-ai/openai@0.21.0
+
 ## 1.5.0
 
 ### Minor Changes
