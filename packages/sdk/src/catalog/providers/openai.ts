@@ -2,8 +2,8 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const openaiCatalogFragment = defineModelCatalogFragment({
   provider: "openai",
-  revision: "2026-12-12",
-  verifiedAt: "2026-12-12",
+  revision: "2026-12-18",
+  verifiedAt: "2026-12-18",
   pricingEffectiveAt: "2026-12-12",
   sources: [
     "https://developers.openai.com/api/docs/models/gpt-4o-mini",
@@ -29,7 +29,8 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     "https://developers.openai.com/api/docs/guides/image-generation",
     "https://developers.openai.com/api/docs/guides/image-prompting",
     "catalog-release:2026-08-16",
-    "https://developers.openai.com/api/docs/guides/live"],
+    "https://developers.openai.com/api/docs/guides/live",
+    "https://developers.openai.com/api/docs/models/gpt-live-1.2"],
   entries: [
     {
       provider: "openai",
@@ -245,6 +246,10 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-live-1.1"
+    },
+    {
+      "provider": "openai",
+      "modelId": "gpt-live-1.2"
     },
     {
       "provider": "openai",

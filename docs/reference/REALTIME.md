@@ -152,11 +152,12 @@ const liveTranscription = await gemini.realtimeModel!("gemini-3.5-transcribe-liv
 
 Current shared provider coverage for realtime sessions:
 
-OpenAI `gpt-live-1` supports server WebSockets and client delegation through
-`realtimeModel().connect()` and `runRealtimeDelegations()`. It uses continuous
+OpenAI `gpt-live-1.2`, `gpt-live-1.1` and `gpt-live-1` support server WebSockets and client delegation through
+`realtimeModel().connect()` and `runRealtimeDelegations()`. They use continuous
 audio and an independent backend agent, with timestamped transcript fragments
 and acknowledged close. See [GPT-Live support and the agent recipe](../OPENAI_LIVE.md).
-Managed Responses delegation, WebRTC and SIP are not implemented by this adapter.
+The [experimental WebRTC entrypoints](../OPENAI_LIVE.md#experimental-browser-webrtc)
+also support optional video input on `gpt-live-1.2`. Managed Responses delegation and SIP remain unsupported.
 
 - OpenAI
 - Azure OpenAI

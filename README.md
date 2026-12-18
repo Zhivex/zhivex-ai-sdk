@@ -86,7 +86,7 @@ Server runtimes only: Node.js, Bun, route handlers, or workers. Browser clients 
 
 1. **Governed by default.** Budgets, redaction, audit records, signed tool approvals, and an experimental egress allowlist live on the shared agent contract. Human approval queues (`createAgentApprovalQueue`) are beta. See the [Governance kit](./docs/GOVERNANCE.md).
 2. **Portable.** The same `generateText`, `streamText`, tools, and agents. You change the adapter.
-3. **Native provider features.** Qwen Cloud audio and realtime, DeepSeek FIM, Gemini and Vertex media, and Kimi Formula tools stay reachable on the shared contract.
+3. **Native provider features.** [OpenAI GPT-Live-1.2 voice](./docs/OPENAI_LIVE.md), Qwen Cloud audio and realtime, DeepSeek FIM, Gemini and Vertex media, and Kimi Formula tools stay reachable on the shared contract.
 4. **Durable on your own database.** Sessions and `resumeAgent` are stored in Postgres, SQLite, or a file you operate. Use `createPostgresSessionService()` in production. File stores are for local development.
 5. **An honest stability contract.** Every runtime export is `stable`, `beta`, or `experimental`. `getApiStability()` reads that label, and CI fails if an export is unclassified. See [STABILITY.md](./STABILITY.md).
 

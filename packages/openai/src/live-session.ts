@@ -7,7 +7,7 @@ import {
 } from "@zhivex-ai/core/runtime";
 import { assertOpenAIVoice, openAIWireVoice, retainOpenAIRealtimeConfig, sharedRealtimeConfig, type OpenAIRealtimeSessionConfig } from "./voice.js";
 
-export const isOpenAILiveModel = (modelId: string) => /^gpt-live-1(?:\.1|-\d{4}-\d{2}-\d{2})?$/.test(modelId);
+export const isOpenAILiveModel = (modelId: string) => /^gpt-live-1(?:\.[12]|-\d{4}-\d{2}-\d{2})?$/.test(modelId);
 
 export const liveCapabilities: ModelCapabilities = {
   streaming: false, tools: false, structuredOutput: false, jsonMode: false,
@@ -23,7 +23,7 @@ const allowedConfig = new Set([
   "mode", "instructions", "voice", "delegation", "inputAudioMediaType", "outputAudioMediaType",
   "inputSampleRateHz", "outputSampleRateHz", "channels", "autoResponse", "providerOptions"
 ]);
-const allowedOptions = new Set(["headers", "safety_identifier", "input", "store", "closeTimeoutMs"]);
+const allowedOptions = new Set(["headers", "safety_identifier", "input", "store", "speech_eagerness", "closeTimeoutMs"]);
 
 export function resolveLiveConfig(config: OpenAIRealtimeSessionConfig) {
   assertOpenAIVoice(config.voice);
@@ -38,6 +38,10 @@ export function resolveLiveConfig(config: OpenAIRealtimeSessionConfig) {
   const provider = config.providerOptions ?? {};
   for (const [key, value] of Object.entries(provider)) {
     if (value !== undefined && !allowedOptions.has(key)) throw new UnsupportedFeatureError(`Unsupported GPT-Live provider option "${key}".`);
+  }
+  const eagerness = provider.speech_eagerness;
+  if (eagerness !== undefined && eagerness !== "low" && eagerness !== "medium" && eagerness !== "high") {
+    throw new ConfigurationError("GPT-Live speech_eagerness must be low, medium or high.");
   }
   if (provider.store !== undefined && typeof provider.store !== "boolean") throw new ConfigurationError("GPT-Live store must be boolean.");
   if (provider.closeTimeoutMs !== undefined && (!Number.isSafeInteger(provider.closeTimeoutMs) || Number(provider.closeTimeoutMs) <= 0)) throw new ConfigurationError("GPT-Live closeTimeoutMs must be a positive safe integer.");
@@ -63,6 +67,21 @@ export function resolveLiveConfig(config: OpenAIRealtimeSessionConfig) {
     ...config, delegation: { type: "client" as const }, autoResponse: false,
     inputAudioMediaType: mediaType, outputAudioMediaType: mediaType,
     inputSampleRateHz: rate, outputSampleRateHz: rate, channels: 1
+  };
+}
+
+/** Shared startup settings. Only a primary WebSocket supplies the audio format. */
+export function liveStartup(modelId: string, config: OpenAIRealtimeSessionConfig) {
+  const provider = config.providerOptions;
+  return {
+    model: modelId, delegation: { type: "client" }, store: provider?.store ?? false,
+    ...(config.instructions !== undefined ? { instructions: config.instructions } : {}),
+    ...(provider?.input !== undefined ? { input: provider.input } : {}),
+    ...(provider?.speech_eagerness !== undefined ? { speech_eagerness: provider.speech_eagerness } : {}),
+    audio: {
+      ...(config.inputAudioMediaType !== undefined ? { format: { type: config.inputAudioMediaType, rate: config.inputSampleRateHz } } : {}),
+      output: { voice: openAIWireVoice(config.voice, "marin") }
+    }
   };
 }
 
@@ -129,12 +148,7 @@ export function createLiveSession(modelId: string, resolved: OpenAIRealtimeSessi
           }
           return true;
         },
-        buildInitialPayloads: () => options.started ? [] : [{ type: "session.start", session: {
-          model: modelId, ...(resolved.instructions !== undefined ? { instructions: resolved.instructions } : {}),
-          audio: { format: { type: resolved.inputAudioMediaType, rate: resolved.inputSampleRateHz }, output: { voice: openAIWireVoice(resolved.voice, "marin") } },
-          delegation: { type: "client" }, store: resolved.providerOptions?.store ?? false,
-          ...(resolved.providerOptions?.input !== undefined ? { input: resolved.providerOptions.input } : {})
-        } }],
+        buildInitialPayloads: () => options.started ? [] : [{ type: "session.start", session: liveStartup(modelId, resolved) }],
         buildAudioPayloads: options.buildAudioPayloads ?? (() => unsupported("media uses the primary WebRTC tracks")),
         buildTextPayloads: () => unsupported("does not accept typed user input on the voice frontend"),
         buildToolResultPayloads: () => unsupported("does not accept Realtime tool results"),

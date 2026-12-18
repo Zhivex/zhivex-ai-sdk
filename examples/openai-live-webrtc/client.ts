@@ -4,7 +4,7 @@ import { experimentalConnectOpenAILiveWebRTC, type OpenAILiveWebRTCSession } fro
 /** Call from your app's Start control, after it obtains a permissioned stream. */
 export async function connectVoice(stream: MediaStream, audio: HTMLAudioElement, creationLeaseId: string, signal: AbortSignal): Promise<OpenAILiveWebRTCSession> {
   return experimentalConnectOpenAILiveWebRTC({
-    mediaStream: stream, signal,
+    modelId: "gpt-live-1.2", mediaStream: stream, signal,
     onTrack: event => {
       audio.srcObject = new MediaStream([event.track]);
       // Playback permission belongs to the UI: show audio controls if autoplay fails.

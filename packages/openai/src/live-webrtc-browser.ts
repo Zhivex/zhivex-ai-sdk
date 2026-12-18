@@ -5,6 +5,8 @@ export type { OpenAILiveWebRTCAnswer } from "./live-webrtc-protocol.js";
 
 export interface OpenAILiveWebRTCOptions {
   modelId?: string;
+  /** Offer a send-only video channel on GPT-Live-1.2. No camera access or automatic track sharing. */
+  negotiateVideo?: boolean;
   /** Application-permissioned stream. SDK owns only audio clones; never captures devices. */
   mediaStream: MediaStream;
   /** Call your authenticated backend. Keep configuration and credentials there. */
@@ -22,12 +24,15 @@ export interface OpenAILiveWebRTCOptions {
 export interface OpenAILiveWebRTCSession extends RealtimeSession {
   readonly sessionId: string;
   readonly peerConnection: RTCPeerConnection;
+  /** Present when video was negotiated. The application owns tracks supplied to replaceTrack(). */
+  readonly videoSender?: RTCRtpSender;
 }
 
 /** Experimental browser transport over the shared RealtimeSession lifecycle. */
 export async function experimentalConnectOpenAILiveWebRTC(options: OpenAILiveWebRTCOptions): Promise<OpenAILiveWebRTCSession> {
   const modelId = options.modelId ?? "gpt-live-1";
   if (!isOpenAILiveModel(modelId)) throw new ConfigurationError("A supported GPT-Live model is required.");
+  if (options.negotiateVideo && modelId !== "gpt-live-1.2") throw new ConfigurationError("Live video requires gpt-live-1.2.");
   if (typeof options.exchangeSdp !== "function" || typeof options.releaseSession !== "function") throw new ConfigurationError("Application SDP exchange and session cleanup callbacks are required.");
   if (!options.mediaStream?.getAudioTracks().length) throw new ConfigurationError("WebRTC requires an application-provided audio track.");
   if (options.closeTimeoutMs !== undefined && (!Number.isSafeInteger(options.closeTimeoutMs) || options.closeTimeoutMs <= 0)) throw new ConfigurationError("Invalid close timeout.");
@@ -107,6 +112,7 @@ export async function experimentalConnectOpenAILiveWebRTC(options: OpenAILiveWeb
     for (const source of options.mediaStream.getAudioTracks()) {
       const track = source.clone(); tracks.push(track); enabled.push(source.enabled); track.enabled = false; pc.addTrack(track, options.mediaStream);
     }
+    const video = options.negotiateVideo ? pc.addTransceiver("video", { direction: "sendonly" }) : undefined;
     channel = pc.createDataChannel("oai-events");
     channel.onerror = () => fail(new Error("WebRTC data channel failed; finalization is unconfirmed."));
     channel.onclose = () => fail(new Error("WebRTC data channel closed before session.closed; final usage is unconfirmed."));
@@ -156,7 +162,10 @@ export async function experimentalConnectOpenAILiveWebRTC(options: OpenAILiveWeb
     options.signal?.addEventListener("abort", abortCaller, { once: true });
     if (options.signal?.aborted) { abortCaller(); throw failure; }
     tracks.forEach((track, index) => { track.enabled = enabled[index]; });
-    return Object.assign(session, { sessionId: answer.session.id, peerConnection: pc });
+    return Object.assign(session, {
+      sessionId: answer.session.id, peerConnection: pc,
+      ...(video?.currentDirection === "sendonly" ? { videoSender: video.sender } : {})
+    });
   } catch (error) {
     failure ??= error instanceof Error ? error : new Error("WebRTC setup failed.");
     deadline.abort(failure); cleanup(); await release(); throw failure;

@@ -3,9 +3,9 @@ import {
   type RealtimeConnectionFactory, type RealtimeConnectOptions
 } from "@zhivex-ai/core/provider";
 import { liveAudioCallbacks } from "./live-audio.js";
-import { createLiveSession, isOpenAILiveModel, resolveLiveWebRTCConfig } from "./live-session.js";
+import { createLiveSession, isOpenAILiveModel, liveStartup, resolveLiveWebRTCConfig } from "./live-session.js";
 import { liveAnswer, liveSdp, liveSessionId, type OpenAILiveWebRTCAnswer } from "./live-webrtc-protocol.js";
-import { openAIWireVoice, type OpenAIRealtimeSessionConfig } from "./voice.js";
+import type { OpenAIRealtimeSessionConfig } from "./voice.js";
 export type { OpenAIRealtimeSessionConfig } from "./voice.js";
 export type { OpenAILiveWebRTCAnswer } from "./live-webrtc-protocol.js";
 
@@ -34,10 +34,7 @@ export async function experimentalCreateOpenAILiveWebRTCSession(options: OpenAIL
   const config = resolveLiveWebRTCConfig(options.session);
   const requestHeaders = headers(options);
   const body = JSON.stringify({ session: {
-    model: modelId, delegation: { type: "client" }, store: config.providerOptions?.store ?? false,
-    ...(config.instructions !== undefined ? { instructions: config.instructions } : {}),
-    audio: { output: { voice: openAIWireVoice(config.voice, "marin") } },
-    ...(config.providerOptions?.input !== undefined ? { input: config.providerOptions.input } : {}),
+    ...liveStartup(modelId, config),
     // The browser may close/mute, but cannot append instructions or backend results.
     client: { data_channel: {
       allowed_client_events: ["session.close", "session.input_audio.mute", "session.input_audio.unmute"],
