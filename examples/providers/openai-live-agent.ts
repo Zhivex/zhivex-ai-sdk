@@ -14,7 +14,7 @@ export async function connectOpenAILiveAgent(options: {
   resultForSpeech: (output: Awaited<ReturnType<typeof runAgent>>, context: RealtimeDelegationContext) => Promise<string | undefined>;
 }) {
   const openai = createOpenAI({ apiKey: options.apiKey, realtimeConnectionFactory: options.realtimeConnectionFactory });
-  const session = await openai.realtimeModel!("gpt-live-1").connect({
+  const session = await openai.realtimeModel!("gpt-live-1.2").connect({
     delegation: { type: "client" },
     instructions: "Be concise. Delegate tasks to the backend. Do not claim an action succeeded before its verified result arrives.",
     voice: "marin", inputSampleRateHz: 24000, inputAudioMediaType: "audio/pcm"

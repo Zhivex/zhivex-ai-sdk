@@ -89,16 +89,20 @@ describe("SDK model catalog ownership", () => {
     expect(rootDefaultModelCatalog).toBe(defaultModelCatalog);
     expect(defaultModelCatalog).not.toBe(coreCompatibilityCatalog);
     expect(defaultModelCatalog.metadata).toMatchObject({
-      snapshotVersion: "2026-12-16",
+      snapshotVersion: "2026-12-18",
       policy: { data: "rolling", updates: "package-release" },
       pricing: {
-        version: "2026-12-16",
+        version: "2026-12-18",
         source: "zhivex-ai-sdk-default-catalog"
       }
     });
     expect(defaultModelCatalog.find("openai", "gpt-5.6")?.modelId).toBe("gpt-5.6-sol");
-    expect(defaultModelCatalog.find("openai", "gpt-live-1")).toMatchObject({ modelId: "gpt-live-1" });
-    expect(defaultModelCatalog.find("openai", "gpt-live-1")?.inputCostPer1kTokens).toBeUndefined();
+    for (const modelId of ["gpt-live-1", "gpt-live-1.1", "gpt-live-1.2"]) {
+      const live = defaultModelCatalog.find("openai", modelId);
+      expect(live).toMatchObject({ modelId });
+      expect(live?.inputCostPer1kTokens).toBeUndefined();
+      expect(live?.outputCostPer1kTokens).toBeUndefined();
+    }
     expect(defaultModelCatalog.find("deepseek", "deepseek-v4-flash")?.modelId).toBe("deepseek-flash");
     expect(defaultModelCatalog.find("deepseek", "deepseek-v4-flash-vision-exp")?.modelId).toBe("deepseek-flash");
     for (const id of ["deepseek-flash", "deepseek-v4-pro"]) {
@@ -114,7 +118,6 @@ describe("SDK model catalog ownership", () => {
     expect(defaultModelCatalog.find("gemini", "gemini-3.8-live-extended-thinking")).toBeDefined();
     expect(defaultModelCatalog.find("gemini", "gemini-4-live")?.modelId).toBe("gemini-4-live");
     expect(defaultModelCatalog.find("gemini", "gemini-4-live-translate")?.modelId).toBe("gemini-4-live-translate");
-    expect(defaultModelCatalog.find("openai", "gpt-live-1.1")?.modelId).toBe("gpt-live-1.1");
     for (const id of ["muse-spark-1.2-contributor", "muse-spark-1.3-contributor"]) {
       const entry = defaultModelCatalog.find("meta", id);
       expect(entry?.lifecycle?.retiredAt).toBe("2026-12-16");
@@ -170,8 +173,8 @@ describe("SDK model catalog ownership", () => {
     expect(fragments).toHaveLength(15);
     expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(defaultModelCatalog.list().length);
     expect(fragments.find((fragment) => fragment.provider === "openai")).toMatchObject({
-      revision: "2026-12-12",
-      verifiedAt: "2026-12-12",
+      revision: "2026-12-18",
+      verifiedAt: "2026-12-18",
       pricingEffectiveAt: "2026-12-12",
       sources: [
         "https://developers.openai.com/api/docs/models/gpt-4o-mini",
@@ -197,7 +200,8 @@ describe("SDK model catalog ownership", () => {
         "https://developers.openai.com/api/docs/guides/image-generation",
         "https://developers.openai.com/api/docs/guides/image-prompting",
         "catalog-release:2026-08-16",
-        "https://developers.openai.com/api/docs/guides/live"
+        "https://developers.openai.com/api/docs/guides/live",
+        "https://developers.openai.com/api/docs/models/gpt-live-1.2"
       ]
     });
     expect(fragments.find((fragment) => fragment.provider === "zai")).toMatchObject({

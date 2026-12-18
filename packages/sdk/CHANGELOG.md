@@ -1,5 +1,11 @@
 # @zhivex-ai/sdk
 
+## 1.44.0
+
+### Minor Changes
+
+- 766380e: Support `gpt-live-1.2` in the SDK catalog, Live WebSocket sessions and experimental WebRTC helpers. Configure reply timing with `providerOptions.speech_eagerness` and opt into browser video negotiation with `negotiateVideo`. Existing audio-only defaults are unchanged.
+
 ## 1.43.0
 
 ### Minor Changes

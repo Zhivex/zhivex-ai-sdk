@@ -199,12 +199,15 @@ Partial images are transient live stream events: they are not copied into collec
 
 ## Realtime 2.1 and remote MCP
 
-For `gpt-live-1`, use `realtimeModel().connect()` with client delegation and
+For `gpt-live-1.2`, `gpt-live-1.1` or `gpt-live-1`, use `realtimeModel().connect()` with client delegation and
 `runRealtimeDelegations()` from core/SDK. The dedicated Live WebSocket adapter
 supports continuous PCM/G.711 audio, timestamped transcripts, verified context
-appends, input muting and graceful close with final usage. It requires a server
-`realtimeConnectionFactory` for authenticated headers. It does not expose managed
-Responses delegation, WebRTC or SIP, and does not use Realtime client secrets.
+appends, input muting and graceful close with final usage. At startup, pass
+`voice: "senda"` or `"lino"` for Spanish (Spain) and set
+`providerOptions.speech_eagerness` to `"low"`, `"medium"` (default) or `"high"` to
+control when replies begin. Node uses the built-in authenticated WebSocket
+transport. Supply `realtimeConnectionFactory` for a custom server transport.
+This adapter uses client delegation. See the experimental entrypoints below for WebRTC.
 See the [GPT-Live guide](../../docs/OPENAI_LIVE.md) and
 [Zhivex backend recipe](../../examples/providers/openai-live-agent.ts). Existing Realtime
 models retain their turn-based protocol.
@@ -560,7 +563,10 @@ Use `@zhivex-ai/openai/experimental/live-browser` for the application-stream cli
 and `@zhivex-ai/openai/experimental/live-server` for server session creation and
 sideband delegation. These are experimental entrypoints over Core's existing
 RealtimeSession contract. API keys stay on the backend; the app owns microphone
-permission and playback. Muting keeps billing active; end with confirmed
+permission and playback. For optional video, select `modelId: "gpt-live-1.2"`
+on both sides and pass `negotiateVideo: true` in the browser. The app supplies
+a track to the negotiated `session.videoSender` after user consent.
+Muting keeps billing active; end with confirmed
 `session.closed`. See the [Live guide](../../docs/OPENAI_LIVE.md#experimental-browser-webrtc)
 and [Next.js recipe](../../examples/openai-live-webrtc/README.md). Offline tests do
 not constitute authenticated WebRTC provider certification.

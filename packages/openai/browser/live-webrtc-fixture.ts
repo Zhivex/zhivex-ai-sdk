@@ -26,6 +26,7 @@ import { experimentalConnectOpenAILiveWebRTC } from "../src/live-webrtc-browser.
   };
   try {
     const session = await experimentalConnectOpenAILiveWebRTC({
+      modelId: "gpt-live-1.2", negotiateVideo: true,
       mediaStream: destination.stream, timeoutMs: 10_000,
       onTrack: () => { remoteTrackCount++; },
       releaseSession: async () => { releaseCount++; },
@@ -40,6 +41,16 @@ import { experimentalConnectOpenAILiveWebRTC } from "../src/live-webrtc-browser.
         return { session: { id: "loopback_opaque" }, transport: { type: "webrtc", sdp: loopbackSdp(remote.localDescription!.sdp) } };
       }
     });
+    const sender = session.videoSender;
+    if (!sender || sender.track) throw new Error("Expected a negotiated video sender without a track");
+    const canvas = document.createElement("canvas");
+    const track = canvas.captureStream().getVideoTracks()[0];
+    try {
+      await sender.replaceTrack(track);
+      if (sender.track !== track) throw new Error("Video track was not attached");
+      await sender.replaceTrack(null);
+      if (sender.track) throw new Error("Video track was not detached");
+    } finally { track.stop(); }
     await session.setInputMuted(true);
     const events = (async () => { const all = []; for await (const e of session.eventStream()) all.push(e); return all; })();
     await session.close();

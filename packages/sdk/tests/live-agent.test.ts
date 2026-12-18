@@ -36,6 +36,7 @@ describe("public Live backend bridge", () => {
     };
     const review = vi.fn(async (output) => output.status === "completed" ? output.outputText : undefined);
     const { session, done } = await connectOpenAILiveAgent({ apiKey: "fake", realtimeConnectionFactory: async () => connection, backend, resultForSpeech: review });
+    expect(sent[0]).toMatchObject({ type: "session.start", session: { model: "gpt-live-1.2" } });
     push({ type: "session.input_transcript.delta", delta: "Where is my order?", start_ms: 0, end_ms: 100 });
     push({ type: "session.delegation.created", delegation: { id: "item_external", target: "client" }, offset_ms: 100 });
     await vi.waitFor(() => expect(sent.some((p) => p.type === "session.commentary.append")).toBe(true));

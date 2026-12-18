@@ -1,11 +1,23 @@
-# GPT-Live-1: voice with a Zhivex backend
+# GPT-Live voice with a Zhivex backend
 
-`createOpenAI().realtimeModel!("gpt-live-1")` selects the Live protocol at
+`createOpenAI().realtimeModel("gpt-live-1.2")` selects the Live protocol at
 `wss://api.openai.com/v1/live/sessions`. It does not send the model to the Realtime
 endpoint. This implementation supports **server WebSockets and client delegation**, plus
 [experimental browser WebRTC](#experimental-browser-webrtc).
 Use `model.connect()` with `runRealtimeDelegations()`; `streamLiveAgent()` rejects
 full-duplex models because its lifecycle requires response-completion events.
+
+[GPT-Live-1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2)
+supports the existing client delegation flow. Select it explicitly. `gpt-live-1.1`,
+`gpt-live-1` and its dated snapshots remain supported. WebRTC still defaults to
+`gpt-live-1` when you omit `modelId`.
+
+At startup, choose a [voice and reply timing](https://developers.openai.com/api/docs/guides/live-conversations#voice-options)
+in the WebSocket connect config or the WebRTC server's `session` config.
+For Spanish (Spain), try `senda` or `lino`. The default voice remains `marin`.
+Set `providerOptions.speech_eagerness` to `"low"` to leave more time for pauses,
+`"medium"` for the provider default, or `"high"` for earlier replies. This setting
+controls when replies begin. Start a new session to change it or the voice.
 
 ## Connect and run a backend
 
@@ -19,16 +31,15 @@ and durable task state. `runRealtimeDelegations` is exported by core, SDK, and
 import { createOpenAI } from "@zhivex-ai/openai";
 import { runRealtimeDelegations } from "@zhivex-ai/core";
 
-// Supply your Node/Bun RealtimeConnectionFactory, with authenticated WebSocket
-// headers, bounded frames/queues, AbortSignal handling and transport cleanup.
-const openai = createOpenAI({ realtimeConnectionFactory });
-const session = await openai.realtimeModel!("gpt-live-1").connect({
+// Run on a trusted Node server with OPENAI_API_KEY set.
+const openai = createOpenAI();
+const session = await openai.realtimeModel("gpt-live-1.2").connect({
   delegation: { type: "client" },
   instructions: "Speak Spanish. Delegate account questions to the backend.",
-  voice: "marin",
+  voice: "senda",
   inputAudioMediaType: "audio/pcm",
   inputSampleRateHz: 24000,
-  providerOptions: { safety_identifier: "hashed-user-id" }
+  providerOptions: { safety_identifier: "hashed-user-id", speech_eagerness: "low" }
 }, { timeoutMs: 15000, signal });
 
 // connect() waits for session.started. Start event consumers before supplying audio.
@@ -59,11 +70,10 @@ try {
 }
 ```
 
-`realtimeConnectionFactory`, `signal`, media capture/playback, and the application
-functions above are supplied by your application. The browser-safe default socket
-cannot attach authorization headers. Keep the API key on the trusted server.
-The existing Realtime transport extension point is reused; this change adds no
-WebSocket dependency.
+Your application supplies `signal`, media capture/playback and the backend
+functions above. Node uses the SDK's authenticated WebSocket transport by
+default. Pass `realtimeConnectionFactory` to override it. Keep the API key
+on the trusted server.
 
 Send raw mono audio through `session.sendAudio()`, paced at the actual capture
 rate. PCM16 supports 16/24 kHz; G.711 `audio/pcmu` and `audio/pcma` support 8 kHz.
@@ -120,9 +130,10 @@ reasoning, structured output, image input or browser tokens. Backend capabilitie
 remain those of its chosen model. Managed Responses delegation, SIP, recording downloads and forks are not exposed.
 WebRTC creation and trusted sideband attachment use separate experimental entrypoints. Unsupported options fail explicitly.
 
-The SDK catalog lists `gpt-live-1` without token prices: voice is duration-billed,
-and backend usage is separate. Preserve cumulative usage snapshots and the final
-`session.closed` payload rather than adding snapshots together.
+The SDK catalog lists `gpt-live-1.2`, `gpt-live-1.1` and `gpt-live-1` without token prices.
+OpenAI bills by duration and charges separately for backend usage. Keep cumulative
+usage snapshots and the final `session.closed` payload. Adding snapshots together
+would double-count usage.
 
 Offline tests cover protocol mapping, startup/close acknowledgements, audio
 formats, transcript timing, original delegation IDs, queue limits, cancellation,
@@ -223,8 +234,22 @@ The browser accepts an application-provided stream, `exchangeSdp` and
 `releaseSession` callbacks, `onTrack`, optional `onError`, an abort signal, setup
 and close deadlines, and a peer factory for testing. It never captures devices or
 plays audio. Only cloned audio tracks are attached and stopped by the SDK. Clones
-remain disabled until startup is acknowledged; video tracks are ignored. Keep the
-original capture and playback lifecycle in your application.
+remain disabled until startup is acknowledged. The SDK ignores video tracks
+in the input stream. Your application controls capture and playback.
+
+For [optional video](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live#share-video),
+set `modelId: "gpt-live-1.2"` on browser connection, server creation and sideband
+attachment. Pass `negotiateVideo: true` to the browser helper before the initial
+offer. This adds a send-only transceiver without opening the camera. The offer
+needs H.264 support. If the answer declines video, `session.videoSender` stays
+undefined and audio continues.
+
+After connection, call `await session.videoSender.replaceTrack(track)` only when
+the sender exists and the user has chosen to share. To stop, call
+`await session.videoSender.replaceTrack(null)` and stop the app-owned track.
+The application must also stop capture on errors or disconnect. Sharing can resume
+on the same sender. Previous images remain in context. Sharing video changes
+the [per-minute rate](https://developers.openai.com/api/docs/pricing#live-session-duration).
 
 The backend posts JSON to `/v1/live/sessions`, with a server-owned session and
 WebRTC transport. The public answer contains only `session.id` and `transport.sdp`.
@@ -283,6 +308,7 @@ These are documented-shape fixtures, not captured live-provider responses.
 
 Unit tests use fake peers/channels and backend callbacks. An offline Chromium
 loopback negotiates real ICE, SDP, audio tracks and events with synthetic audio,
+attaches and detaches a canvas video track,
 blocks device capture, and checks confirmed close and original-track ownership.
 Its signaling fixture resolves same-browser mDNS candidates to loopback; no LAN
 permission or ICE server is added.
