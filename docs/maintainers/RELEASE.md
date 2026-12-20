@@ -4,6 +4,8 @@ Use this guide when preparing a stable or prerelease npm publish. Do not publish
 
 ## Rehearse a stable release without publishing
 
+Use the [handoff record](./HANDOFF.md#transfer-record) to agree on roles and record the outcome. For a failed or partial release, follow [stop and recovery](./HANDOFF.md#stop-and-recover).
+
 The backup maintainer runs this exercise independently. The primary maintainer observes and records any help needed. A technical dry run can validate the steps, but only an observed run by the backup demonstrates handoff readiness.
 
 Use a disposable clone of `main` with read access to the repository and public registry. Start with a clean user environment, no provider or publishing credentials and no local environment files. Use the Bun and Node versions in the validation job of [release.yml](../../.github/workflows/release.yml) for CI parity. Record any local differences. Keep notes outside the clone.
