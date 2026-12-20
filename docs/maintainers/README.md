@@ -2,6 +2,8 @@
 
 These documents are for repository maintainers and release operators. They are not part of the SDK adoption path for application developers.
 
+Start with the [maintainer handoff](./HANDOFF.md) to identify the operator, check access, respond to a failed run or practice a release without publishing.
+
 - [Release Guide](./RELEASE.md): stable and prerelease npm publishing workflow.
 - [Agent Release Readiness](./AGENT_RELEASE.md): agent-focused public surface, docs, examples, and validation gate.
 - [Agent Live Certification Evidence](./AGENT_LIVE_CERTIFICATION.md): date-bound durable agent and installed-tarball evidence.

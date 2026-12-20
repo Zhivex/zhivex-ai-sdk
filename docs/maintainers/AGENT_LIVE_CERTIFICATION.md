@@ -2,7 +2,23 @@
 
 ## Recorded certification status
 
-Latest recorded durable-agent attempt: **2026-09-19**, source `d1df46e67dff0882fb485c9f7054495749017d47`. The full matrix was **NOT CERTIFIED** (4 passed, 3 failed); the standard installed live gate stopped at Gemini billing failure.
+**2026-12-20 · Six of six live results passed** on [41cba71](https://github.com/Zhivex/zhivex-ai-sdk/commit/41cba712b4d7807276faa1cbb3e15761c2d64bc5). [Protected run 50627067619](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50627067619) completed on its first attempt with Bun 1.4.2 on Linux x64, PostgreSQL 16, Core 1.41.4 and Agents 1.13.2 in the SDK 1.45.0 checkout. All required checks ran. The three routes retained their existing tiers.
+
+| Adapter | Version | Model | Logical endpoint | Source with streaming | Local tarball |
+| --- | --- | --- | --- | --- | --- |
+| Gemini | 0.18.0 | `gemini-3.7-flash` | `gemini:generativelanguage` | Passed | Passed |
+| DeepSeek | 0.7.0 | `deepseek-v4-flash` | `deepseek:model-api` | Passed | Passed |
+| Qwen | 0.21.0 | `qwen3.7-plus` | `qwen:international` | Passed | Passed |
+
+The source suite passed seven tests. Each provider passed approval/restart and streaming, and the shared PostgreSQL test covered claims, compare-and-swap, leases and tool journal ownership. The installed suite repeated approval/restart for all three providers using the same models. The report groups the two source cases per provider into one result. All six rows use `live` evidence, including the three with `artifact.kind = installed`. The separate `installed_passed` count describes import checks.
+
+**Evidence window** — observed 2026-12-20 12:48:26.305 UTC, expires 2026-12-27 12:48:26.305 UTC. Treat these as historical observations after expiry or for any other commit, model or endpoint. The [adapter matrix](../reference/PROVIDERS.md#provider-evidence-by-adapter) separates this run from text-only, offline and import checks. Realtime and public npm verification are separate.
+
+The [archived report](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50627067619/artifacts/17366920557) contains the scope, JSON, Markdown and individual tarball digests. The archive SHA-256 is `b25e6b6dbfa0ec1a1d62d7af6aaf8b14c1704313dfa7766da080cf87ca6925af`. GitHub retains the archive for 14 days. The summary here preserves the scope after that period.
+
+## Historical attempts
+
+On **2026-09-19**, source `d1df46e67dff0882fb485c9f7054495749017d47`, the full matrix was **NOT CERTIFIED** (4 passed, 3 failed). The standard installed live gate stopped at Gemini billing failure. The December run did not reproduce the Gemini or DeepSeek failures.
 
 | Provider | Recorded scope and result |
 | --- | --- |
@@ -27,7 +43,7 @@ For each provider, the gate:
 6. streams a second real run and verifies the complete event lifecycle and final
    persisted state.
 
-The certification found and fixed two Postgres issues before producing the PASS:
+Earlier certification work identified two Postgres issues that have since been fixed.
 
 - JSON values were pre-stringified before being handed to `postgres.js`, which
   stored JSONB strings instead of JSONB objects and broke run rehydration.
@@ -45,8 +61,9 @@ npm.
 
 ## Reproduction
 
-Set the three provider credentials in `.env`, then run against a disposable
-database:
+For the combined source and installed gate, follow the [protected execution and renewal procedure](./PROVIDER_SMOKE.md#protected-execution) with the `durable` scope. To verify an existing report offline, use the recorded commit and run `bun run provider:certify verify durable path/to/report.json` before expiry.
+
+For source diagnostics alone, set the three provider credentials in `.env`, then run against a disposable database.
 
 ```bash
 ZHIVEX_POSTGRES_INTEGRATION_URL=postgres://user:password@127.0.0.1:5432/database \

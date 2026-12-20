@@ -2,6 +2,53 @@
 
 Use this guide when preparing a stable or prerelease npm publish. Do not publish from memory. Keep stable `latest` releases and prerelease `next` releases separate.
 
+## Rehearse a stable release without publishing
+
+Use the [handoff record](./HANDOFF.md#transfer-record) to agree on roles and record the outcome. For a failed or partial release, follow [stop and recovery](./HANDOFF.md#stop-and-recover).
+
+The backup maintainer runs this exercise independently. The primary maintainer observes and records any help needed. A technical dry run can validate the steps, but only an observed run by the backup demonstrates handoff readiness.
+
+Use a disposable clone of `main` with read access to the repository and public registry. Start with a clean user environment, no provider or publishing credentials and no local environment files. Use the Bun and Node versions in the validation job of [release.yml](../../.github/workflows/release.yml) for CI parity. Record any local differences. Keep notes outside the clone.
+
+```bash
+git clone --single-branch --branch main https://github.com/Zhivex/zhivex-ai-sdk.git
+cd zhivex-ai-sdk
+git rev-parse HEAD
+git status --short --branch
+bun --version
+node --version
+bun install --frozen-lockfile --ignore-scripts
+find .changeset -maxdepth 1 -type f -name '*.md' ! -name README.md -print
+mkdir -p .release
+bun run release:check --release-batch-file=.release/zhivex-release-batch.json
+cat .release/zhivex-release-batch.json
+```
+
+Review each changeset against the affected packages. Compare the selected versions and internal ranges with the manifests. An empty array means there is no new version to ship. Continue the exercise with the existing packages. Never invent a version or edit the batch to force a candidate.
+
+Stop at the first unexpected failure and apply the [stop conditions](#stop-conditions). Run these checks one at a time. A successful build is required before the installed consumer checks.
+
+```bash
+bun run scripts/ci/scan-secrets.ts
+bun run lock:check
+bun run audit:dependencies
+bun run provider:check
+bun run typecheck
+bun run docs:check
+bun run test
+bun run build
+bun run scripts/smoke/mcp-package-smoke.ts
+bun run scripts/smoke/package-consumer-smoke.ts
+for dir in packages/*; do (cd "$dir" && bun pm pack --dry-run --ignore-scripts) || break; done
+git status --short --branch
+```
+
+Inspect file lists for missing exports or unexpected files. Use the [provider evidence](../reference/PROVIDERS.md#provider-evidence-by-adapter) to identify any live checks that would need renewal for a real release. Skip live calls during this exercise. The `smoke:providers` command below can spend provider quota.
+
+In the disposable clone, create a new untracked file and rerun `bun run release:check`. Expect a nonzero exit specifically for an uncommitted worktree. If it passes or fails for another reason, stop and investigate. Move only the exercise file outside the clone, check that the tree is clean and repeat the original batch check. Compare the two results.
+
+**End the rehearsal here.** Do not version packages, dispatch a workflow, request OIDC credentials, publish, or change tags. Record the operator, observer, UTC time, commit, tools, changesets, versions, batch, check outcomes, skipped checks, failure response and guide corrections. If a check fails, the operator records the failing step and sanitized error, identifies the owner, proposes a fix in a separate PR and repeats the affected checks on the reviewed commit.
+
 ## Before Any Publish
 
 Start from the repository root.

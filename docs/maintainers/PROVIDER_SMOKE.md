@@ -14,7 +14,24 @@ bun run scripts/ci/provider-smoke-report.ts --run-live --gate=required
 
 Missing credentials or opt-in service requirements are reported as `skipped_missing_credentials`. That is not a passing live provider check and never certifies support. It remains non-fatal unless that exact provider/capability/evidence level is explicitly required.
 
+## Recorded text certification
+
+The [protected text run](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630382965) passed all four authenticated `generateText` checks on [c86a77e](https://github.com/Zhivex/zhivex-ai-sdk/commit/c86a77ede8dc28c573eae8ae5a24e72b697d79ae) with SDK 1.45.0, Core 1.41.4 and Bun 1.4.2. Each row took one attempt. No checks failed or were skipped.
+
+| Adapter | Version | Model | Logical endpoint | Text from source |
+| --- | --- | --- | --- | --- |
+| OpenAI | 0.21.0 | `gpt-5.6-luna` | `openai:responses` | Passed |
+| Gemini | 0.18.0 | `gemini-3.7-flash` | `gemini:generativelanguage` | Passed |
+| DeepSeek | 0.7.0 | `deepseek-v4-flash` | `deepseek:model-api` | Passed |
+| Qwen | 0.21.0 | `qwen3.7-plus` | `qwen:international` | Passed |
+
+Observed 2026-12-20 13:20:38.795 UTC. The evidence expires on **2026-12-27 at 13:20:38.795 UTC** and applies only to the listed routes and commit. [Download the scope and reports](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630382965/artifacts/17367409082) within the 14-day retention period. The ZIP SHA-256 is `6e9034c991a5a349ca6c3c82fa8bba0ac1f31631a82968b7741770190b0e8c3d`.
+
+[Node 24 CI](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630356111/artifacts/17367697210) separately verified imports of the four locally packed adapters. The [evidence matrix](../reference/PROVIDERS.md#provider-evidence-by-adapter) distinguishes these imports from authenticated requests and durable agents. Streaming, realtime sessions and calls from published packages require separate checks.
+
 ## Certification scope and renewal
+
+On a fresh checkout, run `bun install --frozen-lockfile --ignore-scripts` and `bun run build` first. The inventory and offline verifier load internal Core entry points from `dist/`. Rebuild after switching to the commit recorded in a report.
 
 Run `bun run provider:inventory` before selecting a target. This offline command reads the checkout SHA, SDK, Core, Agents and adapter versions, the [maintenance registry](../../scripts/ci/provider-registry.ts) and the [integration registry](../../packages/core/tests/integration-registry.ts). It lists logical endpoints, configured models, resource requirements and blockers without printing credential values. A ready configuration still needs an access and quota check. Save the snapshot with the run. The release maintainer owns all missing resources and reviews them by the snapshot's `reviewBy` date or before the next attempt, whichever comes first.
 
@@ -22,15 +39,17 @@ There are 15 adapter packages. The 15 common integration routes represent 14 pac
 
 | Scope | Required routes | What a pass demonstrates |
 | --- | --- | --- |
-| `text` | OpenAI, Anthropic, Gemini, Azure OpenAI | Four authenticated `generateText` tests from the checkout. Azure requires the endpoint and key for the reviewed deployment. |
+| `text` | OpenAI, Gemini, DeepSeek, Qwen | Four authenticated `generateText` tests from the checkout. Each must return the requested marker, a finish reason and positive token usage. |
 | `durable` | Gemini, DeepSeek, Qwen and a disposable PostgreSQL database | Approval/reconnect/resume and streaming from source, shared Postgres concurrency checks, then approval/reconnect/resume from installed local tarballs. See [Agent live certification](./AGENT_LIVE_CERTIFICATION.md). |
 | Realtime | Gemini, Qwen, OpenAI | Follow the separate [realtime gate](./AGENT_REALTIME_CERTIFICATION.md). Neither scope above covers WebSockets. |
 
-The [reviewed scope](../../scripts/ci/certification-scope.ts) pins the model and logical endpoint independently of environment overrides. Update it in review when a route changes. Check Azure deployment identity in the target account because the logical label omits tenant details. A local tarball pass covers the candidate only. Public npm verification follows the [release guide](./RELEASE.md).
+The [reviewed scope](../../scripts/ci/certification-scope.ts) pins the model and logical endpoint independently of environment overrides. Update it in review when a route changes. Text certification covers only the four listed routes. Anthropic and Azure OpenAI remain available for separate integration tests. A local tarball pass covers the candidate only. Public npm verification follows the [release guide](./RELEASE.md).
 
 ### Protected execution
 
-Configure the GitHub environment `provider-certification` with required reviewers and deployment restricted to `main`. Store scoped environment secrets there. For text use `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. For durable agents use `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` and `QWEN_API_KEY`. The job supplies disposable Postgres. Set the environment variable `ZHIVEX_CERTIFICATION_BUDGET_USD` to the approved positive amount per run. Apply spend limits at the provider and check available quota before confirming the dispatch. The amount records the approved budget. The SDK has no billing meter for these tests.
+Check the [handoff roles and permissions](./HANDOFF.md#contacts-and-minimum-access) before requesting a paid run or transferring an incident.
+
+Configure the GitHub environment `provider-certification` with required reviewers and deployment restricted to `main`. Store `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` and `QWEN_API_KEY` there for both scopes. Only the text scope also receives `OPENAI_API_KEY`. The job supplies disposable Postgres. Set the environment variable `ZHIVEX_CERTIFICATION_BUDGET_USD` to the approved positive amount per run. Apply spend limits at the provider and check available quota before confirming the dispatch. The amount records the approved budget. The SDK has no billing meter for these tests.
 
 Dispatch [Provider certification](../../.github/workflows/provider-certification.yml) on `main` for one scope after that review. It has read-only repository access and no publishing permissions. PRs use fixtures and the existing offline checks. The manual workflow verifies the saved report without credentials and archives `scope.json`, `report.json` and `report.md` for 14 days. Only a successful run from the trusted workflow counts as protected evidence.
 
