@@ -14,6 +14,43 @@ bun run scripts/ci/provider-smoke-report.ts --run-live --gate=required
 
 Missing credentials or opt-in service requirements are reported as `skipped_missing_credentials`. That is not a passing live provider check and never certifies support. It remains non-fatal unless that exact provider/capability/evidence level is explicitly required.
 
+## Certification scope and renewal
+
+Run `bun run provider:inventory` before selecting a target. This offline command reads the checkout SHA, SDK, Core, Agents and adapter versions, the [maintenance registry](../../scripts/ci/provider-registry.ts) and the [integration registry](../../packages/core/tests/integration-registry.ts). It lists logical endpoints, configured models, resource requirements and blockers without printing credential values. A ready configuration still needs an access and quota check. Save the snapshot with the run. The release maintainer owns all missing resources and reviews them by the snapshot's `reviewBy` date or before the next attempt, whichever comes first.
+
+There are 15 adapter packages. The 15 common integration routes represent 14 packages. Bedrock has separate Converse and OpenAI-compatible routes. MiniMax has offline tests and no common live route. The inventory checks identities, including that exception. A package import, a text request, an agent restart and a realtime session each have their own scope.
+
+| Scope | Required routes | What a pass demonstrates |
+| --- | --- | --- |
+| `text` | OpenAI, Anthropic, Gemini, Azure OpenAI | Four authenticated `generateText` tests from the checkout. Azure requires the endpoint and key for the reviewed deployment. |
+| `durable` | Gemini, DeepSeek, Qwen and a disposable PostgreSQL database | Approval/reconnect/resume and streaming from source, shared Postgres concurrency checks, then approval/reconnect/resume from installed local tarballs. See [Agent live certification](./AGENT_LIVE_CERTIFICATION.md). |
+| Realtime | Gemini, Qwen, OpenAI | Follow the separate [realtime gate](./AGENT_REALTIME_CERTIFICATION.md). Neither scope above covers WebSockets. |
+
+The [reviewed scope](../../scripts/ci/certification-scope.ts) pins the model and logical endpoint independently of environment overrides. Update it in review when a route changes. Check Azure deployment identity in the target account because the logical label omits tenant details. A local tarball pass covers the candidate only. Public npm verification follows the [release guide](./RELEASE.md).
+
+### Protected execution
+
+Configure the GitHub environment `provider-certification` with required reviewers and deployment restricted to `main`. Store scoped environment secrets there. For text use `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. For durable agents use `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` and `QWEN_API_KEY`. The job supplies disposable Postgres. Set the environment variable `ZHIVEX_CERTIFICATION_BUDGET_USD` to the approved positive amount per run. Apply spend limits at the provider and check available quota before confirming the dispatch. The amount records the approved budget. The SDK has no billing meter for these tests.
+
+Dispatch [Provider certification](../../.github/workflows/provider-certification.yml) on `main` for one scope after that review. It has read-only repository access and no publishing permissions. PRs use fixtures and the existing offline checks. The manual workflow verifies the saved report without credentials and archives `scope.json`, `report.json` and `report.md` for 14 days. Only a successful run from the trusted workflow counts as protected evidence.
+
+To reproduce on a clean checkout, supply only the selected credentials, a disposable `ZHIVEX_POSTGRES_INTEGRATION_URL` for durable agents, the approved budget and `ZHIVEX_CERTIFICATION_QUOTA_REVIEWED=1`. Use a new output directory per run. The `run` commands consume provider quota.
+
+```bash
+mkdir -p .release
+bun run provider:certify run text .release/text
+bun run provider:certify run durable .release/durable
+```
+
+Before making a certification claim, check out the recorded commit and revalidate the downloaded report offline. The verifier checks content and freshness. Establish origin from the workflow run separately.
+
+```bash
+bun run provider:certify verify text .release/text/report.json
+bun run provider:certify verify durable .release/durable/report.json
+```
+
+Repeat the affected scope on a new commit, model, deployment or endpoint, after a failure or omission, or at seven days, whichever comes first. Each observation and the report itself must still be valid. A failed check keeps the scope uncertified. Preserve earlier reports separately. The conformance CLI rejects overlapping measurements and conflicting declarations before merging. The generic baseline remains a warning in pull requests.
+
 ## Report Contract
 
 `PROVIDER_CONFORMANCE_REPORT_SCHEMA_VERSION` and the report helpers are Beta exports from `@zhivex-ai/core`, `@zhivex-ai/sdk`, and `@zhivex-ai/sdk/evals`.

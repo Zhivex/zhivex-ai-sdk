@@ -31,40 +31,49 @@ if (missingProviders.length) {
   throw new Error(`Installed agent live smoke is missing credentials for: ${missingProviders.join(", ")}.`);
 }
 
+// The package runner resolves these from the same registry as the source tests.
+const requiredModel = (name) => {
+  const model = process.env[name];
+  assert.ok(model, `Missing ${name} from the package runner.`);
+  return model;
+};
+const geminiModel = requiredModel("GEMINI_INTEGRATION_MODEL");
+const deepSeekModel = requiredModel("DEEPSEEK_INTEGRATION_MODEL");
+const qwenModel = requiredModel("QWEN_INTEGRATION_MODEL");
 const providers = [
   {
     name: "gemini",
-    modelId: process.env.GEMINI_INTEGRATION_MODEL ?? "gemini-3.6-flash",
+    modelId: geminiModel,
     createModel: () =>
       createGemini({
         apiKey: geminiApiKey,
         baseURL: process.env.GEMINI_BASE_URL
-      })(process.env.GEMINI_INTEGRATION_MODEL ?? "gemini-3.6-flash"),
+      })(geminiModel),
     maxTokens: 512,
     toolChoice: { type: "tool", toolName: "certify_add" }
   },
   {
     name: "deepseek",
-    modelId: process.env.DEEPSEEK_INTEGRATION_MODEL ?? "deepseek-v4-flash",
+    modelId: deepSeekModel,
     createModel: () =>
       createDeepSeek({
         apiKey: deepSeekApiKey,
         baseURL: process.env.DEEPSEEK_BASE_URL
-      })(process.env.DEEPSEEK_INTEGRATION_MODEL ?? "deepseek-v4-flash"),
+      })(deepSeekModel),
     maxTokens: 256,
     reasoning: { effort: "none" },
     providerOptions: { strictTools: true }
   },
   {
     name: "qwen",
-    modelId: process.env.QWEN_INTEGRATION_MODEL ?? "qwen3.7-plus",
+    modelId: qwenModel,
     createModel: () =>
       createQwen({
         apiKey: qwenApiKey,
         baseURL: process.env.QWEN_BASE_URL,
         workspaceId: process.env.QWEN_WORKSPACE_ID,
         region: process.env.QWEN_REGION
-      })(process.env.QWEN_INTEGRATION_MODEL ?? "qwen3.7-plus"),
+      })(qwenModel),
     maxTokens: 128,
     reasoning: { effort: "none" }
   }

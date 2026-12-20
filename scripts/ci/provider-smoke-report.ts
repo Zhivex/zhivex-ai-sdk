@@ -124,7 +124,7 @@ export const parseProviderConformanceCliOptions = (args: string[]): CliOptions =
   return options;
 };
 
-const packageVersion = (packageName: string): string => {
+export const packageVersion = (packageName: string): string => {
   const directory = packageName.replace("@zhivex-ai/", "");
   const manifest = JSON.parse(readFileSync(join(workspaceDirectory, "packages", directory, "package.json"), "utf8")) as {
     version?: string;
@@ -214,7 +214,10 @@ const sanitizeFailureSummary = (message: string): string => {
   return diagnosticRedaction.redactText(firstLine.slice(0, 500));
 };
 
-const runLiveTests = (): { report: VitestJsonReport; processStatus: number } => {
+export const runLiveTests = (selection?: { file: string; pattern?: string }): {
+  report: VitestJsonReport;
+  processStatus: number;
+} => {
   const directory = mkdtempSync(join(tmpdir(), "zhivex-provider-conformance-"));
   const outputPath = join(directory, "vitest.json");
   const files = [
@@ -234,7 +237,8 @@ const runLiveTests = (): { report: VitestJsonReport; processStatus: number } => 
         "run",
         "--config",
         "vitest.integration.config.ts",
-        ...files,
+        ...(selection ? [selection.file] : files),
+        ...(selection?.pattern ? ["--testNamePattern", selection.pattern] : []),
         "--reporter=json",
         `--outputFile=${outputPath}`
       ],
@@ -428,6 +432,30 @@ const writeOutput = (path: string, value: string): void => {
   writeFileSync(absolutePath, value, { mode: 0o600 });
 };
 
+// Core's generic merge keeps the last row for each evidence key. Do not
+// silently replace a measurement or relabel a different route in the CLI.
+export const mergeCheckedReports = (reports: ProviderConformanceReport[]) => {
+  const seen = new Map<string, ProviderConformanceCapabilityResult>();
+  for (const report of reports) {
+    for (const { provider, results } of report.providers) {
+      for (const result of results) {
+        const key = JSON.stringify([provider, result.capability, result.evidence, result.artifact.kind]);
+        const prior = seen.get(key);
+        if (prior && (result.evidence !== "declared" ||
+          prior.modelId !== result.modelId || prior.endpoint !== result.endpoint ||
+          prior.artifact.packageName !== result.artifact.packageName ||
+          prior.artifact.packageVersion !== result.artifact.packageVersion ||
+          prior.artifact.integrity !== result.artifact.integrity || prior.status !== result.status ||
+          prior.required !== result.required)) {
+          throw new Error(`Conflicting evidence for ${provider}/${result.capability}/${result.evidence}. Keep reports separate.`);
+        }
+        seen.set(key, result);
+      }
+    }
+  }
+  return mergeProviderConformanceReports(reports);
+};
+
 export const runProviderConformanceCli = (args: string[]): number => {
   const options = parseProviderConformanceCliOptions(args);
   const liveOutcome = options.runLive ? runLiveTests() : undefined;
@@ -437,8 +465,8 @@ export const runProviderConformanceCli = (args: string[]): number => {
     vitestReport: liveOutcome?.report,
     requirements: options.requirements
   });
-  const reports = [generated, ...options.mergePaths.map(readReport)];
-  const report = reports.length === 1 ? generated : mergeProviderConformanceReports(reports);
+  const reports = [generated, ...options.mergePaths.map(path => readReport(path))];
+  const report = reports.length === 1 ? generated : mergeCheckedReports(reports);
   const baseline = options.baselinePath ? readReport(options.baselinePath, false) : undefined;
   const gate = evaluateProviderConformanceGate(report, {
     baseline,

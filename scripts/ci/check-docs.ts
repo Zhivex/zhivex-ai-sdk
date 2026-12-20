@@ -1,5 +1,6 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { checkReadmeContract } from "./readme-contract.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const ignoredDirectories = new Set([".git", "dist", "node_modules"]);
@@ -177,6 +178,8 @@ for (const entry of packageEntries) {
 
 const publishedNames = new Set(publishedPackages.values());
 const rootReadme = markdownByPath.get(path.join(repoRoot, "README.md")) ?? "";
+const providerMatrix = markdownByPath.get(path.join(repoRoot, "docs/reference/PROVIDERS.md")) ?? "";
+for (const error of checkReadmeContract(rootReadme, providerMatrix)) reportError(`README.md: ${error}`);
 const supportDoc = markdownByPath.get(path.join(repoRoot, "SUPPORT.md")) ?? "";
 const stabilityDoc = markdownByPath.get(path.join(repoRoot, "STABILITY.md")) ?? "";
 const agentsDoc = markdownByPath.get(path.join(repoRoot, "AGENTS.md")) ?? "";
