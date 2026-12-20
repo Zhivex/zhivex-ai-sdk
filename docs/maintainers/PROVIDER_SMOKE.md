@@ -31,6 +31,8 @@ Observed 2026-12-20 13:20:38.795 UTC. The evidence expires on **2026-12-27 at 13
 
 ## Certification scope and renewal
 
+On a fresh checkout, run `bun install --frozen-lockfile --ignore-scripts` and `bun run build` first. The inventory and offline verifier load internal Core entry points from `dist/`. Rebuild after switching to the commit recorded in a report.
+
 Run `bun run provider:inventory` before selecting a target. This offline command reads the checkout SHA, SDK, Core, Agents and adapter versions, the [maintenance registry](../../scripts/ci/provider-registry.ts) and the [integration registry](../../packages/core/tests/integration-registry.ts). It lists logical endpoints, configured models, resource requirements and blockers without printing credential values. A ready configuration still needs an access and quota check. Save the snapshot with the run. The release maintainer owns all missing resources and reviews them by the snapshot's `reviewBy` date or before the next attempt, whichever comes first.
 
 There are 15 adapter packages. The 15 common integration routes represent 14 packages. Bedrock has separate Converse and OpenAI-compatible routes. MiniMax has offline tests and no common live route. The inventory checks identities, including that exception. A package import, a text request, an agent restart and a realtime session each have their own scope.
@@ -44,6 +46,8 @@ There are 15 adapter packages. The 15 common integration routes represent 14 pac
 The [reviewed scope](../../scripts/ci/certification-scope.ts) pins the model and logical endpoint independently of environment overrides. Update it in review when a route changes. Text certification covers only the four listed routes. Anthropic and Azure OpenAI remain available for separate integration tests. A local tarball pass covers the candidate only. Public npm verification follows the [release guide](./RELEASE.md).
 
 ### Protected execution
+
+Check the [handoff roles and permissions](./HANDOFF.md#contacts-and-minimum-access) before requesting a paid run or transferring an incident.
 
 Configure the GitHub environment `provider-certification` with required reviewers and deployment restricted to `main`. Store `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` and `QWEN_API_KEY` there for both scopes. Only the text scope also receives `OPENAI_API_KEY`. The job supplies disposable Postgres. Set the environment variable `ZHIVEX_CERTIFICATION_BUDGET_USD` to the approved positive amount per run. Apply spend limits at the provider and check available quota before confirming the dispatch. The amount records the approved budget. The SDK has no billing meter for these tests.
 
