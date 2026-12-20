@@ -119,7 +119,7 @@ Capability differs by adapter. Tiers describe agent support in this SDK:
 
 Generation checks the model and messages selected by `prepareStep` before each provider call. Per-call profiles such as Azure `providerOptions.baseModel` participate in validation. Unsupported audio input fails before dispatch. When using Gateway, choose the model through the route target. See [routing and model identity](./docs/ARCHITECTURE.md#routing-and-model-identity).
 
-The [full capability matrix](./docs/reference/PROVIDERS.md#provider-compatibility) is the source of truth.
+Use the [capability matrix](./docs/reference/PROVIDERS.md#provider-compatibility) to compare features and the [dated evidence by adapter](./docs/reference/PROVIDERS.md#provider-evidence-by-adapter) to check tested models, source and installed coverage, and expiry.
 
 Use `openai("gpt-6.3-astra")` or resolve `openai/gpt-6.3-astra` for Astra 6.3. See the [OpenAI adapter](./packages/openai/README.md) for audio input and reasoning controls and [model and provider updates](./docs/MODEL_UPDATES.md) for catalog changes.
 
