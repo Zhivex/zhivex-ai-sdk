@@ -458,6 +458,32 @@ Contract source: [Google Decisions API](https://aistudio.google.com/docs/decisio
 checked November 11, 2026. Offline tests cover wire mapping, validation, errors,
 and cancellation; they do not certify live model quality or latency.
 
+### Gemini Helium
+
+[Gemini Helium](https://aistudio.google.com/docs/models/gemini-helium) accepts text,
+images, video, audio and documents and returns text. Use `minimal` for short
+extractions. Other levels are `low`, `medium`, `high` (default) and `xhigh`.
+
+```ts
+import { generateText } from "@zhivex-ai/core";
+import { createGemini } from "@zhivex-ai/gemini";
+
+const gemini = createGemini({ apiKey: process.env.GEMINI_API_KEY });
+const result = await generateText({
+  model: gemini("gemini-helium"),
+  prompt: "Extract the invoice ID from 'Invoice INV-1024 is due Friday'.",
+  reasoning: { effort: "minimal" }
+});
+console.log(result.text);
+```
+
+Omit sampling controls, thinking budgets, assistant prefill and explicit caches.
+Helium manages sampling and caches matching prefixes automatically. Input,
+reasoning and output share 1,048,576 tokens. For longer responses, set
+`maxTokens` above 65,536. The adapter follows continuations in both ordinary
+and streaming requests. Interactions use `generationConfig.thinking_level` and
+`generationConfig.max_output_tokens` with the same [continuation options as Neon](#gemini-4-neon).
+
 ### Gemini 4 Neon
 
 Use `provider("gemini-4-neon")` with `reasoning: { effort: "xhigh" }` in

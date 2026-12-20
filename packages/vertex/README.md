@@ -1205,6 +1205,18 @@ Repository: <https://github.com/Zhivex/zhivex-ai-sdk>
 
 Import Google hosted-tool helpers from this package for new code; Core/SDK imports remain compatible. See [ownership and support boundaries](../../docs/ARCHITECTURE.md#provider-implementation-boundaries).
 
+### Gemini Helium
+
+Use `provider("gemini-helium")` in `global` or `us`. The [Helium guide](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium)
+lists five thinking levels. Choose `reasoning: { effort: "minimal" }` for low latency,
+or use `low`, `medium`, `high` (default) or `xhigh`. Omit sampling controls,
+thinking budgets, assistant prefill and explicit cache references.
+
+The default endpoint uses `v1beta1` for Helium. Set `maxTokens` above 65,536
+to allow automatic continuation within the combined 1,048,576-token context.
+Explicit `v1` requests support a single segment. Interactions use the
+[same continuation options as Neon](#gemini-4-neon).
+
 ### Gemini 4 Neon
 
 Use `provider("gemini-4-neon")` with `reasoning: { effort: "xhigh" }` in

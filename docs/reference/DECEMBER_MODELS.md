@@ -1,6 +1,6 @@
 # December 2026 model support
 
-The December 16 SDK catalog includes 352 entries across 15 providers. Some entries retain historical lifecycle data. A model ID identifies a deployment on a particular host. Its capabilities, prices and account requirements can differ on another host.
+The December 20 SDK catalog includes 355 entries across 15 providers. Some entries retain historical lifecycle data. A model ID identifies a deployment on a particular host. Its capabilities, prices and account requirements can differ on another host.
 
 ## Choosing a route
 
@@ -13,6 +13,7 @@ The December 16 SDK catalog includes 352 entries across 15 providers. Some entri
 | Gemini | `gemini-transcribe-1`, `gemini-transcribe-live-1` | `transcriptionModel` for uploaded audio. Use `realtimeModel` with transcription mode for live captions. |
 | Gemini | `gemini-live-1`, `gemini-live-duplex-1` | WebSocket sessions. Live 1 uses BidiGenerateContent. Duplex uses Live Interactions and requires continuous audio. |
 | Gemini | `lyria-4` | `musicGenerationModel` through Interactions with optional instrumental audio and edit history. |
+| [Gemini](../../packages/gemini/README.md#gemini-helium) and [Vertex](../../packages/vertex/README.md#gemini-helium) | `gemini-helium` | Use `generateText` or `streamText` with `minimal`, `low`, `medium`, `high` (default) or `xhigh` reasoning. Vertex supports `global` and `us`. |
 | Gemini and Vertex | `gemini-nano-banana-3` | `imageGenerationModel` supports text prompts and reference images. On Vertex use the global endpoint. Set `providerOptions.generationConfig.imageConfig.background` to `"TRANSPARENT"` for PNG output. |
 | [Vertex](../../packages/vertex/README.md) | `gemini-4-carbon` | Low, medium or high thinking. Omit sampling overrides and explicit cache references. |
 | [Qwen](../../packages/qwen/README.md) | `qwen4-35b-a3b`, `qwen-audio-3.1-understanding` | Qwen4 uses Chat or Responses. Audio Understanding uses the native international endpoint by default or an explicit workspace. |

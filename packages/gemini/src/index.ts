@@ -1,6 +1,6 @@
 import { duplexCallbacks, duplexId } from "./duplex.js";
 import {
-  assertNeonInteraction, createNeonInteraction, GEMINI_4_NEON, generateNeonContent,
+  assertNeonInteraction, createNeonInteraction, requiresImplicitCaching, usesGeminiLongDecode, generateNeonContent,
   shouldContinueNeonInteraction, streamNeonContent, streamNeonInteraction
 } from "./neon.js";
 import { createGeminiDecisionModel } from "./decision.js";
@@ -171,7 +171,7 @@ const encodeGeminiResourceName = (value: string, label: string) => {
 export interface GeminiLanguageModelOptions {
   /** Opt in to provider request logging. Defaults to false, regardless of project settings. */
   store?: boolean;
-  /** Start from a Neon GenerateContent checkpoint, using the original messages. */
+  /** Start from a GenerateContent checkpoint, using the original messages. */
   continuationToken?: string;
   topP?: number;
   topK?: number;
@@ -1248,13 +1248,13 @@ const createGeminiRealtimeEventParser = (backgroundReasoning: () => boolean) => 
   };
 };
 
-const parseAssistantMessage = (candidate: any, neon = false): ModelMessage => ({
+const parseAssistantMessage = (candidate: any, longDecode = false): ModelMessage => ({
   role: "assistant",
   parts:
-    candidate?.content?.parts?.filter((part: any) => !neon || (!part.thought && part.text !== ""))?.map((part: any, index: number) => {
+    candidate?.content?.parts?.filter((part: any) => !longDecode || (!part.thought && part.text !== ""))?.map((part: any, index: number) => {
       if (part.text) {
         return { type: "text", text: part.text,
-          ...(neon && typeof part.thoughtSignature === "string"
+          ...(longDecode && typeof part.thoughtSignature === "string"
             ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } } : {})
         } as const;
       }
@@ -1594,7 +1594,7 @@ class GeminiContextCachesClient implements ContextCachesClient {
 
   async create(input: ContextCacheCreateInput): Promise<CachedContent> {
     const effectiveModel = input.providerOptions?.model ?? input.modelId;
-    if (typeof effectiveModel === "string" && ["gemini-4-carbon", "gemini-4-hydrogen", GEMINI_4_NEON].includes(effectiveModel.replace(/^models\//, ""))) {
+    if (typeof effectiveModel === "string" && requiresImplicitCaching(effectiveModel.replace(/^models\//, ""))) {
       throw new UnsupportedFeatureError(`Model "${effectiveModel}" supports implicit caching only.`);
     }
     const { signal, cleanup } = withTimeoutSignal(input);
@@ -2248,7 +2248,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
         body: JSON.stringify({
           ...input.providerOptions,
           store: generateContentStorage(input.providerOptions),
-          contents: this.modelId === GEMINI_4_NEON ? mapNeonContent(input.messages) : mapMessages(input.messages),
+          contents: usesGeminiLongDecode(this.modelId) ? mapNeonContent(input.messages) : mapMessages(input.messages),
           systemInstruction: systemInstruction(input.messages),
           tools: mapTools(input.tools),
           toolConfig: mapToolConfig(input.toolChoice, input.tools, input.messages),
@@ -2267,12 +2267,12 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
 
     try {
       const send = (token?: string) => this.request(input, "generateContent", signal, token).then(parseJson);
-      const neon = this.modelId === GEMINI_4_NEON;
-      const { json, segments } = neon ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
+      const longDecode = usesGeminiLongDecode(this.modelId);
+      const { json, segments } = longDecode ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
       const candidate = json.candidates?.[0];
-      const assistantMessage = parseAssistantMessage(candidate, this.modelId === GEMINI_4_NEON);
+      const assistantMessage = parseAssistantMessage(candidate, longDecode);
       const searchEnabled = Object.values(input.tools ?? {}).some(t => isHostedToolDefinition(t) && ["googleSearch", "google_search"].includes(t.type));
-      for (const segment of neon ? segments : [json]) {
+      for (const segment of longDecode ? segments : [json]) {
         if (searchEnabled || segment.candidates?.[0]?.groundingMetadata !== undefined) {
           assistantMessage.parts.push({ type: "provider-data", provider: "gemini", data: createGeminiSearchUsage(this.modelId, globalThis.crypto.randomUUID())(segment) });
         }
@@ -2300,8 +2300,8 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
     const { signal, cleanup } = withTimeoutSignal(input);
     const send = (token?: string) => this.request(input, "streamGenerateContent?alt=sse", signal, token);
     const response = await send().catch((error) => { cleanup(); throw error; });
-    const neon = this.modelId === GEMINI_4_NEON;
-    const chunks = neon
+    const longDecode = usesGeminiLongDecode(this.modelId);
+    const chunks = longDecode
       ? streamNeonContent(response, send, signal)
       : (async function* () {
           for await (const event of streamSSE(response)) yield JSON.parse(event.data);
@@ -2317,13 +2317,13 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
         if (searchEnabled) { const data = meter(); previousUsage = JSON.stringify(data); yield { type: "provider-data", provider: "gemini", data } satisfies StreamEvent; }
         for await (const json of chunks) {
           signal.throwIfAborted();
-          if (neon && json.neonContinuationToken) {
+          if (longDecode && json.neonContinuationToken) {
             yield { type: "provider-data", provider: "gemini", data: {
               type: "generate-content-continuation", continuationToken: json.neonContinuationToken
             } } satisfies StreamEvent;
             continue;
           }
-          if (neon && json.neonSegmentEnd) {
+          if (longDecode && json.neonSegmentEnd) {
             const segment = json.neonSegmentEnd;
             if (searchEnabled || segment.candidates?.[0]?.groundingMetadata !== undefined) {
               yield { type: "provider-data", provider: "gemini", data: meter(segment) } satisfies StreamEvent;
@@ -2336,9 +2336,9 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
           const parts = candidate?.content?.parts ?? [];
 
           for (const [index, part] of parts.entries()) {
-            if (part.text && (!neon || !part.thought)) {
+            if (part.text && (!longDecode || !part.thought)) {
               yield { type: "text-delta", textDelta: part.text,
-                ...(neon && typeof part.thoughtSignature === "string"
+                ...(longDecode && typeof part.thoughtSignature === "string"
                   ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } } : {})
               } satisfies StreamEvent;
             }
@@ -2374,7 +2374,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
               finishReason: normalizeFinishReason(candidate.finishReason),
               providerFinishReason: candidate.finishReason,
               usage: normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata),
-              ...(neon && json.segmentCount > 1 ? { providerRequestCount: json.segmentCount } : {})
+              ...(longDecode && json.segmentCount > 1 ? { providerRequestCount: json.segmentCount } : {})
             } satisfies StreamEvent;
           }
         }
@@ -3057,7 +3057,7 @@ class GeminiGroundedLanguageModel implements GroundedLanguageModel {
             body: JSON.stringify({
               ...input.providerOptions,
               store: generateContentStorage(input.providerOptions),
-              contents: this.modelId === GEMINI_4_NEON ? mapNeonContent(input.messages) : mapMessages(input.messages),
+              contents: usesGeminiLongDecode(this.modelId) ? mapNeonContent(input.messages) : mapMessages(input.messages),
               systemInstruction: systemInstruction(input.messages),
               tools: [{ googleSearch: {} }],
               ...(continuationToken !== undefined ? { continuationToken } : {}),
@@ -3072,10 +3072,10 @@ class GeminiGroundedLanguageModel implements GroundedLanguageModel {
         { ...input, abortSignal: signal }
       ).then(parseJson);
 
-      const { json, segments } = this.modelId === GEMINI_4_NEON
+      const { json, segments } = usesGeminiLongDecode(this.modelId)
         ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
       const candidate = json.candidates?.[0];
-      const assistantMessage = parseAssistantMessage(candidate, this.modelId === GEMINI_4_NEON);
+      const assistantMessage = parseAssistantMessage(candidate, usesGeminiLongDecode(this.modelId));
       return {
         text: assistantMessage.parts
           .filter((part) => part.type === "text")

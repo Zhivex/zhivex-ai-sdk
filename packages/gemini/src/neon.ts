@@ -4,6 +4,16 @@ import type { Interaction, InteractionCreateInput, ModelMessage, StreamEvent, To
 export const GEMINI_4_NEON = "gemini-4-neon";
 export const neonThinkingLevels = ["low", "medium", "high", "xhigh"] as const;
 export const neonLocations = ["global", "us", "eu"] as const;
+
+// The published /neon subpath also serves Helium. Both hosts use the same
+// continuation protocol, but only Helium accepts minimal thinking.
+export const GEMINI_HELIUM = "gemini-helium";
+export const heliumThinkingLevels = ["minimal", ...neonThinkingLevels] as const;
+export const usesGeminiLongDecode = (modelId?: string) =>
+  modelId === GEMINI_4_NEON || modelId === GEMINI_HELIUM;
+export const requiresImplicitCaching = (modelId?: string) =>
+  usesGeminiLongDecode(modelId) || modelId === "gemini-4-hydrogen" || modelId === "gemini-4-carbon";
+
 export const NEON_SEGMENT_TOKENS = 65_536;
 const NEON_CONTEXT_TOKENS = 1_048_576;
 
@@ -11,7 +21,7 @@ export const validateNeonOutputLimit = (maxTokens: unknown) => {
   if (maxTokens !== undefined && (
     typeof maxTokens !== "number" || !Number.isSafeInteger(maxTokens) || maxTokens <= 0 || maxTokens > NEON_CONTEXT_TOKENS
   )) {
-    throw new ConfigurationError("Gemini 4 Neon max output tokens must be an integer between 1 and 1,048,576.");
+    throw new ConfigurationError("Gemini max output tokens must be an integer between 1 and 1,048,576.");
   }
 };
 
@@ -31,7 +41,7 @@ export const mapNeonMessages = <T>(
       }
       if (part.type === "file" && part.data.startsWith("data:")) {
         const match = /^data:[^,]*;base64,(.*)$/s.exec(part.data);
-        if (!match) throw new ConfigurationError("Gemini 4 Neon inline files require base64 data URLs.");
+        if (!match) throw new ConfigurationError("Gemini inline files require base64 data URLs.");
         return [{ inlineData: { mimeType: part.mediaType, data: match[1] } }];
       }
       return [mapPart(part)];
@@ -47,7 +57,7 @@ export const mapNeonMessages = <T>(
   return contents;
 };
 
-const invalidContinuation = (message: string) => new ProviderHTTPError(`Gemini 4 Neon ${message}`, 502);
+const invalidContinuation = (message: string) => new ProviderHTTPError(`Gemini ${message}`, 502);
 
 const readToken = (value: unknown) => typeof value === "string" && value.length ? value : undefined;
 
@@ -227,23 +237,23 @@ export async function* streamNeonContent(
 }
 
 export const shouldContinueNeonInteraction = (input: InteractionCreateInput) =>
-  input.modelId === GEMINI_4_NEON && !input.background && input.automaticContinuation !== false;
+  usesGeminiLongDecode(input.modelId) && !input.background && input.automaticContinuation !== false;
 
 export const assertNeonInteraction = (input: InteractionCreateInput) => {
-  if (input.modelId !== GEMINI_4_NEON) return;
+  if (!usesGeminiLongDecode(input.modelId)) return;
   const config = input.generationConfig;
   if (config && typeof config === "object" && !Array.isArray(config)) {
     validateNeonOutputLimit(config.max_output_tokens ?? config.maxOutputTokens);
   }
   const token = input.continuationToken ?? input.providerOptions?.continuation_token;
   if (input.background && input.store === false) {
-    throw new ConfigurationError("Gemini 4 Neon requires store: true for background interactions.");
+    throw new ConfigurationError("Gemini requires store: true for background interactions.");
   }
   if (token === undefined) return;
-  if (!readToken(token)) throw new ConfigurationError("Gemini 4 Neon requires a non-empty continuation token.");
+  if (!readToken(token)) throw new ConfigurationError("Gemini requires a non-empty continuation token.");
   if (input.store === false ? input.input === undefined || !!input.previousInteractionId
     : input.input !== undefined || !input.previousInteractionId) {
-    throw new ConfigurationError("Gemini 4 Neon stored continuations require previousInteractionId without input. Stateless continuations require the original input without previousInteractionId.");
+    throw new ConfigurationError("Gemini stored continuations require previousInteractionId without input. Stateless continuations require the original input without previousInteractionId.");
   }
 };
 

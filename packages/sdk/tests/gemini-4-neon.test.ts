@@ -5,14 +5,15 @@ import { createVertex } from "../../vertex/src/index.js";
 import { defaultModelCatalog, streamText, tool, type InteractionCreateInput, type ModelGenerateInput } from "@zhivex-ai/sdk";
 import { z } from "zod";
 
-const modelId = "gemini-4-neon";
+const neonId = "gemini-4-neon";
+const heliumId = "gemini-helium";
 const messages: ModelGenerateInput["messages"] = [
   { role: "system", parts: [{ type: "text", text: "Be accurate." }] },
   { role: "user", parts: [{ type: "text", text: "Solve the problem." }] }
 ];
 const input: ModelGenerateInput = { messages, maxTokens: 130000, reasoning: { effort: "xhigh" } };
-const interaction: InteractionCreateInput = {
-  modelId, input: "Solve the problem.", generationConfig: { thinking_level: "xhigh", max_output_tokens: 130000 }
+const neonInteraction: InteractionCreateInput = {
+  modelId: neonId, input: "Solve the problem.", generationConfig: { thinking_level: "xhigh", max_output_tokens: 130000 }
 };
 const candidate = (text: string, finishReason: string, continuationToken?: string) => ({
   candidates: [{ index: 0, finishReason, continuationToken, content: { parts: [{ text }] } }]
@@ -36,15 +37,24 @@ const client = (provider: string, ...responses: Array<Response | (() => Response
   return { sdk, fetcher, requests };
 };
 
-describe.each(["gemini", "vertex"])("Gemini 4 Neon on %s", (provider) => {
+describe.each([
+  ["gemini", neonId], ["vertex", neonId],
+  ["gemini", heliumId], ["vertex", heliumId]
+])("%s / %s", (provider, modelId) => {
+  const interaction = { ...neonInteraction, modelId };
+  const helium = modelId === heliumId;
+  const levels = helium ? ["minimal", "low", "medium", "high", "xhigh"] : ["low", "medium", "high", "xhigh"];
+
   it("registers paid pricing and advertises supported reasoning", () => {
     const { sdk } = client(provider);
     expect(defaultModelCatalog.find(provider, modelId)).toMatchObject({
       contextWindowType: "combined", maxOutputTokens: 1048576, contextWindowTokens: 1048576,
-      inputCostPer1kTokens: 0.003, cachedInputCostPer1kTokens: 0.00015, outputCostPer1kTokens: 0.015
+      inputCostPer1kTokens: helium ? 0.0015 : 0.003, cachedInputCostPer1kTokens: helium ? 0.000075 : 0.00015,
+      outputCostPer1kTokens: helium ? 0.0075 : 0.015
     });
     expect(sdk(modelId).capabilities).toMatchObject({
-      reasoningEfforts: ["low", "medium", "high", "xhigh"], contextCaching: false
+      reasoningEfforts: levels, contextCaching: false, explicitPromptCaching: false,
+      embeddings: false, interactions: true, parallelToolCalls: true, structuredOutput: true
     });
   });
 
@@ -144,7 +154,13 @@ describe.each(["gemini", "vertex"])("Gemini 4 Neon on %s", (provider) => {
   it("blocks unsupported options before fetching", async () => {
     const { sdk, fetcher } = client(provider);
     await expect(sdk(modelId).generate({ ...input, temperature: 0.2 })).rejects.toThrow("temperature");
-    await expect(sdk(modelId).generate({ ...input, reasoning: { effort: "minimal" } })).rejects.toThrow("minimal");
+    const invalid = helium ? "none" : "minimal";
+    await expect(sdk(modelId).generate({ ...input, reasoning: { effort: invalid } })).rejects.toThrow(invalid);
+    await expect(sdk(modelId).stream!({ ...input, maxTokens: 1048577 })).rejects.toThrow("1,048,576");
+    await expect(sdk.interactions!.create({ ...interaction, generationConfig: { thinking_level: invalid } })).rejects.toThrow("thinking levels");
+    await expect(sdk.interactions!.create({ ...interaction, generationConfig: { thinking_budget: 256 } })).rejects.toThrow("budgets");
+    await expect(sdk.interactions!.create({ ...interaction, providerOptions: { cached_content: "cachedContents/test" } })).rejects.toThrow("implicit caching");
+    await expect(sdk.caches!.create({ modelId, contents: messages })).rejects.toThrow("implicit caching");
     await expect(sdk(modelId).generate({ ...input, reasoning: { budgetTokens: 2048 } })).rejects.toThrow("budgetTokens");
     await expect(sdk(modelId).generate({ ...input, providerOptions: { cachedContent: "cachedContents/test" } })).rejects.toThrow("implicit caching");
     await expect(sdk.interactions!.create({ ...interaction, background: true, store: false })).rejects.toThrow("store: true");
@@ -204,21 +220,54 @@ describe.each(["gemini", "vertex"])("Gemini 4 Neon on %s", (provider) => {
   });
 });
 
-it("enforces supported Vertex locations", async () => {
+describe.each(["gemini", "vertex"])("Helium on %s", (provider) => {
+  it.each(["minimal", "low", "medium", "high", "xhigh"] as const)("maps %s with native structured output", async (effort) => {
+    const { sdk, requests } = client(provider, Response.json(candidate('{"ok":true}', "STOP")));
+    await sdk(heliumId).generate({
+      messages, reasoning: { effort }, structuredOutput: { mode: "native", schema: z.object({ ok: z.boolean() }) }
+    });
+    expect(requests()[0]?.url).toContain("/models/gemini-helium:generateContent");
+    expect(requests()[0]?.body.generationConfig).toMatchObject({
+      thinkingConfig: { thinkingLevel: effort.toUpperCase() }, responseMimeType: "application/json",
+      responseSchema: { properties: { ok: { type: "boolean" } } }
+    });
+  });
+
+  it("preserves the service default and supports minimal thinking in Interactions", async () => {
+    const { sdk, requests } = client(provider, Response.json(candidate("OK", "STOP")), Response.json({ id: "done", status: "completed" }));
+    await sdk(heliumId).generate({ messages });
+    expect(requests()[0]?.body.generationConfig).not.toHaveProperty("thinkingConfig");
+    await sdk.interactions!.create({ modelId: heliumId, input: "Hi", generationConfig: { thinking_level: "minimal" } });
+    expect(requests()[1]?.body).toMatchObject({ model: heliumId, generation_config: { thinking_level: "minimal" } });
+  });
+});
+
+it("allows Helium in us and rejects eu on both Vertex routes before fetching", async () => {
   const fetcher = vi.fn<typeof fetch>();
-  const sdk = createVertex({ accessToken: "test", projectId: "test-project", location: "us-central1", fetch: fetcher });
-  expect(() => sdk(modelId)).toThrow(/global.*us.*eu/);
-  await expect(sdk.interactions.create(interaction)).rejects.toThrow(/global, us, or eu/);
+  const vertex = (location: string) => createVertex({ accessToken: "test", projectId: "test-project", location, fetch: fetcher });
+  expect(vertex("us")(heliumId).capabilities.reasoning).toBe(true);
+  const eu = vertex("eu");
+  expect(eu(neonId).capabilities.reasoning).toBe(true);
+  expect(() => eu(heliumId)).toThrow(/global.*us/);
+  await expect(eu.interactions.create({ modelId: heliumId, input: "Hi" })).rejects.toThrow(/global.*us/);
   expect(fetcher).not.toHaveBeenCalled();
 });
 
-it("keeps explicitly requested Vertex v1 for short requests and rejects long decodes on it", async () => {
+it("enforces supported Vertex locations for Neon", async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  const sdk = createVertex({ accessToken: "test", projectId: "test-project", location: "us-central1", fetch: fetcher });
+  expect(() => sdk(neonId)).toThrow(/global.*us.*eu/);
+  await expect(sdk.interactions.create(neonInteraction)).rejects.toThrow(/global, us, or eu/);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it.each([neonId, heliumId])("keeps Vertex v1 for short %s requests and rejects long decodes on it", async (modelId) => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(candidate("Ready", "STOP")));
   const sdk = createVertex({
-    accessToken: "test", projectId: "test-project", location: "eu", apiVersion: "v1", fetch: fetcher
+    accessToken: "test", projectId: "test-project", location: "us", apiVersion: "v1", fetch: fetcher
   });
   await expect(sdk(modelId).generate(input)).rejects.toThrow("v1beta1");
   await expect(sdk(modelId).generate({ messages })).resolves.toMatchObject({ text: "Ready" });
   expect(fetcher).toHaveBeenCalledTimes(1);
-  expect(String(fetcher.mock.calls[0]?.[0])).toContain("/v1/projects/test-project/locations/eu/");
+  expect(String(fetcher.mock.calls[0]?.[0])).toContain("/v1/projects/test-project/locations/us/");
 });

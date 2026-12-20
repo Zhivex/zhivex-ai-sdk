@@ -1,7 +1,8 @@
 import {
-  assertNeonInteraction, createNeonInteraction, GEMINI_4_NEON, neonLocations, neonThinkingLevels,
+  assertNeonInteraction, createNeonInteraction,
   shouldContinueNeonInteraction, streamNeonInteraction
 } from "@zhivex-ai/gemini/neon";
+import { vertexGeminiProfile } from "./capabilities.js";
 import { toJSONSchema } from "zod";
 import {
   ConfigurationError, ProviderHTTPError, UnsupportedFeatureError,
@@ -110,18 +111,21 @@ export const createVertexInteractionsClient = (
       throw new ConfigurationError("Vertex Interactions media models require location global.");
     }
     assertNeonInteraction(input);
-    if (input.modelId === "gemini-4-hydrogen" || input.modelId === GEMINI_4_NEON) {
+    const profile = vertexGeminiProfile(input.modelId);
+    if (profile) {
+      const { locations, levels } = profile;
       const location = baseURL.match(/\/locations\/([^/]+)$/)?.[1];
-      if (location && !neonLocations.some((supported) => supported === location)) {
-        throw new ConfigurationError(`Vertex model "${input.modelId}" requires location global, us, or eu.`);
+      if (location && !locations.some((supported) => supported === location)) {
+        const supported = new Intl.ListFormat("en", { type: "disjunction" }).format(locations);
+        throw new ConfigurationError(`Vertex model "${input.modelId}" requires location ${supported}.`);
       }
       if (input.providerOptions?.cachedContent !== undefined || input.providerOptions?.cached_content !== undefined) {
         throw new UnsupportedFeatureError(`Model "${input.modelId}" supports implicit caching only.`);
       }
       const config = input.generationConfig && typeof input.generationConfig === "object" && !Array.isArray(input.generationConfig) ? input.generationConfig : {};
       const effort = config.thinking_level ?? config.thinkingLevel;
-      if (effort !== undefined && !neonThinkingLevels.some((supported) => supported === String(effort).toLowerCase())) {
-        throw new UnsupportedFeatureError(`Model "${input.modelId}" supports thinking levels low, medium, high, and xhigh.`);
+      if (effort !== undefined && !levels.some((supported) => supported === String(effort).toLowerCase())) {
+        throw new UnsupportedFeatureError(`Model "${input.modelId}" supports thinking levels ${levels.join(", ")}.`);
       }
       if (config.thinking_budget !== undefined || config.thinkingBudget !== undefined) {
         throw new UnsupportedFeatureError(`Model "${input.modelId}" requires thinking levels instead of budgets.`);

@@ -1,6 +1,6 @@
 # Vertex catalog and adapter matrix
 
-Inventory revision: 2026-12-16. Entries: 76.
+Inventory revision: 2026-12-20. Entries: 77.
 
 Generated with `bun scripts/smoke/vertex/vertex-catalog-audit.ts`. Capabilities come from the
 adapter factories, not from the catalog. This is an offline routing/contract
@@ -18,6 +18,7 @@ session contract even where that flag is false. Native OCR has no such flags.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | gemini-4-carbon | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | gemini-nano-banana-3 | imageGenerationModel | no retirement recorded | no | no | no | yes | no |
+| gemini-helium | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | gemini-4-neon | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | gemini-4-hydrogen | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | claude-fable-5-2 | languageModel | no retirement recorded | yes | yes | yes | yes | yes |

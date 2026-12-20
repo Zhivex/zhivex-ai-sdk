@@ -140,7 +140,7 @@ Provider adapters: `@zhivex-ai/openai`, `@zhivex-ai/anthropic`, `@zhivex-ai/gemi
 
 ## Documentation
 
-- [December 2026 model support and migrations](./docs/reference/DECEMBER_MODELS.md) covers MiniMax M4, Gemini Live and Duplex, Lyria 4, Meta media, Qwen4 and new hosted routes.
+- [December 2026 model support and migrations](./docs/reference/DECEMBER_MODELS.md) covers MiniMax M4, [Gemini Helium](./packages/gemini/README.md#gemini-helium), Gemini Live and Duplex, Lyria 4, Meta media, Qwen4 and new hosted routes.
 
 - [Docs site](https://sdk.zhivex.ai) and the [guide index](./docs/README.md)
 - [Quickstart](./docs/QUICKSTART.md), [governance kit](./docs/GOVERNANCE.md), [agents](./docs/AGENTS.md), [production](./docs/PRODUCTION.md), and [Next.js](./docs/NEXTJS.md)
