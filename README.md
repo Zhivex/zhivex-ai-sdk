@@ -2,7 +2,7 @@
 
 The TypeScript SDK for governed AI agents. Budgets, redaction, audit records, and signed approvals ship in the same layer as `generateText`, tools, and durable sessions. [Zhivex Harness](https://github.com/Zhivex/zhivex-harness) is the reference implementation.
 
-Switch models, not code. The same calls run on Bun and Node.js across OpenAI, Anthropic, Gemini, Bedrock, Qwen, and 9 more adapters. Install only the adapters you use.
+Use the same TypeScript calls on Bun and Node.js across 15 provider adapters. Install only the adapters you use and check [model and endpoint capabilities](./docs/reference/PROVIDERS.md#provider-compatibility) before switching.
 
 [![npm](https://img.shields.io/npm/v/@zhivex-ai/sdk)](https://www.npmjs.com/package/@zhivex-ai/sdk)
 [![CI](https://github.com/Zhivex/zhivex-ai-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhivex/zhivex-ai-sdk/actions/workflows/ci.yml)
@@ -44,7 +44,7 @@ console.log(text);
 
 ### 2. Governance
 
-The same agent, with a step and token budget, credential and email redaction, approval for sensitive tools, and an audit ledger that does not store the raw prompt.
+The production policy is opt-in. A basic `createAgent()` has no production budget. This example applies the policy explicitly and creates a separate ledger that omits the raw prompt.
 
 ```bash
 bun add @zhivex-ai/sdk @zhivex-ai/openai
@@ -78,14 +78,14 @@ console.log(result.outputText);
 console.log(createAgentRunLedger(result.state));
 ```
 
-`createProductionSafetyPolicy()` sets a budget of 6 steps, 8 tool calls, and 20,000 tokens, redacts credentials and email addresses, and requires approval for sensitive tool names. Signed approvals, Latin American ID redaction, and an egress allowlist are in the [Governance kit](./docs/GOVERNANCE.md). A credential-free walkthrough that CI executes is `examples/sdk/governed-quickstart.ts`. The longer path is the [Quickstart](./docs/QUICKSTART.md).
+`createProductionSafetyPolicy()` sets a budget of 6 steps, 8 tool calls, 1 tool error, and 20,000 total tokens, redacts credentials and email addresses, and requires approval for sensitive tool names. Configure approval signing separately. CI runs `examples/sdk/governed-quickstart.ts` without credentials. See the [Quickstart](./docs/QUICKSTART.md) for a longer walkthrough.
 
 Server runtimes only: Node.js, Bun, route handlers, or workers. Browser clients call your backend. Bedrock requires Node.js 20+, and Vertex requires Node.js 22+. See [SUPPORT.md](./SUPPORT.md).
 
 ## Why Zhivex
 
-1. **Governed by default.** Budgets, redaction, audit records, signed tool approvals, and an experimental egress allowlist live on the shared agent contract. Human approval queues (`createAgentApprovalQueue`) are beta. See the [Governance kit](./docs/GOVERNANCE.md).
-2. **Portable.** The same `generateText`, `streamText`, tools, and agents. You change the adapter.
+1. **Configurable governance.** Use `applySafetyPolicyToAgent` to enable the production preset. Add an approval queue with `createAgentApprovalQueue` (stable), audit records with `createAgentAuditRecord` (beta), or an egress allowlist with `createEgressPolicy` (experimental). See the [Governance kit](./docs/GOVERNANCE.md).
+2. **Portable calls.** Adapters share `generateText`, `streamText`, tools, and agent contracts. Available features vary by model and endpoint.
 3. **Native provider features.** [OpenAI GPT-Live-1.2 voice](./docs/OPENAI_LIVE.md), Qwen Cloud audio and realtime, DeepSeek FIM, Gemini and Vertex media, and Kimi Formula tools stay reachable on the shared contract.
 4. **Durable on your own database.** Sessions and `resumeAgent` are stored in Postgres, SQLite, or a file you operate. Use `createPostgresSessionService()` in production. File stores are for local development.
 5. **An honest stability contract.** Every runtime export is `stable`, `beta`, or `experimental`. `getApiStability()` reads that label, and CI fails if an export is unclassified. See [STABILITY.md](./STABILITY.md).
@@ -101,7 +101,7 @@ Use Zhivex for a TypeScript service that calls more than one provider, needs tho
 | [Mastra](https://mastra.ai) | You want a full agent framework rather than a thin SDK layer. |
 | [OpenAI Agents SDK](https://openai.github.io/openai-agents-js/) | The product stays on OpenAI, including that SDK's multi-agent, voice, and `RunState` approvals. |
 
-Vercel AI SDK, Mastra, and OpenAI Agents also implement durable human-in-the-loop. Approvals here are (beta). Coming from Vercel AI SDK Core, start with the [migration guide](./docs/MIGRATION.md). An existing `useChat` UI can call a Zhivex backend through `@zhivex-ai/react/compat` (beta). The model resolver is stable. `@zhivex-ai/sdk/beta` still exports it as a deprecated alias. See [MODEL_RESOLVER.md](./docs/MODEL_RESOLVER.md).
+Vercel AI SDK, Mastra, and OpenAI Agents also implement durable human-in-the-loop. Coming from Vercel AI SDK Core, start with the [migration guide](./docs/MIGRATION.md). An existing `useChat` UI can call a Zhivex backend through `@zhivex-ai/react/compat` (beta). The model resolver is stable. `@zhivex-ai/sdk/beta` still exports it as a deprecated alias. See [MODEL_RESOLVER.md](./docs/MODEL_RESOLVER.md).
 
 This SDK is server-side, and one person maintains it.
 
@@ -113,7 +113,7 @@ Capability differs by adapter. Tiers describe agent support in this SDK:
 | --- | --- |
 | Tier A | OpenAI text and realtime conversation, Azure OpenAI text and realtime, and Bedrock with `runtime: "openai"` |
 | Tier B | xAI, Meta, Anthropic, Gemini and Vertex text, Qwen text Responses, Qwen Audio realtime, Qwen 3.8 Omni Flash realtime, DeepSeek, Z.ai, and Bedrock Converse |
-| Tier C | OpenRouter, Kimi, Ollama, Qwen Omni language models, Qwen LiveTranslate, Gemini and Vertex live translate/transcribe, Vertex chat without tools, and other tool-less media or realtime surfaces |
+| Tier C | MiniMax, OpenRouter, Kimi, Ollama, Qwen Omni language models, Qwen LiveTranslate, Gemini and Vertex live translate/transcribe, Vertex chat without tools, and other tool-less media or realtime surfaces |
 
 `deriveAgentSupportTier()` computes the tier from capability flags. Tier A requires callable tools, approval-capable remote MCP, and hosted web search, or the same approvals on a tool-capable realtime session that already declares them. Tier B requires callable tools and `durableAgent`. Tier C is everything else. A new Tier A declaration needs a passed live certification; provider documentation alone does not promote a surface. Qwen 3.8 Omni Flash realtime stays Tier B. Live certification is a separate column in the capability matrix. Many unsupported combinations are rejected before the request is sent.
 

@@ -579,6 +579,19 @@ describe("core helpers", () => {
     expect(disabled.budget).toBeUndefined();
   });
 
+  it("only applies the production preset when explicitly requested", () => {
+    const basic = createAgent({ model: createLanguageModel({ generate: vi.fn() }) });
+    const governed = applySafetyPolicyToAgent(basic, createProductionSafetyPolicy());
+
+    expect(basic.policy?.budget).toBeUndefined();
+    expect(basic.toolApprovalPolicy).toBeUndefined();
+    expect(governed.toolApprovalPolicy).toBeTypeOf("function");
+    expect(governed.maxSteps).toBe(6);
+    expect(governed.policy?.budget).toEqual({
+      maxSteps: 6, maxToolCalls: 8, maxToolErrors: 1, maxTotalTokens: 20_000
+    });
+  });
+
   it("applies budget guards to agent output", async () => {
     const agent = applySafetyPolicyToAgent(
       createAgent({
