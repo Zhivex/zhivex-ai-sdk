@@ -68,11 +68,8 @@ jobs:
           ZHIVEX_CERTIFICATION_QUOTA_REVIEWED: '1'
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ inputs.scope == 'text' && secrets.OPENAI_API_KEY || '' }}
-          ANTHROPIC_API_KEY: ${{ inputs.scope == 'text' && secrets.ANTHROPIC_API_KEY || '' }}
-          AZURE_OPENAI_API_KEY: ${{ inputs.scope == 'text' && secrets.AZURE_OPENAI_API_KEY || '' }}
-          AZURE_OPENAI_ENDPOINT: ${{ inputs.scope == 'text' && secrets.AZURE_OPENAI_ENDPOINT || '' }}
-          DEEPSEEK_API_KEY: ${{ inputs.scope == 'durable' && secrets.DEEPSEEK_API_KEY || '' }}
-          QWEN_API_KEY: ${{ inputs.scope == 'durable' && secrets.QWEN_API_KEY || '' }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          QWEN_API_KEY: ${{ secrets.QWEN_API_KEY }}
           ZHIVEX_POSTGRES_INTEGRATION_URL: postgres://certification:local_ci_only@127.0.0.1:5432/certification
         run: bun run provider:certify run "$SCOPE" "$RUNNER_TEMP/certification"
 

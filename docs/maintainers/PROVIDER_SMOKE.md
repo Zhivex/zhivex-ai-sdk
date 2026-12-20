@@ -22,15 +22,15 @@ There are 15 adapter packages. The 15 common integration routes represent 14 pac
 
 | Scope | Required routes | What a pass demonstrates |
 | --- | --- | --- |
-| `text` | OpenAI, Anthropic, Gemini, Azure OpenAI | Four authenticated `generateText` tests from the checkout. Azure requires the endpoint and key for the reviewed deployment. |
+| `text` | OpenAI, Gemini, DeepSeek, Qwen | Four authenticated `generateText` tests from the checkout. Each must return the requested marker, a finish reason and positive token usage. |
 | `durable` | Gemini, DeepSeek, Qwen and a disposable PostgreSQL database | Approval/reconnect/resume and streaming from source, shared Postgres concurrency checks, then approval/reconnect/resume from installed local tarballs. See [Agent live certification](./AGENT_LIVE_CERTIFICATION.md). |
 | Realtime | Gemini, Qwen, OpenAI | Follow the separate [realtime gate](./AGENT_REALTIME_CERTIFICATION.md). Neither scope above covers WebSockets. |
 
-The [reviewed scope](../../scripts/ci/certification-scope.ts) pins the model and logical endpoint independently of environment overrides. Update it in review when a route changes. Check Azure deployment identity in the target account because the logical label omits tenant details. A local tarball pass covers the candidate only. Public npm verification follows the [release guide](./RELEASE.md).
+The [reviewed scope](../../scripts/ci/certification-scope.ts) pins the model and logical endpoint independently of environment overrides. Update it in review when a route changes. Text certification covers only the four listed routes. Anthropic and Azure OpenAI remain available for separate integration tests. A local tarball pass covers the candidate only. Public npm verification follows the [release guide](./RELEASE.md).
 
 ### Protected execution
 
-Configure the GitHub environment `provider-certification` with required reviewers and deployment restricted to `main`. Store scoped environment secrets there. For text use `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. For durable agents use `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` and `QWEN_API_KEY`. The job supplies disposable Postgres. Set the environment variable `ZHIVEX_CERTIFICATION_BUDGET_USD` to the approved positive amount per run. Apply spend limits at the provider and check available quota before confirming the dispatch. The amount records the approved budget. The SDK has no billing meter for these tests.
+Configure the GitHub environment `provider-certification` with required reviewers and deployment restricted to `main`. Store `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` and `QWEN_API_KEY` there for both scopes. Only the text scope also receives `OPENAI_API_KEY`. The job supplies disposable Postgres. Set the environment variable `ZHIVEX_CERTIFICATION_BUDGET_USD` to the approved positive amount per run. Apply spend limits at the provider and check available quota before confirming the dispatch. The amount records the approved budget. The SDK has no billing meter for these tests.
 
 Dispatch [Provider certification](../../.github/workflows/provider-certification.yml) on `main` for one scope after that review. It has read-only repository access and no publishing permissions. PRs use fixtures and the existing offline checks. The manual workflow verifies the saved report without credentials and archives `scope.json`, `report.json` and `report.md` for 14 days. Only a successful run from the trusted workflow counts as protected evidence.
 
