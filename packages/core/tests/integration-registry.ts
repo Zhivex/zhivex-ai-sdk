@@ -1,5 +1,5 @@
 import { vertexIntegrationCredentials, vertexIntegrationProfile } from "./vertex-integration-profile.js";
-import type { EmbeddingModel, LanguageModel, ReasoningConfig, StructuredOutputMode, ToolChoice } from "../src/index.js";
+import type { EmbeddingModel, LanguageModel, ProviderAdapter, ReasoningConfig, StructuredOutputMode, ToolChoice } from "../src/index.js";
 import { createAnthropic } from "../../anthropic/src/index.js";
 import { createAzureOpenAI } from "../../azure-openai/src/index.js";
 import { createBedrock } from "../../bedrock/src/index.js";
@@ -101,7 +101,7 @@ const xaiTextModelId = process.env.XAI_INTEGRATION_MODEL ?? "grok-4.6";
 
 const metaApiKey = process.env.MODEL_API_KEY;
 const metaBaseURL = process.env.META_BASE_URL;
-const metaTextModelId = process.env.META_INTEGRATION_MODEL ?? "muse-spark-1.2-contributor";
+const metaTextModelId = process.env.META_INTEGRATION_MODEL ?? "muse-ember-1.1";
 
 const azureOpenAIApiKey = process.env.AZURE_OPENAI_API_KEY;
 const azureOpenAIEndpoint = process.env.AZURE_OPENAI_ENDPOINT;
@@ -483,6 +483,11 @@ export const integrationProviderStatuses: IntegrationProviderStatus[] = [
   })
 ];
 
+const requireEmbeddingModel = (adapter: ProviderAdapter, modelId: string): EmbeddingModel => {
+  if (!adapter.embeddingModel) throw new Error(`Missing embedding factory for integration route ${adapter.name}.`);
+  return adapter.embeddingModel(modelId);
+};
+
 const allIntegrationLanguageProviders: IntegrationLanguageProvider[] = [
   ...(openAIApiKey
     ? [
@@ -494,10 +499,10 @@ const allIntegrationLanguageProviders: IntegrationLanguageProvider[] = [
               baseURL: openAIBaseURL
             })(openAITextModelId),
           createEmbeddingModel: () =>
-            createOpenAI({
+            requireEmbeddingModel(createOpenAI({
               apiKey: openAIApiKey,
               baseURL: openAIBaseURL
-            }).embeddingModel(openAIEmbeddingModelId),
+            }), openAIEmbeddingModelId),
           omitTemperature: usesModernOpenAIControls,
           textMaxTokens: usesModernOpenAIControls ? 128 : 32,
           toolMaxTokens: usesModernOpenAIControls ? 256 : 128,
@@ -552,11 +557,11 @@ const allIntegrationLanguageProviders: IntegrationLanguageProvider[] = [
               apiVersion: azureOpenAIApiVersion
             })(azureOpenAITextModelId),
           createEmbeddingModel: () =>
-            createAzureOpenAI({
+            requireEmbeddingModel(createAzureOpenAI({
               apiKey: azureOpenAIApiKey,
               endpoint: azureOpenAIEndpoint,
               apiVersion: azureOpenAIApiVersion
-            }).embeddingModel(azureOpenAIEmbeddingModelId),
+            }), azureOpenAIEmbeddingModelId),
           supports: azureOpenAISupports,
           toolChoiceForTool: (toolName) => ({
             type: "tool",
@@ -596,10 +601,10 @@ const allIntegrationLanguageProviders: IntegrationLanguageProvider[] = [
               baseURL: geminiBaseURL
             })(geminiTextModelId),
           createEmbeddingModel: () =>
-            createGemini({
+            requireEmbeddingModel(createGemini({
               apiKey: geminiApiKey,
               baseURL: geminiBaseURL
-            }).embeddingModel(geminiEmbeddingModelId),
+            }), geminiEmbeddingModelId),
           omitTemperature: Object.hasOwn(geminiTextProfiles, geminiTextModelId)
             && geminiTextProfiles[geminiTextModelId]!.providerManagedSampling,
           supports: geminiSupports,
@@ -643,9 +648,10 @@ const allIntegrationLanguageProviders: IntegrationLanguageProvider[] = [
               baseURL: deepSeekBaseURL
             })(deepSeekTextModelId),
           omitTemperature: true,
-          // Thinking shares the output budget; 32 tokens can end before visible text.
+          // Thinking shares the output budget with the visible answer.
           textMaxTokens: 256,
           toolMaxTokens: 256,
+          reasoningMaxTokens: 512,
           supports: deepSeekSupports
         } satisfies IntegrationLanguageProvider
       ]
@@ -679,12 +685,12 @@ const allIntegrationLanguageProviders: IntegrationLanguageProvider[] = [
               region: qwenRegion
             })(qwenTextModelId),
           createEmbeddingModel: () =>
-            createQwen({
+            requireEmbeddingModel(createQwen({
               apiKey: qwenApiKey,
               baseURL: qwenBaseURL,
               workspaceId: qwenWorkspaceId,
               region: qwenRegion
-            }).embeddingModel(qwenEmbeddingModelId),
+            }), qwenEmbeddingModelId),
           // Qwen thinking models need automatic tool selection and enough output
           // budget to emit complete JSON arguments before the follow-up answer.
           ...(isQwen38ProductionIntegrationModel ? { textMaxTokens: 128 } : {}),
@@ -765,9 +771,9 @@ const allIntegrationLanguageProviders: IntegrationLanguageProvider[] = [
               baseURL: ollamaBaseURL
             })(ollamaTextModelId),
           createEmbeddingModel: () =>
-            createOllama({
+            requireEmbeddingModel(createOllama({
               baseURL: ollamaBaseURL
-            }).embeddingModel(ollamaEmbeddingModelId),
+            }), ollamaEmbeddingModelId),
           supports: ollamaSupports,
           textMaxTokens: 256,
           toolMaxTokens: 512,

@@ -1,5 +1,6 @@
+import { duplexCallbacks, duplexId } from "./duplex.js";
 import {
-  assertNeonInteraction, createNeonInteraction, GEMINI_4_NEON, generateNeonContent,
+  assertNeonInteraction, createNeonInteraction, requiresImplicitCaching, usesGeminiLongDecode, generateNeonContent,
   shouldContinueNeonInteraction, streamNeonContent, streamNeonInteraction
 } from "./neon.js";
 import { createGeminiDecisionModel } from "./decision.js";
@@ -170,7 +171,7 @@ const encodeGeminiResourceName = (value: string, label: string) => {
 export interface GeminiLanguageModelOptions {
   /** Opt in to provider request logging. Defaults to false, regardless of project settings. */
   store?: boolean;
-  /** Start from a Neon GenerateContent checkpoint, using the original messages. */
+  /** Start from a GenerateContent checkpoint, using the original messages. */
   continuationToken?: string;
   topP?: number;
   topK?: number;
@@ -839,28 +840,28 @@ const assertGeminiRealtimeTranscribeConfig = (config: RealtimeSessionConfig, mod
 
   if (config.mode && config.mode !== "transcription") {
     throw new UnsupportedFeatureError(
-      'Model "gemini/gemini-3.5-transcribe-live" only supports realtime transcription mode.'
+      `Model "gemini/${modelId}" only supports realtime transcription mode.`
     );
   }
   if (config.voice || config.outputAudioTranscription) {
     throw new UnsupportedFeatureError(
-      'Model "gemini/gemini-3.5-transcribe-live" produces text transcripts and does not support audio output.'
+      `Model "gemini/${modelId}" produces text transcripts and does not support audio output.`
     );
   }
   if (config.translation) {
     throw new UnsupportedFeatureError(
-      'Model "gemini/gemini-3.5-transcribe-live" does not support realtime translation.'
+      `Model "gemini/${modelId}" does not support realtime translation.`
     );
   }
   const tools = toToolSet(config.tools);
   if (tools && Object.keys(tools).length > 0) {
     throw new UnsupportedFeatureError(
-      'Model "gemini/gemini-3.5-transcribe-live" does not support realtime tools.'
+      `Model "gemini/${modelId}" does not support realtime tools.`
     );
   }
   if (config.reasoning || config.instructions) {
     throw new UnsupportedFeatureError(
-      'Model "gemini/gemini-3.5-transcribe-live" does not support reasoning or system instructions.'
+      `Model "gemini/${modelId}" does not support reasoning or system instructions.`
     );
   }
 };
@@ -1037,10 +1038,13 @@ const parseGeminiRealtimeEvent = (payload: Record<string, unknown>): RealtimeEve
             ? (typedPart.inline_data as Record<string, unknown>)
             : undefined;
       if (inline && typeof inline.data === "string" && inline.data) {
+        const mediaType = typeof inline.mimeType === "string" ? inline.mimeType : typeof inline.mime_type === "string" ? inline.mime_type : "audio/pcm";
+        const rate = /;\s*rate=(\d+)(?:;|$)/i.exec(mediaType)?.[1];
         events.push({
           type: "realtime-audio-output" as const,
           audio: decodeMedia(inline.data, "realtime"),
-          mediaType: typeof inline.mimeType === "string" ? inline.mimeType : typeof inline.mime_type === "string" ? inline.mime_type : "audio/pcm",
+          mediaType,
+          ...(rate ? { sampleRateHz: Number(rate) } : {}),
           providerMetadata
         });
       }
@@ -1244,13 +1248,13 @@ const createGeminiRealtimeEventParser = (backgroundReasoning: () => boolean) => 
   };
 };
 
-const parseAssistantMessage = (candidate: any, neon = false): ModelMessage => ({
+const parseAssistantMessage = (candidate: any, longDecode = false): ModelMessage => ({
   role: "assistant",
   parts:
-    candidate?.content?.parts?.filter((part: any) => !neon || (!part.thought && part.text !== ""))?.map((part: any, index: number) => {
+    candidate?.content?.parts?.filter((part: any) => !longDecode || (!part.thought && part.text !== ""))?.map((part: any, index: number) => {
       if (part.text) {
         return { type: "text", text: part.text,
-          ...(neon && typeof part.thoughtSignature === "string"
+          ...(longDecode && typeof part.thoughtSignature === "string"
             ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } } : {})
         } as const;
       }
@@ -1590,7 +1594,7 @@ class GeminiContextCachesClient implements ContextCachesClient {
 
   async create(input: ContextCacheCreateInput): Promise<CachedContent> {
     const effectiveModel = input.providerOptions?.model ?? input.modelId;
-    if (typeof effectiveModel === "string" && ["gemini-4-carbon", "gemini-4-hydrogen", GEMINI_4_NEON].includes(effectiveModel.replace(/^models\//, ""))) {
+    if (typeof effectiveModel === "string" && requiresImplicitCaching(effectiveModel.replace(/^models\//, ""))) {
       throw new UnsupportedFeatureError(`Model "${effectiveModel}" supports implicit caching only.`);
     }
     const { signal, cleanup } = withTimeoutSignal(input);
@@ -1822,7 +1826,10 @@ class GeminiInteractionsClient implements InteractionsClient {
       const response = await withRetry(
         () => this.fetcher(this.url("interactions"), {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            ...(segment.modelId === "lyria-4" ? { "Api-Revision": "2026-05-20" } : {})
+          },
           signal,
           body
         }),
@@ -2241,7 +2248,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
         body: JSON.stringify({
           ...input.providerOptions,
           store: generateContentStorage(input.providerOptions),
-          contents: this.modelId === GEMINI_4_NEON ? mapNeonContent(input.messages) : mapMessages(input.messages),
+          contents: usesGeminiLongDecode(this.modelId) ? mapNeonContent(input.messages) : mapMessages(input.messages),
           systemInstruction: systemInstruction(input.messages),
           tools: mapTools(input.tools),
           toolConfig: mapToolConfig(input.toolChoice, input.tools, input.messages),
@@ -2260,12 +2267,12 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
 
     try {
       const send = (token?: string) => this.request(input, "generateContent", signal, token).then(parseJson);
-      const neon = this.modelId === GEMINI_4_NEON;
-      const { json, segments } = neon ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
+      const longDecode = usesGeminiLongDecode(this.modelId);
+      const { json, segments } = longDecode ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
       const candidate = json.candidates?.[0];
-      const assistantMessage = parseAssistantMessage(candidate, this.modelId === GEMINI_4_NEON);
+      const assistantMessage = parseAssistantMessage(candidate, longDecode);
       const searchEnabled = Object.values(input.tools ?? {}).some(t => isHostedToolDefinition(t) && ["googleSearch", "google_search"].includes(t.type));
-      for (const segment of neon ? segments : [json]) {
+      for (const segment of longDecode ? segments : [json]) {
         if (searchEnabled || segment.candidates?.[0]?.groundingMetadata !== undefined) {
           assistantMessage.parts.push({ type: "provider-data", provider: "gemini", data: createGeminiSearchUsage(this.modelId, globalThis.crypto.randomUUID())(segment) });
         }
@@ -2293,8 +2300,8 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
     const { signal, cleanup } = withTimeoutSignal(input);
     const send = (token?: string) => this.request(input, "streamGenerateContent?alt=sse", signal, token);
     const response = await send().catch((error) => { cleanup(); throw error; });
-    const neon = this.modelId === GEMINI_4_NEON;
-    const chunks = neon
+    const longDecode = usesGeminiLongDecode(this.modelId);
+    const chunks = longDecode
       ? streamNeonContent(response, send, signal)
       : (async function* () {
           for await (const event of streamSSE(response)) yield JSON.parse(event.data);
@@ -2310,13 +2317,13 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
         if (searchEnabled) { const data = meter(); previousUsage = JSON.stringify(data); yield { type: "provider-data", provider: "gemini", data } satisfies StreamEvent; }
         for await (const json of chunks) {
           signal.throwIfAborted();
-          if (neon && json.neonContinuationToken) {
+          if (longDecode && json.neonContinuationToken) {
             yield { type: "provider-data", provider: "gemini", data: {
               type: "generate-content-continuation", continuationToken: json.neonContinuationToken
             } } satisfies StreamEvent;
             continue;
           }
-          if (neon && json.neonSegmentEnd) {
+          if (longDecode && json.neonSegmentEnd) {
             const segment = json.neonSegmentEnd;
             if (searchEnabled || segment.candidates?.[0]?.groundingMetadata !== undefined) {
               yield { type: "provider-data", provider: "gemini", data: meter(segment) } satisfies StreamEvent;
@@ -2329,9 +2336,9 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
           const parts = candidate?.content?.parts ?? [];
 
           for (const [index, part] of parts.entries()) {
-            if (part.text && (!neon || !part.thought)) {
+            if (part.text && (!longDecode || !part.thought)) {
               yield { type: "text-delta", textDelta: part.text,
-                ...(neon && typeof part.thoughtSignature === "string"
+                ...(longDecode && typeof part.thoughtSignature === "string"
                   ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } } : {})
               } satisfies StreamEvent;
             }
@@ -2367,7 +2374,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
               finishReason: normalizeFinishReason(candidate.finishReason),
               providerFinishReason: candidate.finishReason,
               usage: normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata),
-              ...(neon && json.segmentCount > 1 ? { providerRequestCount: json.segmentCount } : {})
+              ...(longDecode && json.segmentCount > 1 ? { providerRequestCount: json.segmentCount } : {})
             } satisfies StreamEvent;
           }
         }
@@ -2435,7 +2442,7 @@ class GeminiTranscriptionModel implements TranscriptionModel {
   ) {}
 
   private isDedicatedTranscriptionModel() {
-    return /^gemini-3\.5-transcribe$/i.test(this.modelId.trim());
+    return /^gemini-(?:3\.5-transcribe|transcribe-1)$/i.test(this.modelId.trim());
   }
 
   private async transcribeDedicated(input: {
@@ -2450,7 +2457,7 @@ class GeminiTranscriptionModel implements TranscriptionModel {
   }): Promise<TranscriptionResult> {
     if (input.prompt) {
       throw new UnsupportedFeatureError(
-        'Model "gemini/gemini-3.5-transcribe" does not support a free-form transcription prompt. Use providerOptions.custom_vocabulary for terminology hints.'
+        `Model "gemini/${this.modelId}" does not support a free-form transcription prompt. Use providerOptions.custom_vocabulary for terminology hints.`
       );
     }
 
@@ -2715,6 +2722,56 @@ class GeminiSpeechModel implements SpeechModel {
   }
 }
 
+/** Build the shared generateContent image settings for Gemini and Vertex. */
+export function geminiImageGenerationConfig(
+  modelId: string,
+  input: { count?: number; outputMimeType?: string; aspectRatio?: string; size?: string },
+  config: Record<string, unknown>,
+  host: "gemini" | "vertex" = "gemini"
+) {
+  const base = {
+    responseModalities: ["TEXT", "IMAGE"],
+    ...(input.count ? { candidateCount: input.count } : {})
+  };
+  const dimensions = {
+    ...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
+    ...(input.size ? { imageSize: input.size } : {})
+  };
+  if (modelId !== "gemini-nano-banana-3") {
+    return {
+      ...base,
+      ...(input.outputMimeType ? { responseMimeType: input.outputMimeType } : {}),
+      ...(input.aspectRatio || input.size ? { imageConfig: dimensions } : {}),
+      ...config
+    };
+  }
+  for (const field of ["temperature", "topP", "topK", "seed", "logprobs", "responseLogprobs", "maxOutputTokens"]) {
+    if (config[field] !== undefined) throw new UnsupportedFeatureError("Nano Banana 3 does not support " + field + ".");
+  }
+  const image = config.imageConfig as Record<string, unknown> | undefined;
+  const output = image?.imageOutputOptions as Record<string, unknown> | undefined;
+  if (config.responseMimeType !== undefined || (host === "gemini" && output !== undefined)) {
+    throw new UnsupportedFeatureError("Nano Banana 3 uses imageConfig.background on Gemini and imageOutputOptions on Vertex.");
+  }
+  const mimeType = input.outputMimeType ?? output?.mimeType;
+  if (image?.background === "TRANSPARENT" && mimeType !== undefined && mimeType !== "image/png") {
+    throw new UnsupportedFeatureError("Transparent Nano Banana 3 images require PNG.");
+  }
+  // Gemini v1beta selects the format from the background. Only Vertex accepts imageOutputOptions.
+  if (host === "gemini" && mimeType !== undefined &&
+      !(image?.background === "TRANSPARENT" && mimeType === "image/png") &&
+      !(image?.background === "OPAQUE" && mimeType === "image/jpeg")) {
+    throw new UnsupportedFeatureError("Omit outputMimeType on Gemini or use TRANSPARENT for PNG and OPAQUE for JPEG.");
+  }
+  return {
+    ...base, ...config,
+    imageConfig: {
+      ...image, ...dimensions,
+      ...(host === "vertex" && mimeType ? { imageOutputOptions: { ...output, mimeType } } : {})
+    }
+  };
+}
+
 class GeminiImageGenerationModel implements ImageGenerationModel {
   readonly provider = "gemini";
   readonly capabilities = imageGenerationCapabilities;
@@ -2761,20 +2818,7 @@ class GeminiImageGenerationModel implements ImageGenerationModel {
                 }
               ],
               ...providerOptions,
-              generationConfig: {
-                responseModalities: ["TEXT", "IMAGE"],
-                ...(input.count ? { candidateCount: input.count } : {}),
-                ...(input.outputMimeType ? { responseMimeType: input.outputMimeType } : {}),
-                ...(input.aspectRatio || input.size
-                  ? {
-                      imageConfig: {
-                        ...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
-                        ...(input.size ? { imageSize: input.size } : {})
-                      }
-                    }
-                  : {}),
-                ...generationConfig
-              }
+              generationConfig: geminiImageGenerationConfig(this.modelId, input, generationConfig)
             })
           }),
         input
@@ -2795,14 +2839,18 @@ class GeminiImageGenerationModel implements ImageGenerationModel {
 
 class GeminiMusicGenerationModel implements MusicGenerationModel {
   readonly provider = "gemini";
-  readonly capabilities = musicGenerationCapabilities;
+  readonly capabilities: ModelCapabilities;
 
   constructor(
     readonly modelId: string,
     private readonly apiKey: string,
     private readonly baseURL: string,
     private readonly fetcher: typeof globalThis.fetch
-  ) {}
+  ) {
+    this.capabilities = modelId === "lyria-4"
+      ? { ...musicGenerationCapabilities, vision: false, audioInput: true, audioOutput: true }
+      : musicGenerationCapabilities;
+  }
 
   async generateMusic(input: {
     prompt: string;
@@ -2815,6 +2863,31 @@ class GeminiMusicGenerationModel implements MusicGenerationModel {
     retryBackoffMs?: number;
     providerOptions?: Record<string, unknown>;
   }): Promise<MusicGenerationResult> {
+    if (this.modelId === "lyria-4") {
+      if (input.images?.length || input.negativePrompt || (input.outputMimeType && !["audio/wav", "audio/mpeg"].includes(input.outputMimeType))) {
+        throw new UnsupportedFeatureError("Lyria 4 accepts text and an instrumental audio reference, with MP3 or WAV output.");
+      }
+      const reference = input.providerOptions?.referenceAudio as MediaInput | undefined;
+      if (reference && (!["audio/wav", "audio/mpeg"].includes(reference.mediaType) || !reference.data && !reference.uri)) {
+        throw new ConfigurationError("Lyria 4 requires an instrumental WAV or MP3 reference.");
+      }
+      const previous = input.providerOptions?.previousInteractionId;
+      if (previous !== undefined && (typeof previous !== "string" || !previous)) throw new ConfigurationError("Invalid Lyria interaction ID.");
+      const result = await new GeminiInteractionsClient(this.apiKey, this.baseURL, this.fetcher).create({
+        modelId: this.modelId, input: reference ? [
+          { type: "text", text: input.prompt },
+          { type: "audio", mime_type: reference.mediaType, ...(reference.uri ? { uri: reference.uri } : { data: toBase64(reference.data!) }) }
+        ] : input.prompt,
+        previousInteractionId: previous, store: input.providerOptions?.store === true,
+        responseFormat: input.outputMimeType ? { type: "audio", mime_type: input.outputMimeType === "audio/mpeg" ? "audio/mp3" : input.outputMimeType } : undefined,
+        abortSignal: input.abortSignal, timeoutMs: input.timeoutMs, maxRetries: input.maxRetries, retryBackoffMs: input.retryBackoffMs
+      });
+      const audio = result.outputAudio;
+      if (!audio || typeof audio.data !== "string" || !audio.data) throw new ProviderHTTPError("Lyria 4 returned no audio.", 502);
+      const mimeType = typeof audio.mime_type === "string" ? audio.mime_type : input.outputMimeType ?? "audio/mpeg";
+      return { audio: [{ data: decodeMedia(audio.data, "interactions"), mediaType: mimeType === "audio/mp3" ? "audio/mpeg" : mimeType,
+        providerMetadata: { interactionId: result.id } }], text: result.outputText, rawResponse: sanitizeMediaResponse(result.rawResponse) };
+    }
     const { signal, cleanup } = withTimeoutSignal(input);
     const { generationConfig, providerOptions } = splitGenerationConfig(input.providerOptions);
 
@@ -2984,7 +3057,7 @@ class GeminiGroundedLanguageModel implements GroundedLanguageModel {
             body: JSON.stringify({
               ...input.providerOptions,
               store: generateContentStorage(input.providerOptions),
-              contents: this.modelId === GEMINI_4_NEON ? mapNeonContent(input.messages) : mapMessages(input.messages),
+              contents: usesGeminiLongDecode(this.modelId) ? mapNeonContent(input.messages) : mapMessages(input.messages),
               systemInstruction: systemInstruction(input.messages),
               tools: [{ googleSearch: {} }],
               ...(continuationToken !== undefined ? { continuationToken } : {}),
@@ -2999,10 +3072,10 @@ class GeminiGroundedLanguageModel implements GroundedLanguageModel {
         { ...input, abortSignal: signal }
       ).then(parseJson);
 
-      const { json, segments } = this.modelId === GEMINI_4_NEON
+      const { json, segments } = usesGeminiLongDecode(this.modelId)
         ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
       const candidate = json.candidates?.[0];
-      const assistantMessage = parseAssistantMessage(candidate, this.modelId === GEMINI_4_NEON);
+      const assistantMessage = parseAssistantMessage(candidate, usesGeminiLongDecode(this.modelId));
       return {
         text: assistantMessage.parts
           .filter((part) => part.type === "text")
@@ -3037,6 +3110,19 @@ class GeminiRealtimeModel implements RealtimeModel {
   }
 
   async connect(config: RealtimeSessionConfig = {}, options?: RealtimeConnectOptions) {
+    if (this.modelId === duplexId) {
+      const callbacks = duplexCallbacks(config);
+      const url = new URL(this.baseURL + "/interactions/live");
+      url.protocol = "wss:";
+      url.searchParams.set("key", this.apiKey);
+      const connection = await (this.connectionFactory ?? openWebSocketConnection)(this.realtimeURL ?? url.toString(), {}, options);
+      const session = new CallbackRealtimeSession({
+        provider: this.provider, modelId: this.modelId, capabilities: this.capabilities,
+        config, connection, initializationTimeoutMs: options?.timeoutMs, callbacks
+      });
+      await session.initialize();
+      return session;
+    }
     assertGeminiRealtimeConfig(config, this.modelId);
 
     const providerOptions = (config.providerOptions ?? {}) as Record<string, unknown>;
@@ -3147,6 +3233,7 @@ class GeminiRealtimeModel implements RealtimeModel {
 
   async createBrowserToken(config: RealtimeSessionConfig = {}, options?: RealtimeConnectOptions): Promise<RealtimeTokenResult> {
     const providerOptions = (config.providerOptions ?? {}) as Record<string, unknown>;
+    if (this.modelId === duplexId) return unsupportedBrowserToken();
     const url =
       this.browserTokenURL ??
       `${this.baseURL.replace(/\/v1beta\/?$/, "")}/v1alpha/authTokens?key=${encodeURIComponent(this.apiKey)}`;

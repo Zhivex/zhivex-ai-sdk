@@ -782,3 +782,9 @@ WAV/MP3/OGG Opus references may be supplied (30 seconds and 10 MB each; enforced
 by the service for remote media). Use Singapore or Beijing regional credentials.
 See [the AudioGen API](https://docs.qwencloud.com/api-reference/audio-generation)
 and [native TTS streaming](https://docs.qwencloud.com/developer-guides/speech/realtime-streaming).
+
+## December routes
+
+[Qwen4 35B](https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b) uses `qwen("qwen4-35b-a3b")` with the existing Qwen4 text, image, video, tools and reasoning mappings for Chat and Responses. Use Chat for native structured output.
+
+[Audio Understanding](https://www.alibabacloud.com/help/en/model-studio/qwen-audio-understanding-http-api) works on the default international endpoint with eligible credentials. You can also specify a Singapore or Beijing workspace. Use `qwen("qwen-audio-3.1-understanding")` with one user message containing one text and one audio part. Both `generateText` and `streamText` use the native multimodal endpoint. For PCM set `providerOptions.sample_rate` to the actual rate. Tools and reasoning controls are unavailable.

@@ -33,6 +33,8 @@ class Peer extends EventTarget {
   onconnectionstatechange: (() => void) | null = null;
   autoStart = true;
   addTrack = vi.fn();
+  video = { currentDirection: "sendonly", sender: { replaceTrack: vi.fn() } };
+  addTransceiver = vi.fn(() => this.video);
   createDataChannel = vi.fn((_name: string) => this.channel);
   createOffer = vi.fn(async () => ({ type: "offer", sdp: fixture.offer }));
   setLocalDescription = vi.fn(async (offer: { sdp: string }) => { this.localDescription = offer; });
@@ -73,6 +75,28 @@ describe("experimental GPT-Live browser transport", () => {
     expect((await seen).at(-1)).toMatchObject({ type: "realtime-end", providerMetadata: { usage: { seconds: 3 } } });
     expect(t.peer.close).toHaveBeenCalledTimes(1); expect(t.source.stop).not.toHaveBeenCalled(); expect(t.source.clones[0].stop).toHaveBeenCalledTimes(1);
     expect(t.releaseSession).not.toHaveBeenCalled();
+  });
+  it("offers video only on request and exposes an accepted sender without attaching a track", async () => {
+    const t = setup({ modelId: "gpt-live-1.2", negotiateVideo: true });
+    const session = await connect(t.options);
+    expect(t.peer.addTransceiver).toHaveBeenCalledWith("video", { direction: "sendonly" });
+    expect(t.peer.addTransceiver).toHaveBeenCalledBefore(t.peer.createOffer);
+    expect(session.videoSender).toBe(t.peer.video.sender);
+    expect(t.peer.video.sender.replaceTrack).not.toHaveBeenCalled();
+    await session.close();
+  });
+  it("preserves audio-only sessions when video is omitted or declined", async () => {
+    for (const negotiateVideo of [false, true]) {
+      const t = setup({ modelId: "gpt-live-1.2", negotiateVideo });
+      t.peer.video.currentDirection = "inactive";
+      const session = await connect(t.options);
+      expect(t.peer.addTransceiver).toHaveBeenCalledTimes(negotiateVideo ? 1 : 0);
+      expect(session.videoSender).toBeUndefined();
+      await session.close();
+    }
+    const legacy = setup({ negotiateVideo: true });
+    await expect(connect(legacy.options)).rejects.toThrow("gpt-live-1.2");
+    expect(legacy.exchangeSdp).not.toHaveBeenCalled();
   });
   it("keeps media alive until final close acknowledgement", async () => {
     const t = setup(); t.peer.channel.autoClose = false; const s = await connect(t.options);
@@ -155,6 +179,16 @@ describe("trusted Live WebRTC server contract", () => {
     expect(payload.session.audio.format).toBeUndefined();
     expect(payload.session.audio.output.voice).toBe("marin");
   });
+  it("passes GPT-Live-1.2 timing and voice settings without a WebSocket audio format", async () => {
+    const fetcher = vi.fn(async () => Response.json(fixture.answer));
+    const options = { apiKey: "server-only", modelId: "gpt-live-1.2", offerSdp: fixture.offer, fetch: fetcher };
+    await expect(create({ ...options, session: { providerOptions: { speech_eagerness: 1 } } })).rejects.toThrow("speech_eagerness");
+    expect(fetcher).not.toHaveBeenCalled();
+    await create({ ...options, session: { voice: "lino", providerOptions: { speech_eagerness: "low" } } });
+    const { session } = JSON.parse((fetcher.mock.calls[0] as any)[1].body);
+    expect(session).toMatchObject({ model: "gpt-live-1.2", speech_eagerness: "low", delegation: { type: "client" } });
+    expect(session.audio).toEqual({ output: { voice: "lino" } });
+  });
   it("sends a custom GPT-Live WebRTC voice object unchanged", async () => {
     const fetcher = vi.fn(async () => Response.json(fixture.answer, { status: 201 }));
     const custom = { id: "voice_123" };
@@ -194,7 +228,7 @@ class Sideband implements RealtimeConnection {
 }
 it("attaches one trusted sideband and runs the existing delegation backend with exact IDs/transcripts", async () => {
   const connection = new Sideband(), factory = vi.fn(async () => connection);
-  const session = await attach({ apiKey: "key", sessionId: fixture.answer.session.id, safetyIdentifier: "user-hash", connectionFactory: factory });
+  const session = await attach({ apiKey: "key", modelId: "gpt-live-1.2", sessionId: fixture.answer.session.id, safetyIdentifier: "user-hash", connectionFactory: factory });
   expect(factory.mock.calls[0][0]).toBe("wss://api.openai.com/v1/live/sessions/live_test_opaque/attach"); expect(connection.sent).toEqual([]);
   const backend = runRealtimeDelegations(session, { onDelegation: async ({ delegation, transcripts, sendUpdate }) => {
     expect(delegation.delegationId).toBe("delegation_opaque"); expect(transcripts[0].text).toBe("Synthetic task");

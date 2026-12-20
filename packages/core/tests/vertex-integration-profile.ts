@@ -42,7 +42,7 @@ export const vertexIntegrationProfile = (modelId: string) => {
   };
   return {
     supports, requiresBearer: !gemini,
-    omitTemperature: claude || /^gemini-3\.(?:[678]-flash|5-flash-lite)/.test(modelId) || modelId === "gemini-4-argon",
+    omitTemperature: claude || /^gemini-3\.(?:[678]-flash|5-flash-lite)/.test(modelId) || modelId === "gemini-4-argon" || modelId === "gemini-4-carbon",
     toolChoiceForTool: (toolName: string) => claude || /^openai\/gpt-oss-/.test(modelId) ? "auto" as const : { type: "tool" as const, toolName },
     textMaxTokens: 256, toolMaxTokens: 512, reasoningMaxTokens: claude ? 2048 : 512,
     omitTemperatureForReasoning: claude

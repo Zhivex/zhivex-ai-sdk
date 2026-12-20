@@ -3,7 +3,7 @@ import { ConfigurationError, UnsupportedFeatureError, type ModelGenerateInput, t
 // Exact published IDs: do not infer capabilities or plan entitlement for future models.
 export const isQwen4Max = (id: string) => id.toLowerCase() === "qwen4-max";
 export const isQwen4Preview = (id: string) => id.toLowerCase() === "qwen4-max-preview";
-export const isQwen4 = (id: string) => isQwen4Max(id) || isQwen4Preview(id);
+export const isQwen4 = (id: string) => isQwen4Max(id) || isQwen4Preview(id) || id.toLowerCase() === "qwen4-35b-a3b";
 
 export function encryptedReasoningFromMessage(message: ModelMessage): string | undefined {
   if (message.role !== "assistant") return undefined;
@@ -37,7 +37,7 @@ export function validateQwen4(modelId: string, input: ModelGenerateInput, option
   const disabled = effort === "none" || options.enable_thinking === false;
   const summarized = options.thinking_display !== undefined || nested?.summary !== undefined;
   if (summarized) {
-    if (!isQwen4Max(modelId)) throw new UnsupportedFeatureError("Thinking summaries and encryption require qwen4-max, not the preview model.");
+    if (!isQwen4Max(modelId)) throw new UnsupportedFeatureError(`Thinking summaries and encryption require qwen4-max. Received ${modelId}.`);
     if (options.thinking_display !== undefined && options.thinking_display !== "summarized" || nested?.summary !== undefined && nested.summary !== "auto") throw new ConfigurationError("Qwen summaries require thinking_display summarized or reasoning.summary auto.");
     if (disabled) throw new ConfigurationError("Qwen thinking summaries require thinking to be enabled.");
   }

@@ -1,5 +1,16 @@
 # @zhivex-ai/azure-openai
 
+## 0.9.0
+
+### Minor Changes
+
+- 1d4a84f: Recognize GPT-6.2 Astra and its dated model ID for Azure reasoning and structured output capabilities.
+
+### Patch Changes
+
+- Updated dependencies [1d4a84f]
+  - @zhivex-ai/core@1.41.4
+
 ## 0.8.1
 
 ### Patch Changes

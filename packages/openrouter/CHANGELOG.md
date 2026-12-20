@@ -1,5 +1,16 @@
 # @zhivex-ai/openrouter
 
+## 0.8.0
+
+### Minor Changes
+
+- 1d4a84f: Add profiles for GPT-6.3 Astra, MiniMax M4, DeepSeek V4.1 Flash 1214, Muse Ember 1.1, Qwen4 35B and Qwen3.8 Flash Next. Add Nano Banana 3 images and Lyria 4 music generation.
+
+### Patch Changes
+
+- Updated dependencies [1d4a84f]
+  - @zhivex-ai/core@1.41.4
+
 ## 0.7.3
 
 ### Patch Changes

@@ -2,10 +2,11 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const qwenCatalogFragment = defineModelCatalogFragment({
   provider: "qwen",
-  revision: "2026-11-16",
-  verifiedAt: "2026-11-16",
+  revision: "2026-12-16",
+  verifiedAt: "2026-12-16",
   pricingEffectiveAt: "2026-11-04",
   sources: [
+    "https://www.alibabacloud.com/help/en/model-studio/newly-released-models",
     "https://docs.qwencloud.com/developer-guides/getting-started/latest-model",
     "https://docs.qwencloud.com/developer-guides/text-generation/cot-summary",
     "https://docs.qwencloud.com/developer-guides/run-and-scale/explicit-cache-qwen4",
@@ -35,6 +36,8 @@ export const qwenCatalogFragment = defineModelCatalogFragment({
     "https://docs.qwencloud.com/api-reference/video-generation/pixverse-reference-to-video/create-task"
   ],
   entries: [
+    { provider: "qwen", modelId: "qwen4-35b-a3b", recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "qwen", modelId: "qwen-audio-3.1-understanding" },
     {
       provider: "qwen", modelId: "qwen4-max", maxOutputTokens: 262144,
       recommendedFor: ["chat", "tools", "reasoning", "vision"],

@@ -1,8 +1,8 @@
 import type { ModelCapabilities } from "@zhivex-ai/core/contracts";
 
 export const isGeminiLiveTranslateModel = (modelId: string) => /^gemini-(?:3\.5-live-translate(?:-preview)?|4-live-translate)$/i.test(modelId.trim());
-export const isGemini4LiveModel = (modelId: string) => modelId.trim().toLowerCase() === "gemini-4-live";
-export const isGeminiLiveTranscribeModel = (modelId: string) => /^gemini-3\.5-transcribe-live$/i.test(modelId.trim());
+export const isGemini4LiveModel = (modelId: string) => /^(?:gemini-4-live|gemini-live-1)$/i.test(modelId.trim());
+export const isGeminiLiveTranscribeModel = (modelId: string) => /^gemini-(?:3\.5-transcribe-live|transcribe-live-1)$/i.test(modelId.trim());
 
 export const capabilities: ModelCapabilities = {
   streaming: true,
@@ -162,6 +162,7 @@ export const musicGenerationCapabilities: ModelCapabilities = {
 export const realtimeCapabilities = (modelId: string): ModelCapabilities => {
   const translation = isGeminiLiveTranslateModel(modelId);
   const transcription = isGeminiLiveTranscribeModel(modelId);
+  const duplex = modelId === "gemini-live-duplex-1";
   const audioOnly = translation || transcription;
   return {
     ...capabilities,
@@ -184,15 +185,15 @@ export const realtimeCapabilities = (modelId: string): ModelCapabilities => {
     rawPrediction: false,
     computerUse: false,
     reasoning: !audioOnly,
-    reasoningEfforts: modelId === "gemini-3.8-live" ? [] : modelId === "gemini-3.8-live-extended-thinking"
+    reasoningEfforts: duplex ? ["low", "medium", "high"] : modelId === "gemini-3.8-live" ? [] : modelId === "gemini-3.8-live-extended-thinking"
       ? ["low", "medium", "high"] : isGemini4LiveModel(modelId) ? ["minimal", "low", "medium", "high"] : undefined,
-    webSearch: !audioOnly,
+    webSearch: !duplex && !audioOnly,
     agentCapabilities: {
       ...capabilities.agentCapabilities!,
       supportTier: audioOnly ? "tier-c" : "tier-b",
       durableAgent: !audioOnly,
-      toolChoiceNone: !audioOnly,
-      hostedWebSearch: !audioOnly,
+      toolChoiceNone: !duplex && !audioOnly,
+      hostedWebSearch: !duplex && !audioOnly,
       hostedFileSearch: false,
       remoteMcp: false,
       computerUse: false,
@@ -204,7 +205,7 @@ export const realtimeCapabilities = (modelId: string): ModelCapabilities => {
       audioOutput: !transcription,
       imageInput: !audioOnly,
       tools: !audioOnly,
-      browserTokens: true
+      browserTokens: !duplex
     }
   };
 };

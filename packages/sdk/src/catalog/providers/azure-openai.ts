@@ -2,8 +2,8 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const azureOpenaiCatalogFragment = defineModelCatalogFragment({
   provider: "azure-openai",
-  revision: "2026-10-26",
-  verifiedAt: "2026-10-26",
+  revision: "2026-12-16",
+  verifiedAt: "2026-12-16",
   pricingEffectiveAt: "2026-08-16",
   sources: [
     "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure",
@@ -11,6 +11,7 @@ export const azureOpenaiCatalogFragment = defineModelCatalogFragment({
     "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule",
     "catalog-release:2026-08-16"],
   entries: [
+    { provider: "azure-openai", modelId: "gpt-6.2-astra", recommendedFor: ["chat", "tools", "reasoning", "vision"] },
     {
       "provider": "azure-openai",
       "modelId": "gpt-6.1-terra",

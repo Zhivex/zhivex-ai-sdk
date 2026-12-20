@@ -10,6 +10,7 @@ import { qwenCatalogFragment } from "./providers/qwen.js";
 import { kimiCatalogFragment } from "./providers/kimi.js";
 import { deepseekCatalogFragment } from "./providers/deepseek.js";
 import { zaiCatalogFragment } from "./providers/zai.js";
+import { minimaxCatalogFragment } from "./providers/minimax.js";
 import { openrouterCatalogFragment } from "./providers/openrouter.js";
 import { bedrockCatalogFragment } from "./providers/bedrock.js";
 import { ollamaCatalogFragment } from "./providers/ollama.js";
@@ -26,6 +27,7 @@ export const defaultModelCatalogFragments = Object.freeze([
   kimiCatalogFragment,
   deepseekCatalogFragment,
   zaiCatalogFragment,
+  minimaxCatalogFragment,
   openrouterCatalogFragment,
   bedrockCatalogFragment,
   ollamaCatalogFragment

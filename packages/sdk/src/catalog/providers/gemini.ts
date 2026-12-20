@@ -1,11 +1,19 @@
 import { defineModelCatalogFragment } from "../fragment.js";
 
+const heliumSource = {
+  source: "https://aistudio.google.com/docs/models/gemini-helium",
+  sourceType: "primary", verifiedAt: "2026-12-20"
+} as const;
+
 export const geminiCatalogFragment = defineModelCatalogFragment({
   provider: "gemini",
-  revision: "2026-12-03",
-  verifiedAt: "2026-12-03",
-  pricingEffectiveAt: "2026-12-01",
+  revision: "2026-12-20",
+  verifiedAt: "2026-12-20",
+  pricingEffectiveAt: "2026-12-18",
   sources: [
+    heliumSource.source,
+    "https://aistudio.google.com/docs/pricing#gemini-helium",
+    "https://aistudio.google.com/docs/changelog",
     "https://aistudio.google.com/docs/models/gemini-4-neon",
     "https://aistudio.google.com/docs/pricing#gemini-4-neon",
     "https://aistudio.google.com/docs/thinking",
@@ -21,6 +29,27 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     "https://ai.google.dev/gemini-api/docs/deprecations"
   ],
   entries: [
+    { provider: "gemini", modelId: "gemini-live-1" },
+    { provider: "gemini", modelId: "gemini-live-duplex-1" },
+    { provider: "gemini", modelId: "gemini-decision-2" },
+    { provider: "gemini", modelId: "gemini-transcribe-1" },
+    { provider: "gemini", modelId: "gemini-transcribe-live-1" },
+    { provider: "gemini", modelId: "lyria-4" },
+    { provider: "gemini", modelId: "gemini-nano-banana-3" },
+    {
+      provider: "gemini", modelId: "gemini-helium",
+      inputCostPer1kTokens: 0.0015, cachedInputCostPer1kTokens: 0.000075, outputCostPer1kTokens: 0.0075,
+      contextWindowTokens: 1_048_576, contextWindowType: "combined", maxOutputTokens: 1_048_576,
+      pricingTerms: {
+        source: "https://aistudio.google.com/docs/pricing#gemini-helium",
+        verifiedAt: "2026-12-20", notes: "Standard paid tier with implicit caching only."
+      },
+      evidence: {
+        contextWindowTokens: heliumSource, contextWindowType: heliumSource,
+        maxOutputTokens: { ...heliumSource, conditions: ["Each segment defaults to 65,536 tokens. Input, reasoning and output share the context window."] }
+      },
+      recommendedFor: ["chat", "reasoning", "speed", "vision", "tools"]
+    },
     {
       provider: "gemini", modelId: "gemini-4-neon",
       inputCostPer1kTokens: 0.003, cachedInputCostPer1kTokens: 0.00015, outputCostPer1kTokens: 0.015,
@@ -281,7 +310,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
       "provider": "gemini",
       "modelId": "gemini-3.1-flash-tts-preview",
       "lifecycle": {
-        "retiredAt": "2026-11-17",
+        "retiredAt": "2026-12-18",
         "source": "https://ai.google.dev/gemini-api/docs/deprecations"
       }
     },
@@ -327,10 +356,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-omni-1.1-flash",
-      "recommendedFor": [
-        "vision",
-        "speed"
-      ]
+      lifecycle: { deprecatedAt: "2026-12-10", source: "https://aistudio.google.com/docs/changelog" }
     },
     {
       "provider": "gemini",
@@ -352,9 +378,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "lyria-realtime-exp",
-      "recommendedFor": [
-        "speed"
-      ]
+      lifecycle: { retiredAt: "2026-12-15", source: "https://aistudio.google.com/docs/deprecations" }
     }
   ]
 });

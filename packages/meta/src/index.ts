@@ -1,3 +1,4 @@
+import { museMedia } from "./media.js";
 import { withManualRedirect } from "./manual-redirect.js";
 import { toJSONSchema } from "zod";
 
@@ -886,16 +887,23 @@ const extractSources = (value: any): GroundedGenerateResult["sources"] => {
 
 class MetaLanguageModel implements LanguageModel<MetaLanguageModelOptions> {
   readonly provider = "meta";
-  readonly capabilities = capabilities;
+  readonly capabilities: ModelCapabilities;
 
   constructor(
     readonly modelId: string,
     private readonly apiKey: string,
     private readonly baseURL: string,
     private readonly fetcher: typeof globalThis.fetch
-  ) {}
+  ) {
+    this.capabilities = /^muse-ember-1\.[01]$/.test(modelId)
+      ? { ...capabilities, reasoningEfforts: ["minimal", "low", "medium", "high", "xhigh", "max"] }
+      : capabilities;
+  }
 
   private usesResponsesAPI(input: ModelGenerateInput<MetaLanguageModelOptions>) {
+    if (this.capabilities.reasoningEfforts && input.reasoning?.effort === "none") {
+      throw new UnsupportedFeatureError("Muse Ember requires reasoning.");
+    }
     return input.providerOptions?.apiMode === "responses" || hasHostedTools(input.tools) || hasFileParts(input.messages) ||
       input.messages.some(message => message.parts.some(part => nativeComputerItem(part) !== undefined));
   }
@@ -1302,6 +1310,7 @@ export const createMeta = (
 
   return createProviderAdapter({
     name: "meta",
+    ...museMedia(baseURL, apiKey, fetcher),
     languageModel: (modelId) => new MetaLanguageModel(modelId, apiKey, baseURL, fetcher),
     groundedLanguageModel: (modelId) => new MetaGroundedLanguageModel(modelId, apiKey, baseURL, fetcher),
     files: new MetaFilesClient(apiKey, baseURL, fetcher),

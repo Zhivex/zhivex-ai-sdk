@@ -40,13 +40,13 @@ export function createVoiceRoutes(app: VoiceApp) {
       const apiKey = process.env.OPENAI_API_KEY;
       if (!apiKey) return new Response("Set OPENAI_API_KEY on the server", { status: 503 });
       try {
-        const answer = await experimentalCreateOpenAILiveWebRTCSession({ apiKey, offerSdp: sdp,
+        const answer = await experimentalCreateOpenAILiveWebRTCSession({ apiKey, modelId: "gpt-live-1.2", offerSdp: sdp,
           safetyIdentifier: lease.safetyIdentifier, signal: request.signal,
           session: { instructions: "Speak concisely. Delegate application tasks to the backend." },
           onSessionCreated: async ({ sessionId }) => {
             await app.bindSession(lease.leaseId, sessionId);
             // Separate signal: request cancellation must not detach the backend worker.
-            const sideband = await experimentalAttachOpenAILiveSession({ apiKey, sessionId, safetyIdentifier: lease.safetyIdentifier });
+            const sideband = await experimentalAttachOpenAILiveSession({ apiKey, modelId: "gpt-live-1.2", sessionId, safetyIdentifier: lease.safetyIdentifier });
             const task = runRealtimeDelegations(sideband, { onDelegation: app.onDelegation });
             app.retainWorker(sessionId, sideband, task);
             // Worker owns terminal usage capture, failure reconciliation and watchdog deadlines.

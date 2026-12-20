@@ -113,6 +113,15 @@ export const maintenanceProviders = [
     "scaffoldOrder": 8
   },
   {
+    "id": "minimax",
+    "packageName": "@zhivex-ai/minimax",
+    "factoryName": "createMiniMax",
+    "envName": "MINIMAX_API_KEY",
+    "defaultModel": "MiniMax-M4",
+    "catalogExport": "minimaxCatalogFragment",
+    "scaffoldOrder": null
+  },
+  {
     "id": "openrouter",
     "packageName": "@zhivex-ai/openrouter",
     "factoryName": "createOpenRouter",

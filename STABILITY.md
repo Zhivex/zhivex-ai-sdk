@@ -21,6 +21,7 @@ Supported public imports should come from published package entrypoints such as:
 - `@zhivex-ai/qwen`
 - `@zhivex-ai/kimi`
 - `@zhivex-ai/deepseek`
+- `@zhivex-ai/minimax`
 - `@zhivex-ai/zai`
 - `@zhivex-ai/gateway`
 - `@zhivex-ai/sandbox-docker`

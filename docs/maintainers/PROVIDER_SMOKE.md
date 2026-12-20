@@ -14,6 +14,62 @@ bun run scripts/ci/provider-smoke-report.ts --run-live --gate=required
 
 Missing credentials or opt-in service requirements are reported as `skipped_missing_credentials`. That is not a passing live provider check and never certifies support. It remains non-fatal unless that exact provider/capability/evidence level is explicitly required.
 
+## Recorded text certification
+
+The [protected text run](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630382965) passed all four authenticated `generateText` checks on [c86a77e](https://github.com/Zhivex/zhivex-ai-sdk/commit/c86a77ede8dc28c573eae8ae5a24e72b697d79ae) with SDK 1.45.0, Core 1.41.4 and Bun 1.4.2. Each row took one attempt. No checks failed or were skipped.
+
+| Adapter | Version | Model | Logical endpoint | Text from source |
+| --- | --- | --- | --- | --- |
+| OpenAI | 0.21.0 | `gpt-5.6-luna` | `openai:responses` | Passed |
+| Gemini | 0.18.0 | `gemini-3.7-flash` | `gemini:generativelanguage` | Passed |
+| DeepSeek | 0.7.0 | `deepseek-v4-flash` | `deepseek:model-api` | Passed |
+| Qwen | 0.21.0 | `qwen3.7-plus` | `qwen:international` | Passed |
+
+Observed 2026-12-20 13:20:38.795 UTC. The evidence expires on **2026-12-27 at 13:20:38.795 UTC** and applies only to the listed routes and commit. [Download the scope and reports](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630382965/artifacts/17367409082) within the 14-day retention period. The ZIP SHA-256 is `6e9034c991a5a349ca6c3c82fa8bba0ac1f31631a82968b7741770190b0e8c3d`.
+
+[Node 24 CI](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630356111/artifacts/17367697210) separately verified imports of the four locally packed adapters. The [evidence matrix](../reference/PROVIDERS.md#provider-evidence-by-adapter) distinguishes these imports from authenticated requests and durable agents. Streaming, realtime sessions and calls from published packages require separate checks.
+
+## Certification scope and renewal
+
+On a fresh checkout, run `bun install --frozen-lockfile --ignore-scripts` and `bun run build` first. The inventory and offline verifier load internal Core entry points from `dist/`. Rebuild after switching to the commit recorded in a report.
+
+Run `bun run provider:inventory` before selecting a target. This offline command reads the checkout SHA, SDK, Core, Agents and adapter versions, the [maintenance registry](../../scripts/ci/provider-registry.ts) and the [integration registry](../../packages/core/tests/integration-registry.ts). It lists logical endpoints, configured models, resource requirements and blockers without printing credential values. A ready configuration still needs an access and quota check. Save the snapshot with the run. The release maintainer owns all missing resources and reviews them by the snapshot's `reviewBy` date or before the next attempt, whichever comes first.
+
+There are 15 adapter packages. The 15 common integration routes represent 14 packages. Bedrock has separate Converse and OpenAI-compatible routes. MiniMax has offline tests and no common live route. The inventory checks identities, including that exception. A package import, a text request, an agent restart and a realtime session each have their own scope.
+
+| Scope | Required routes | What a pass demonstrates |
+| --- | --- | --- |
+| `text` | OpenAI, Gemini, DeepSeek, Qwen | Four authenticated `generateText` tests from the checkout. Each must return the requested marker, a finish reason and positive token usage. |
+| `durable` | Gemini, DeepSeek, Qwen and a disposable PostgreSQL database | Approval/reconnect/resume and streaming from source, shared Postgres concurrency checks, then approval/reconnect/resume from installed local tarballs. See [Agent live certification](./AGENT_LIVE_CERTIFICATION.md). |
+| Realtime | Gemini, Qwen, OpenAI | Follow the separate [realtime gate](./AGENT_REALTIME_CERTIFICATION.md). Neither scope above covers WebSockets. |
+
+The [reviewed scope](../../scripts/ci/certification-scope.ts) pins the model and logical endpoint independently of environment overrides. Update it in review when a route changes. Text certification covers only the four listed routes. Anthropic and Azure OpenAI remain available for separate integration tests. A local tarball pass covers the candidate only. Public npm verification follows the [release guide](./RELEASE.md).
+
+### Protected execution
+
+Check the [handoff roles and permissions](./HANDOFF.md#contacts-and-minimum-access) before requesting a paid run or transferring an incident.
+
+Configure the GitHub environment `provider-certification` with required reviewers and deployment restricted to `main`. Store `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` and `QWEN_API_KEY` there for both scopes. Only the text scope also receives `OPENAI_API_KEY`. The job supplies disposable Postgres. Set the environment variable `ZHIVEX_CERTIFICATION_BUDGET_USD` to the approved positive amount per run. Apply spend limits at the provider and check available quota before confirming the dispatch. The amount records the approved budget. The SDK has no billing meter for these tests.
+
+Dispatch [Provider certification](../../.github/workflows/provider-certification.yml) on `main` for one scope after that review. It has read-only repository access and no publishing permissions. PRs use fixtures and the existing offline checks. The manual workflow verifies the saved report without credentials and archives `scope.json`, `report.json` and `report.md` for 14 days. Only a successful run from the trusted workflow counts as protected evidence.
+
+To reproduce on a clean checkout, supply only the selected credentials, a disposable `ZHIVEX_POSTGRES_INTEGRATION_URL` for durable agents, the approved budget and `ZHIVEX_CERTIFICATION_QUOTA_REVIEWED=1`. Use a new output directory per run. The `run` commands consume provider quota.
+
+```bash
+mkdir -p .release
+bun run provider:certify run text .release/text
+bun run provider:certify run durable .release/durable
+```
+
+Before making a certification claim, check out the recorded commit and revalidate the downloaded report offline. The verifier checks content and freshness. Establish origin from the workflow run separately.
+
+```bash
+bun run provider:certify verify text .release/text/report.json
+bun run provider:certify verify durable .release/durable/report.json
+```
+
+Repeat the affected scope on a new commit, model, deployment or endpoint, after a failure or omission, or at seven days, whichever comes first. Each observation and the report itself must still be valid. A failed check keeps the scope uncertified. Preserve earlier reports separately. The conformance CLI rejects overlapping measurements and conflicting declarations before merging. The generic baseline remains a warning in pull requests.
+
 ## Report Contract
 
 `PROVIDER_CONFORMANCE_REPORT_SCHEMA_VERSION` and the report helpers are Beta exports from `@zhivex-ai/core`, `@zhivex-ai/sdk`, and `@zhivex-ai/sdk/evals`.
@@ -73,7 +129,7 @@ Postgres gate, run `bun run test:integration:agents` as documented in
 | --- | --- |
 | `openai` | `OPENAI_API_KEY`; optional `OPENAI_INTEGRATION_MODEL` (defaults to `gpt-5.6-luna`) and `OPENAI_INTEGRATION_EMBEDDING_MODEL` |
 | `xai` | `XAI_API_KEY` |
-| `meta` | `MODEL_API_KEY`; optional `META_BASE_URL` and `META_INTEGRATION_MODEL`. Smoke defaults to the reduced-cost `muse-spark-1.2-contributor`; production examples continue to use `muse-spark-1.2`. |
+| `meta` | `MODEL_API_KEY`; optional `META_BASE_URL` and `META_INTEGRATION_MODEL`. Smoke defaults to `muse-ember-1.1` in Standard mode. |
 | `azure-openai` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` |
 | `anthropic` | `ANTHROPIC_API_KEY` |
 | `gemini` | `GEMINI_API_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY` |
@@ -115,6 +171,14 @@ The selected location must support each checked model; individual model success
 does not establish full provider certification.
 
 Optional variables such as provider base URLs, model overrides, API versions, and embedding model overrides are read by `packages/core/tests/integration-registry.ts`.
+
+Run `bun run test:integration:deepseek` with `DEEPSEEK_API_KEY` to check DeepSeek in isolation.
+The text and streaming cases use temperature zero with thinking disabled for literal marker
+copying. Both require a normal stop, and streamed chunks must reconstruct the collected text.
+The reasoning case uses high effort without a temperature override and allows 512 tokens
+for thinking and the visible answer together. It checks the exact product of two integers,
+positive reasoning token usage and a normal stop. The tool and structured output cases
+keep their existing settings.
 
 For the extended DeepSeek V4 smoke, enable the provider-specific suite explicitly:
 

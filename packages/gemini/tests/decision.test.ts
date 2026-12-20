@@ -25,6 +25,15 @@ function setup(payload = envelope()) {
 }
 
 describe('Gemini Decisions', () => {
+  it.each([0, 1])("allows endpoint probability %d only for Decision 2", async probability => {
+    const payload = envelope();
+    payload.answers.damaged.noul = probability;
+    const { model, fetcher } = setup(payload);
+    await expect(model.decide(input)).rejects.toThrow();
+    const v2 = createGemini({ apiKey: "test", fetch: fetcher }).decisionModel("gemini-decision-2");
+    expect((await v2.decide(input)).answers.damaged).toMatchObject({ probability });
+    expect(JSON.parse(String(fetcher.mock.calls.at(-1)?.[1]?.body)).model).toBe("gemini-decision-2");
+  });
   it('uses the native endpoint and maps questions, confidence, rubric labels and modality usage', async () => {
     const { model, fetcher, body } = setup();
     const result = await model.decide(input);

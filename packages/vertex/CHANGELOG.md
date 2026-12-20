@@ -1,5 +1,36 @@
 # @zhivex-ai/vertex
 
+## 1.6.0
+
+### Minor Changes
+
+- 38eb54f: Add Gemini Helium (`gemini-helium`) to Gemini and Vertex with five reasoning levels, automatic continuation for long responses, and catalog pricing and limits. Vertex supports Helium in `global` and `us`.
+
+### Patch Changes
+
+- Updated dependencies [38eb54f]
+  - @zhivex-ai/gemini@0.18.0
+
+## 1.5.1
+
+### Patch Changes
+
+- Updated dependencies [766380e]
+  - @zhivex-ai/openai@0.21.0
+
+## 1.5.0
+
+### Minor Changes
+
+- 1d4a84f: Add Gemini 4 Carbon reasoning, sampling and location checks. Support Nano Banana 3 on the global endpoint, preserving Vertex image output options alongside size and aspect ratio.
+
+### Patch Changes
+
+- Updated dependencies [1d4a84f]
+- Updated dependencies [1d4a84f]
+  - @zhivex-ai/core@1.41.4
+  - @zhivex-ai/gemini@0.17.0
+
 ## 1.4.1
 
 ### Patch Changes

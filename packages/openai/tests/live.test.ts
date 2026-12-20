@@ -53,6 +53,19 @@ describe("GPT-Live client delegation", () => {
     await session.close();
   });
 
+  it.each(["low", "medium", "high"])("starts GPT-Live-1.2 with %s speech eagerness", async speech_eagerness => {
+    const { factory, model, connection } = setup("gpt-live-1.2");
+    const session = await model.connect({
+      voice: "senda", providerOptions: { speech_eagerness }
+    });
+    expect(factory.mock.calls[0][0]).toBe("wss://api.openai.com/v1/live/sessions");
+    expect(connection.sent[0]).toMatchObject({ type: "session.start", session: {
+      model: "gpt-live-1.2", speech_eagerness, delegation: { type: "client" },
+      audio: { format: { type: "audio/pcm", rate: 24000 }, output: { voice: "senda" } }
+    } });
+    await session.close();
+  });
+
   it("keeps the marin default and sends a custom GPT-Live voice object unchanged", async () => {
     const named = setup();
     named.connection.autoStart = false;
@@ -115,7 +128,7 @@ describe("GPT-Live client delegation", () => {
     { inputSampleRateHz: 48000 }, { channels: 2 }, { inputSampleRateHz: 16000, outputSampleRateHz: 24000 },
     { autoResponse: true }, { tools: {} }, { providerOptions: { delegation: { type: "responses" } } },
     { delegation: { type: "responses" } }, { providerOptions: { input: [{ role: "system" }] } },
-    { providerOptions: { closeTimeoutMs: 0 } }
+    { providerOptions: { closeTimeoutMs: 0 } }, { providerOptions: { speech_eagerness: "auto" } }
   ])("rejects unsupported configuration before opening a socket: %j", async (config) => {
     const { model, factory } = setup();
     await expect(model.connect(config as RealtimeSessionConfig)).rejects.toThrow();
@@ -176,6 +189,8 @@ describe("GPT-Live client delegation", () => {
 
   it("rejects unsafe endpoints and use as a text model", async () => {
     const { provider, factory } = setup();
+    expect(() => provider("gpt-live-1.2")).toThrow("voice model");
+    expect(() => provider.realtimeModel("gpt-live-1.20")).toThrow("Unsupported GPT-Live model");
     expect(() => provider("gpt-live-1")).toThrow("voice model");
     expect(() => provider.realtimeModel!("gpt-live-1-mini")).toThrow("Unsupported GPT-Live model");
     const bad = createOpenAI({ apiKey: "test", realtimeConnectionFactory: factory, realtimeURL: "wss://api.openai.com/v1/live/sessions?model=gpt-live-1" });

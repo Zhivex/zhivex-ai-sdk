@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-test("real browser loopback negotiates audio/ICE/events and confirms close without device access", async ({ page }) => {
+test("real browser loopback negotiates audio/ICE/events, toggles video and confirms close without device access", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await page.goto("/");
   const result = await page.evaluate(async () => {

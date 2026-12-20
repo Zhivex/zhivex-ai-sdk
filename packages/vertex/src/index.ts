@@ -1,4 +1,7 @@
-import { GEMINI_4_NEON, generateNeonContent, mapNeonMessages, neonLocations, neonThinkingLevels, NEON_SEGMENT_TOKENS, streamNeonContent, validateNeonOutputLimit } from "@zhivex-ai/gemini/neon";
+import {
+  GEMINI_HELIUM, generateNeonContent, mapNeonMessages, NEON_SEGMENT_TOKENS, requiresImplicitCaching,
+  streamNeonContent, usesGeminiLongDecode, validateNeonOutputLimit
+} from "@zhivex-ai/gemini/neon";
 import { withManualRedirect } from "./manual-redirect.js";
 import { streamVertexGenerateContent, validateVertexGenerateContent } from "./generate-content-stream.js";
 import { normalizeVertexTranscriptionConfig, transcriptionRequest, transcriptionResponse, type VertexTranscriptionResult, type VertexTranscriptionModel as VertexTranscriptionModelContract } from "./transcription.js";
@@ -28,7 +31,7 @@ export type { VertexChatModelOptions } from "./chat.js";
 import { createVertexClaudeModel } from "./anthropic.js";
 import { createVertexClaudeClient, type VertexClaudeClient } from "./token-counting.js";
 export type { VertexClaudeClient, VertexClaudeTokenCountInput, VertexClaudeTokenCountResult } from "./token-counting.js";
-import { usesGeminiThinkingLevel } from "@zhivex-ai/gemini";
+import { geminiImageGenerationConfig, usesGeminiThinkingLevel } from "@zhivex-ai/gemini";
 import { GoogleAuth } from "google-auth-library";
 import { toJSONSchema } from "zod";
 import {
@@ -37,6 +40,7 @@ import {
   imageGenerationCapabilities,
   isGeminiLiveTranslateModel,
   isVertexLiveTranscribeModel,
+  vertexGeminiProfile,
   musicGenerationCapabilities,
   realtimeCapabilities,
   speechCapabilities,
@@ -178,7 +182,7 @@ const encodeVertexResourceName = (value: string, label: string) => {
 };
 
 export interface VertexLanguageModelOptions {
-  /** Start from a Neon GenerateContent checkpoint, using the original messages. */
+  /** Start from a GenerateContent checkpoint, using the original messages. */
   continuationToken?: string;
   topP?: number;
   topK?: number;
@@ -1196,9 +1200,8 @@ const createVertexRealtimeEventParser = (transcriptionOnly = false) => {
 const isGemini3ProModel = (modelId: string) => /^gemini-3([.-].*)?pro([.-]|$)/.test(modelId);
 
 const usesCurrentGeminiRequestRules = (modelId: string) =>
-  modelId === GEMINI_4_NEON ||
-  modelId === "gemini-4-hydrogen" ||
-  modelId === "gemini-4-argon" ||
+  vertexGeminiProfile(modelId) !== undefined ||
+  modelId === "gemini-4-carbon" || modelId === "gemini-4-argon" ||
   modelId === "gemini-3.8-flash" ||
   modelId === "gemini-3.7-flash" ||
   modelId === "gemini-3.6-flash" ||
@@ -1212,11 +1215,12 @@ const currentGeminiReasoningEfforts: NonNullable<ModelCapabilities["reasoningEff
 ];
 
 const reasoningEffortsForModel = (modelId: string): Readonly<NonNullable<ModelCapabilities["reasoningEfforts"]>> =>
-  modelId === "gemini-4-hydrogen" || modelId === GEMINI_4_NEON
-    ? neonThinkingLevels
-    : (modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash" || modelId === "gemini-3.7-flash")
-    ? (["low", "medium", "high"] satisfies NonNullable<ModelCapabilities["reasoningEfforts"]>)
-    : currentGeminiReasoningEfforts;
+  vertexGeminiProfile(modelId)?.levels ??
+    (["gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.7-flash"].includes(modelId)
+      ? ["low", "medium", "high"] : currentGeminiReasoningEfforts);
+
+const supportsComputerUse = (modelId: string) =>
+  !!vertexGeminiProfile(modelId) || ["gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash"].includes(modelId);
 
 const modelCapabilities = (
   modelId: string,
@@ -1225,13 +1229,14 @@ const modelCapabilities = (
   usesCurrentGeminiRequestRules(modelId)
     ? {
         ...baseCapabilities,
-        computerUse: modelId === GEMINI_4_NEON || modelId === "gemini-4-hydrogen" || modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash",
+        computerUse: supportsComputerUse(modelId),
         reasoningEfforts: [...reasoningEffortsForModel(modelId)],
-        ...(modelId === GEMINI_4_NEON ? { contextCaching: false, explicitPromptCaching: false, embeddings: false, interactions: true, parallelToolCalls: true } : {}),
+        ...(modelId === "gemini-4-carbon" ? { contextCaching: false, explicitPromptCaching: false } : {}),
+        ...(usesGeminiLongDecode(modelId) ? { contextCaching: false, explicitPromptCaching: false, embeddings: false, interactions: true, parallelToolCalls: true } : {}),
         agentCapabilities: baseCapabilities.agentCapabilities
           ? {
               ...baseCapabilities.agentCapabilities,
-              computerUse: modelId === GEMINI_4_NEON || modelId === "gemini-4-hydrogen" || modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash"
+              computerUse: supportsComputerUse(modelId)
             }
           : undefined
       }
@@ -1276,8 +1281,8 @@ const assertCurrentGeminiGenerateInput = (
   modelId: string,
   input: ModelGenerateInput
 ) => {
-  if (modelId === GEMINI_4_NEON) validateNeonOutputLimit(input.maxTokens);
-  if ((modelId === "gemini-4-hydrogen" || modelId === GEMINI_4_NEON) &&
+  if (usesGeminiLongDecode(modelId)) validateNeonOutputLimit(input.maxTokens);
+  if (requiresImplicitCaching(modelId) &&
       (input.providerOptions?.cachedContent !== undefined || input.providerOptions?.cached_content !== undefined)) {
     throw new UnsupportedFeatureError(`Model "${modelId}" supports implicit caching only.`);
   }
@@ -1329,7 +1334,7 @@ const mapReasoning = (modelId: string, input: ModelGenerateInput) => {
   }
 
   if (usesGeminiThinkingLevel(modelId)) {
-    const family = /^gemini-4([.-]|$)/.test(modelId) ? "Gemini 4" : "Gemini 3";
+    const family = modelId === GEMINI_HELIUM ? "Gemini Helium" : /^gemini-4([.-]|$)/.test(modelId) ? "Gemini 4" : "Gemini 3";
     if (input.reasoning.budgetTokens !== undefined) {
       throw new UnsupportedFeatureError(
         `Provider "vertex" uses "reasoning.effort" for ${family} models and does not support "reasoning.budgetTokens".`
@@ -1340,7 +1345,7 @@ const mapReasoning = (modelId: string, input: ModelGenerateInput) => {
       throw new UnsupportedFeatureError(`Provider "vertex" does not support "reasoning.effort=none" for ${family} models.`);
     }
 
-    if (input.reasoning.effort === "xhigh" && modelId !== "gemini-4-hydrogen" && modelId !== GEMINI_4_NEON) {
+    if (input.reasoning.effort === "xhigh" && !reasoningEffortsForModel(modelId).includes("xhigh")) {
       throw new UnsupportedFeatureError('Provider "vertex" does not support "reasoning.effort=xhigh".');
     }
 
@@ -1358,7 +1363,7 @@ const mapReasoning = (modelId: string, input: ModelGenerateInput) => {
 
     return input.reasoning.effort !== undefined
       ? {
-          thinkingLevel: modelId === GEMINI_4_NEON ? input.reasoning.effort.toUpperCase() : input.reasoning.effort
+          thinkingLevel: usesGeminiLongDecode(modelId) ? input.reasoning.effort.toUpperCase() : input.reasoning.effort
         }
       : undefined;
   }
@@ -1392,13 +1397,13 @@ const generationConfig = (modelId: string, input: ModelGenerateInput) => ({
     : {})
 });
 
-const parseAssistantMessage = (candidate: any, neon = false): ModelMessage => ({
+const parseAssistantMessage = (candidate: any, longDecode = false): ModelMessage => ({
   role: "assistant",
   parts:
-    candidate?.content?.parts?.filter((part: any) => !neon || (!part.thought && part.text !== ""))?.map((part: any, index: number) => {
+    candidate?.content?.parts?.filter((part: any) => !longDecode || (!part.thought && part.text !== ""))?.map((part: any, index: number) => {
       if (part.text) {
         return { type: "text", text: part.text,
-          ...(neon && typeof part.thoughtSignature === "string"
+          ...(longDecode && typeof part.thoughtSignature === "string"
             ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } } : {})
         } as const;
       }
@@ -1454,7 +1459,7 @@ class VertexContextCachesClient implements ContextCachesClient {
   async create(input: ContextCacheCreateInput): Promise<CachedContent> {
     const modelId = input.modelId.replace(/^publishers\/google\/models\//, "");
     this.assertModelLocation(modelId);
-    if (modelId === "gemini-4-hydrogen" || modelId === GEMINI_4_NEON) throw new UnsupportedFeatureError(`Model "${modelId}" supports implicit caching only.`);
+    if (requiresImplicitCaching(modelId)) throw new UnsupportedFeatureError(`Model "${modelId}" supports implicit caching only.`);
     if (input.ttl !== undefined && input.expireTime !== undefined) {
       throw new ConfigurationError("Vertex context caches accept either ttl or expireTime, not both.");
     }
@@ -1825,10 +1830,10 @@ class VertexPredictionModel implements PredictionModel {
   }
 }
 
-const assertNeonLongDecodeEndpoint = (modelId: string, baseURL: string, maxTokens?: number, continuationToken?: unknown) => {
-  if (modelId === GEMINI_4_NEON && /^\/v1(?:\/|$)/.test(new URL(baseURL).pathname) &&
+const assertLongDecodeEndpoint = (modelId: string, baseURL: string, maxTokens?: number, continuationToken?: unknown) => {
+  if (usesGeminiLongDecode(modelId) && /^\/v1(?:\/|$)/.test(new URL(baseURL).pathname) &&
       ((maxTokens ?? 0) > NEON_SEGMENT_TOKENS || continuationToken !== undefined)) {
-    throw new ConfigurationError("Vertex Gemini 4 Neon long decodes require API version v1beta1.");
+    throw new ConfigurationError("Vertex Gemini long decodes require API version v1beta1.");
   }
 };
 
@@ -1856,14 +1861,14 @@ class VertexLanguageModel implements LanguageModel<VertexLanguageModelOptions> {
   }
 
   private request(input: ModelGenerateInput<VertexLanguageModelOptions>, action: string, signal: AbortSignal, continuationToken?: string) {
-    assertNeonLongDecodeEndpoint(this.modelId, this.baseURL, input.maxTokens, continuationToken ?? input.providerOptions?.continuationToken);
+    assertLongDecodeEndpoint(this.modelId, this.baseURL, input.maxTokens, continuationToken ?? input.providerOptions?.continuationToken);
     return this.fetcher(this.url(action), {
       method: "POST",
       headers: this.headers(),
       signal,
       body: JSON.stringify({
         ...input.providerOptions,
-        contents: this.modelId === GEMINI_4_NEON ? mapNeonMessages(input.messages, mapPart) : mapMessages(input.messages),
+        contents: usesGeminiLongDecode(this.modelId) ? mapNeonMessages(input.messages, mapPart) : mapMessages(input.messages),
         systemInstruction: systemInstruction(input.messages),
         tools: mapTools(input.tools),
         toolConfig: mapToolConfig(input.toolChoice, input.tools, input.messages),
@@ -1882,14 +1887,14 @@ class VertexLanguageModel implements LanguageModel<VertexLanguageModelOptions> {
         () => this.request(input, "generateContent", signal, token).then(parseJson),
         { ...input, abortSignal: signal }
       );
-      const { json, segments } = this.modelId === GEMINI_4_NEON
+      const { json, segments } = usesGeminiLongDecode(this.modelId)
         ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
       const candidate = json.candidates?.[0];
       const usage = normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata);
       const validated = validateVertexGenerateContent(candidate, input.messages, usage, json.promptFeedback?.blockReason);
       // Replace only function-call parts; retain text, images and other existing message mapping.
       let nextCall = 0;
-      const assistantMessage = parseAssistantMessage(candidate, this.modelId === GEMINI_4_NEON);
+      const assistantMessage = parseAssistantMessage(candidate, usesGeminiLongDecode(this.modelId));
       assistantMessage.parts = assistantMessage.parts.map((part) => part.type === "tool-call"
         ? { type: "tool-call", toolCall: validated.calls[nextCall++]! }
         : part);
@@ -1923,7 +1928,7 @@ class VertexLanguageModel implements LanguageModel<VertexLanguageModelOptions> {
       { ...input, abortSignal: signal }
     );
     const response = await send().catch((error) => { cleanup(); throw error; });
-    const chunks = this.modelId === GEMINI_4_NEON ? streamNeonContent(response, send, signal) : undefined;
+    const chunks = usesGeminiLongDecode(this.modelId) ? streamNeonContent(response, send, signal) : undefined;
 
     return (async function* () {
       try {
@@ -2225,20 +2230,7 @@ class VertexImageGenerationModel implements ImageGenerationModel {
                 }
               ],
               ...providerOptions,
-              generationConfig: {
-                responseModalities: ["TEXT", "IMAGE"],
-                ...(input.count ? { candidateCount: input.count } : {}),
-                ...(input.outputMimeType ? { responseMimeType: input.outputMimeType } : {}),
-                ...(input.aspectRatio || input.size
-                  ? {
-                      imageConfig: {
-                        ...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
-                        ...(input.size ? { imageSize: input.size } : {})
-                      }
-                    }
-                  : {}),
-                ...generationConfig
-              }
+              generationConfig: geminiImageGenerationConfig(this.modelId, input, generationConfig, "vertex")
             })
           }).then(parseJson),
         { ...input, abortSignal: signal }
@@ -2547,7 +2539,7 @@ class VertexGroundedLanguageModel implements GroundedLanguageModel {
     providerOptions?: Record<string, unknown>;
   }): Promise<GroundedGenerateResult> {
     assertCurrentGeminiGenerateInput("vertex", this.modelId, input as ModelGenerateInput);
-    assertNeonLongDecodeEndpoint(this.modelId, this.baseURL, input.maxTokens, input.providerOptions?.continuationToken);
+    assertLongDecodeEndpoint(this.modelId, this.baseURL, input.maxTokens, input.providerOptions?.continuationToken);
     const { signal, cleanup } = withTimeoutSignal(input);
 
     try {
@@ -2559,7 +2551,7 @@ class VertexGroundedLanguageModel implements GroundedLanguageModel {
             signal,
             body: JSON.stringify({
               ...input.providerOptions,
-              contents: this.modelId === GEMINI_4_NEON ? mapNeonMessages(input.messages, mapPart) : mapMessages(input.messages),
+              contents: usesGeminiLongDecode(this.modelId) ? mapNeonMessages(input.messages, mapPart) : mapMessages(input.messages),
               systemInstruction: systemInstruction(input.messages),
               tools: [{ googleSearch: {} }],
               ...(continuationToken !== undefined ? { continuationToken } : {}),
@@ -2574,10 +2566,10 @@ class VertexGroundedLanguageModel implements GroundedLanguageModel {
         { ...input, abortSignal: signal }
       );
 
-      const { json, segments } = this.modelId === GEMINI_4_NEON
+      const { json, segments } = usesGeminiLongDecode(this.modelId)
         ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
       const candidate = json.candidates?.[0];
-      const assistantMessage = parseAssistantMessage(candidate, this.modelId === GEMINI_4_NEON);
+      const assistantMessage = parseAssistantMessage(candidate, usesGeminiLongDecode(this.modelId));
       return {
         text: assistantMessage.parts
           .filter((part) => part.type === "text")
@@ -2811,7 +2803,7 @@ export const createVertex = (
   const interactions = createVertexInteractionsClient(baseURL, fetcher, () => {
     if (auth.type !== "bearer" || !/\/projects\/[^/]+\/locations\/[^/]+$/.test(baseURL)) throw new ConfigurationError("Vertex Interactions requires Google Cloud bearer credentials and a project-scoped endpoint.");
   });
-  const languageBaseURL = (modelId: string) => modelId === GEMINI_4_NEON && !options.baseURL && options.apiVersion === undefined
+  const languageBaseURL = (modelId: string) => usesGeminiLongDecode(modelId) && !options.baseURL && options.apiVersion === undefined
     ? baseURL.replace(/^(https:\/\/[^/]+)\/v1(?=\/|$)/, "$1/v1beta1")
     : baseURL;
   const assertModelLocation = (modelId: string) => {
@@ -2825,12 +2817,12 @@ export const createVertex = (
     if (options.baseURL || auth.type !== "bearer") {
       return;
     }
-    const supportedLocations: readonly string[] | undefined = modelId === GEMINI_4_NEON ? neonLocations :
-      modelId === "gemini-3.7-flash" || modelId === "gemini-3.6-flash" || modelId === "gemini-3.5-transcribe-preview" || isVertexLiveTranscribeModel(modelId) || isGeminiLiveTranslateModel(modelId)
+    const supportedLocations: readonly string[] | undefined = vertexGeminiProfile(modelId)?.locations ?? (
+      modelId === "gemini-nano-banana-3" || modelId === "gemini-3.7-flash" || modelId === "gemini-3.6-flash" || modelId === "gemini-3.5-transcribe-preview" || isVertexLiveTranscribeModel(modelId) || isGeminiLiveTranslateModel(modelId)
         ? ["global"]
-        : modelId === "gemini-4-hydrogen" || modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash" || modelId === "gemini-3.5-flash-lite"
+        : modelId === "gemini-4-carbon" || modelId === "gemini-4-argon" || modelId === "gemini-3.8-flash" || modelId === "gemini-3.5-flash-lite"
           ? ["global", "us", "eu"]
-          : undefined;
+          : undefined);
     if (supportedLocations && !supportedLocations.includes(location)) {
       throw new ConfigurationError(
         `Vertex model "${modelId}" is not available in location "${location}". ` +

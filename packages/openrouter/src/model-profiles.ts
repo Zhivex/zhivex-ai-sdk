@@ -38,10 +38,16 @@ const isMuseSparkOpen = (modelId: string) => modelId === "meta/muse-spark-open";
 
 type RoutedProfile = Pick<ModelCapabilities, "reasoningEfforts" | "toolChoice" | "structuredOutput" | "jsonMode">;
 
-// These routes declare mandatory reasoning. Keep flags conservative where their
+// These routes declare model-specific reasoning policies. Keep flags conservative where their
 // endpoints differ, and do not expose unimplemented video or file input.
 // https://openrouter.ai/api/v1/models
 const currentRoutes: Readonly<Partial<Record<string, RoutedProfile>>> = {
+  "openai/gpt-6.3-astra": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },
+  "minimax/minimax-m4": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: false, jsonMode: true },
+  "deepseek/deepseek-v4.1-flash-1214": { reasoningEfforts: ["none", "low", "high", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },
+  "meta/muse-ember-1.1": { reasoningEfforts: ["minimal", "low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },
+  "qwen/qwen4-35b-a3b": { reasoningEfforts: ["none", "low", "high", "xhigh"], toolChoice: true, structuredOutput: true, jsonMode: true },
+  "qwen/qwen3.8-flash-next": { reasoningEfforts: [], toolChoice: true, structuredOutput: true, jsonMode: true },
   "z-ai/glm-5.4": { reasoningEfforts: ["low", "high", "max"], toolChoice: true, structuredOutput: false, jsonMode: false },
   "stepfun/step-5": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: false, structuredOutput: true, jsonMode: true },
   "openai/gpt-6.2-sol": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: false, jsonMode: false }

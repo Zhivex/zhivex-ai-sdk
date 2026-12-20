@@ -1,5 +1,28 @@
 # @zhivex-ai/sdk
 
+## 1.45.0
+
+### Minor Changes
+
+- 38eb54f: Add Gemini Helium (`gemini-helium`) to Gemini and Vertex with five reasoning levels, automatic continuation for long responses, and catalog pricing and limits. Vertex supports Helium in `global` and `us`.
+
+## 1.44.0
+
+### Minor Changes
+
+- 766380e: Support `gpt-live-1.2` in the SDK catalog, Live WebSocket sessions and experimental WebRTC helpers. Configure reply timing with `providerOptions.speech_eagerness` and opt into browser video negotiation with `negotiateVideo`. Existing audio-only defaults are unchanged.
+
+## 1.43.0
+
+### Minor Changes
+
+- 1d4a84f: Add 30 model routes across nine hosts to the SDK catalog, including MiniMax M4, Gemini Live and Duplex, Muse Ember, Qwen4 and OpenRouter media. Mark both retired Meta Contributor IDs as historical and update pricing and retirement metadata. The catalog now covers 352 entries across 15 providers.
+
+### Patch Changes
+
+- Updated dependencies [1d4a84f]
+  - @zhivex-ai/core@1.41.4
+
 ## 1.42.0
 
 ### Minor Changes

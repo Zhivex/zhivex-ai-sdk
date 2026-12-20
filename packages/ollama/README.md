@@ -89,3 +89,7 @@ Repository and full documentation:
 The `qwen3.8` family, including explicit local tags such as `qwen3.8:27b`, is recognized for reasoning and included in the SDK catalog. Existing native thinking and tool-loop mappings apply. Cloud structured-output restrictions remain unchanged. Install and verify the exact local model artifact before relying on its capabilities.
 
 See the [Ollama model page](https://ollama.com/library/qwen3.8).
+
+## December tags
+
+Use `qwen4` or `qwen4:35b-a3b` for local inference. For DeepSeek V4.1 Flash use `deepseek-v4.1-flash:cloud` or the pinned `deepseek-v4.1-flash:1214-cloud` tag with an authenticated Ollama cloud account. The adapter forwards the exact tag and recognizes thinking support.

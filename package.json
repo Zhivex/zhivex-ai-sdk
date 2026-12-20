@@ -36,6 +36,8 @@
     "test:integration:ollama": "OLLAMA_INTEGRATION=1 ZHIVEX_INTEGRATION_PROVIDER=ollama vitest run --config vitest.integration.config.ts packages/core/tests/*.integration.test.ts",
     "test:integration:vertex": "vitest run --config vitest.integration.config.ts packages/vertex/tests/vertex.integration.test.ts",
     "provider:conformance": "bun run scripts/ci/provider-smoke-report.ts",
+    "provider:inventory": "bun run scripts/ci/provider-certification.ts inventory",
+    "provider:certify": "bun run scripts/ci/provider-certification.ts",
     "smoke:providers": "bun run scripts/ci/provider-smoke-report.ts --run-live --gate=required",
     "smoke:dist": "bun run build && bun run packages/core/tests/dist-entrypoints.smoke.ts && bun run packages/sdk/tests/dist-entrypoints.smoke.ts && bun run packages/agents/tests/dist-entrypoints.smoke.ts",
     "smoke:packages": "bun run build && bun run scripts/smoke/package-consumer-smoke.ts",
@@ -87,7 +89,7 @@
     "remark-gfm": "^4.0.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1",
-    "ws": "^8.23.1",
+    "ws": "^8.23.2",
     "zod": "^4.6.7"
   },
   "overrides": {

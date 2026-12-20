@@ -349,6 +349,18 @@ describe("bedrock adapter", () => {
     expect(clientMock).not.toHaveBeenCalled();
   });
 
+  it.each(["global.zai.glm-5.4", "us.zai.glm-5.4"])("maps GLM effort for %s", async id => {
+    const model = createBedrock({ region: "us-east-1" })(id);
+    const messages = [createTextMessage("user", "Test")];
+    expect(model.capabilities.reasoningEfforts).toEqual(["low", "high", "max"]);
+    await expect(model.generate({ messages, reasoning: { effort: "medium" } })).rejects.toThrow("effort");
+    await expect(model.generate({ messages, providerOptions: { additionalModelRequestFields: { reasoning_effort: "none" } } })).rejects.toThrow("effort");
+    expect(sendMock).not.toHaveBeenCalled();
+    sendMock.mockResolvedValueOnce({ stopReason: "end_turn", output: { message: { content: [{ text: "done" }] } } });
+    await model.generate({ messages, reasoning: { effort: "max" } });
+    expect(sendMock.mock.calls[0][0].input).toMatchObject({ modelId: id, additionalModelRequestFields: { reasoning_effort: "max" } });
+  });
+
   it("maps multimodal user content with image data urls", async () => {
     sendMock.mockResolvedValueOnce({
       stopReason: "end_turn",

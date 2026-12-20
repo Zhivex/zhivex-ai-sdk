@@ -2,6 +2,19 @@
 
 Dated notes on catalog and adapter changes. Package READMEs hold the full setup for each provider. Release notes for every version are on [GitHub Releases](https://github.com/Zhivex/zhivex-ai-sdk/releases).
 
+## December 20, 2026 · Gemini Helium
+
+Use `gemini-helium` with [Gemini](../packages/gemini/README.md#gemini-helium)
+or [Vertex](../packages/vertex/README.md#gemini-helium) in `global` or `us`.
+Helium adds `minimal` thinking to the four levels available on Hydrogen.
+The catalog records [Gemini paid tier](https://aistudio.google.com/docs/pricing#gemini-helium)
+and [Vertex global](https://cloud.google.com/model-garden/pricing) rates of
+$1.50 per million input tokens, $0.075 for cached input and $7.50 for output.
+
+## December 16, 2026 · Model routes and retirements
+
+The [December model guide](reference/DECEMBER_MODELS.md) lists the new routes, verified operations and migration from the retired Meta Contributor IDs.
+
 ## December 2026 · GPT-6.3 Astra
 
 The [OpenAI adapter](../packages/openai/README.md) recognizes `gpt-6.3-astra` and uses Responses by default. When migrating from 6.2 Astra, remove Pro mode and replace Ultrafast with Fast or omit the service tier. Existing defaults and the Core compatibility catalog stay unchanged.

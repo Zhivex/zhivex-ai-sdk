@@ -1,5 +1,22 @@
 # @zhivex-ai/gemini
 
+## 0.18.0
+
+### Minor Changes
+
+- 38eb54f: Add Gemini Helium (`gemini-helium`) to Gemini and Vertex with five reasoning levels, automatic continuation for long responses, and catalog pricing and limits. Vertex supports Helium in `global` and `us`.
+
+## 0.17.0
+
+### Minor Changes
+
+- 1d4a84f: Support Live 1, server-side Duplex WebSockets, Transcribe 1 and live captions, Decision 2, Nano Banana 3 and Lyria 4. Report PCM sample rates, map MP3 output and validate image settings before dispatch.
+
+### Patch Changes
+
+- Updated dependencies [1d4a84f]
+  - @zhivex-ai/core@1.41.4
+
 ## 0.16.1
 
 ### Patch Changes

@@ -534,7 +534,7 @@ interface WebSocketLike {
   send(data: string): void;
   close(): void;
   onopen: ((event: unknown) => void) | null;
-  onmessage: ((event: { data: string | ArrayBuffer | Blob }) => void) | null;
+  onmessage: ((event: { data: string | ArrayBuffer | ArrayBufferView | Blob }) => void) | null;
   onerror: ((event: unknown) => void) | null;
   onclose: ((event: { code?: number; reason?: string; wasClean?: boolean }) => void) | null;
 }
@@ -709,7 +709,7 @@ const incomingFrameBytes = (value: unknown): number => {
   if (typeof value === "string") {
     return new TextEncoder().encode(value).byteLength;
   }
-  if (value instanceof ArrayBuffer) {
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
     return value.byteLength;
   }
   if (typeof Blob !== "undefined" && value instanceof Blob) {
@@ -728,8 +728,12 @@ const parseIncoming = (value: unknown, maxIncomingFrameBytes: number) => {
   if (typeof value === "string") {
     return JSON.parse(value) as unknown;
   }
-  if (value instanceof ArrayBuffer) {
-    return JSON.parse(new TextDecoder().decode(value)) as unknown;
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+    // Bun defaults to Buffer. Decode only the visible range of a pooled frame.
+    const bytes = ArrayBuffer.isView(value)
+      ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+      : value;
+    return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
   }
   if (typeof Blob !== "undefined" && value instanceof Blob) {
     return value.text().then((text) => JSON.parse(text) as unknown);

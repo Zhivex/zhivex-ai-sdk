@@ -1174,7 +1174,7 @@ const hasNonVideoFileInput = (messages: ModelMessage[]) =>
 
 // Only documented Responses families may send a bounded output request.
 const responsesOutputLimitFamilies = new Set([
-  "qwen4-max", "qwen4-max-preview", "qwen3.8-max", "qwen3.8-flash", "qwen3.8-omni-flash", "qwen3.8-2.4t-a95b", "qwen3.8-27b",
+  "qwen4-35b-a3b", "qwen4-max", "qwen4-max-preview", "qwen3.8-max", "qwen3.8-flash", "qwen3.8-omni-flash", "qwen3.8-2.4t-a95b", "qwen3.8-27b",
   "qwen3.7-max", "qwen3.7-max-preview", "qwen3.7-plus", "qwen3.7-flash",
   "qwen3.6-plus", "qwen3.6-flash", "qwen3.6-35b-a3b", "qwen3-max",
   "qwen3.5-plus", "qwen3.5-flash", "qwen3.5-397b-a17b", "qwen3.5-122b-a10b", "qwen3.5-27b", "qwen3.5-35b-a3b"
@@ -1967,6 +1967,83 @@ const streamResponses = async function* (
     usage
   };
 };
+
+function audioUnderstandingModel(apiKey: string, taskURL: string, fetcher: typeof fetch): LanguageModel<QwenLanguageModelOptions> {
+  const modelId = "qwen-audio-3.1-understanding";
+  const endpoint = taskURL + "/services/aigc/multimodal-generation/generation";
+  const request = async (input: ModelGenerateInput<QwenLanguageModelOptions>, stream: boolean, signal?: AbortSignal) => {
+    const message = input.messages[0];
+    const audio = message?.parts.find(part => part.type === "audio");
+    const text = message?.parts.find(part => part.type === "text");
+    if (!audio || !text || input.messages.length !== 1 || message?.role !== "user" || message.parts.length !== 2) {
+      throw new ConfigurationError("Qwen Audio Understanding requires one user turn with one text and one audio part.");
+    }
+    if (input.reasoning || input.toolChoice || Object.keys(input.tools ?? {}).length || input.structuredOutput?.mode === "native" ||
+        input.temperature !== undefined || input.maxTokens !== undefined) {
+      throw new UnsupportedFeatureError("Qwen Audio Understanding only accepts text, audio and sample_rate.");
+    }
+    const body = {
+      model: modelId,
+      input: { messages: [{ role: "user", content: [
+        { type: "text", text: text.text },
+        { type: "input_audio", input_audio: { data: toDataURL(audio.data, audio.mediaType), format: qwenAudioFormat(audio) } }
+      ] }] },
+      parameters: { sample_rate: input.providerOptions?.sample_rate, incremental_output: stream }
+    };
+    return withResponseRetry(() => fetcher(endpoint, {
+      method: "POST", signal, headers: { authorization: "Bearer " + apiKey, "content-type": "application/json", "X-DashScope-SSE": stream ? "enable" : "disable" },
+      body: JSON.stringify(body)
+    }), { ...input, abortSignal: signal }, "Qwen");
+  };
+  const parse = (json: { output?: { choices?: { finish_reason?: string; message?: { content?: { text: string }[] } }[] };
+    usage?: { input_tokens: number; output_tokens: number; total_tokens: number } }) => {
+    const choice = json.output?.choices?.[0];
+    if (!choice?.message?.content?.length || choice.message.content.some(p => typeof p.text !== "string")) {
+      throw new ProviderHTTPError("Invalid Qwen Audio Understanding response.", 502);
+    }
+    return { text: choice.message.content.map(p => p.text).join(""), finish: choice.finish_reason,
+      usage: json.usage && { inputTokens: json.usage.input_tokens, outputTokens: json.usage.output_tokens, totalTokens: json.usage.total_tokens } };
+  };
+  return {
+    provider: "qwen", modelId,
+    capabilities: {
+      streaming: true, tools: false, toolChoice: false, parallelToolCalls: false,
+      vision: false, audioInput: true, audioOutput: false, files: false, embeddings: false,
+      structuredOutput: false, jsonMode: false, reasoning: false, webSearch: false
+    },
+    async generate(input) {
+      const { signal, cleanup } = withTimeoutSignal(input);
+      try {
+        const rawResponse = await parseJson(await request(input, false, signal));
+        const { text, finish, usage } = parse(rawResponse);
+        return { text, messages: [{ role: "assistant", parts: [{ type: "text", text }] }],
+          finishReason: normalizeFinishReason(finish), providerFinishReason: finish, usage, rawResponse };
+      } finally { cleanup(); }
+    },
+    async stream(input) {
+      const { signal, cleanup } = withTimeoutSignal(input);
+      let response: Response;
+      try {
+        response = await request(input, true, signal);
+        if (!response.ok) await parseJson(response);
+      } catch (error) { cleanup(); throw error; }
+      return (async function* (): AsyncGenerator<StreamEvent> {
+        try {
+          for await (const event of streamSSE(response)) {
+            if (event.data === "[DONE]") break;
+            const { text, finish, usage } = parse(JSON.parse(event.data));
+            if (text) yield { type: "text-delta", textDelta: text };
+            if (finish && finish !== "null") {
+              yield { type: "finish", finishReason: normalizeFinishReason(finish), providerFinishReason: finish, usage };
+              return;
+            }
+          }
+          throw new ProviderHTTPError("Qwen audio stream closed without a finish reason.", 502);
+        } finally { cleanup(); }
+      })();
+    }
+  };
+}
 
 class QwenLanguageModel implements LanguageModel<QwenLanguageModelOptions> {
   readonly provider = "qwen";
@@ -3476,6 +3553,12 @@ export const createQwen = (
     name: "qwen",
     experimentalDecisionModel: (modelId = "decision-model-preview") => createPortableQwenDecisionModel(modelId, { apiKey, baseURL: options.decisionBaseURL ?? baseURL, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints }),
     languageModel: (modelId) => {
+      if (modelId === "qwen-audio-3.1-understanding") {
+        if (!options.taskBaseURL && !options.baseURL && options.region && (!["singapore", "beijing"].includes(options.region) || (options.region === "beijing" && !options.workspaceId))) {
+          throw new ConfigurationError("Qwen Audio Understanding supports the international endpoint or a Singapore or Beijing workspace.");
+        }
+        return audioUnderstandingModel(apiKey, taskBaseURL, fetcher);
+      }
       assertQwenLanguageModel(modelId);
       if (isLiveTranslate38(modelId)) throw new UnsupportedFeatureError("Qwen 3.8 LiveTranslate requires realtimeModel(), not languageModel().");
       return new QwenLanguageModel(modelId, apiKey, baseURL, fetcher);

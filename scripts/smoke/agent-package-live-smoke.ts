@@ -1,15 +1,18 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { integrationProviderStatuses } from "../../packages/core/tests/integration-registry.js";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const workspaceDirectory = resolve(scriptDirectory, "../..");
@@ -36,6 +39,11 @@ mkdirSync(consumerDirectory);
 
 const commandEnvironment = {
   ...process.env,
+  ...Object.fromEntries(["gemini", "deepseek", "qwen"].map(name => {
+    const route = integrationProviderStatuses.find(provider => provider.name === name);
+    if (!route) throw new Error(`Missing integration route for ${name}.`);
+    return [`${name.toUpperCase()}_INTEGRATION_MODEL`, route.textModelId];
+  })),
   BUN_INSTALL_CACHE_DIR: join(temporaryDirectory, "bun-cache")
 };
 
@@ -85,6 +93,16 @@ try {
     env: commandEnvironment,
     stdio: "inherit"
   });
+
+  for (const id of packageDirectories) {
+    const installed = JSON.parse(readFileSync(join(consumerDirectory, "node_modules", "@zhivex-ai", id, "package.json"), "utf8"));
+    const expected = JSON.parse(readFileSync(join(workspaceDirectory, "packages", id, "package.json"), "utf8"));
+    if (installed.name !== expected.name || installed.version !== expected.version) {
+      throw new Error(`Installed manifest mismatch for ${id}.`);
+    }
+    const digest = createHash("sha256").update(readFileSync(tarballs[id])).digest("hex");
+    console.log(`Installed artifact: ${installed.name}@${installed.version} sha256:${digest}`);
+  }
 
   const smokePath = join(consumerDirectory, "agent-live-smoke.mjs");
   copyFileSync(join(scriptDirectory, "agent-installed-live-smoke.mjs"), smokePath);

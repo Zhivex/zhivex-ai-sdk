@@ -2,7 +2,7 @@
 
 These controls are part of the public SDK. They are the same ideas [Zhivex Harness](https://github.com/Zhivex/zhivex-harness) runs on, exposed as library calls you can adopt one at a time.
 
-This page documents only APIs that exist in this repository. `createEgressPolicy` is public beta and marked `experimental` in the stability manifest. `createLatamSensitiveDataPolicy` is `beta`. The Latin American detectors are technical checks, not legal advice, and they are not a determination under Argentina's personal-data statute or Brazil's LGPD.
+The stability manifest classifies `createEgressPolicy` as `experimental` and `createLatamSensitiveDataPolicy` as `beta`. The Latin American detectors are technical checks, not legal advice, and they are not a determination under Argentina's personal-data statute or Brazil's LGPD.
 
 ## Production preset
 

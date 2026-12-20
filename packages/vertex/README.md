@@ -154,7 +154,7 @@ Use `location: "global"` for the broadest current Gemini 3 availability. The glo
 
 Current model guidance:
 
-- Complex text, multimodal, coding, and multi-step agentic work: the catalog recommends `gemini-3.8-flash`. [Model versions](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/model-versions) retire `gemini-3.7-flash` on 2027-01-28 and `gemini-3.6-flash` on 2026-11-19, so those IDs are no longer recommended. `gemini-live-2.5-flash-native-audio` retires on 2026-12-13 and `gemini-2.5-flash-image` retires on 2027-03-15. No Vertex-specific retirement date is recorded for `gemini-omni-flash-preview` or `gemini-3.1-flash-tts-preview`.
+- Complex text, multimodal, coding, and multi-step agentic work: the catalog recommends `gemini-3.8-flash`. [Model versions](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/model-versions) retire `gemini-3.7-flash` on 2027-01-28 and `gemini-3.6-flash` on 2026-11-19, so those IDs are no longer recommended. `gemini-live-2.5-flash-native-audio` retires on 2027-03-31 and `gemini-2.5-flash-image` retires on 2027-03-15. No Vertex-specific retirement date is recorded for `gemini-omni-flash-preview` or `gemini-3.1-flash-tts-preview`.
 - High-volume extraction, routing, document parsing, and low-latency subagent work: `gemini-3.5-flash-lite`. It defaults to minimal thinking; use medium or high for autonomous multi-step agents.
 - Image generation: `gemini-3.1-flash-lite-image`, `gemini-3.1-flash-image`, or `gemini-3-pro-image`. The Flash-Lite image model has shorter lifecycle guarantees than the 12-month GA image models.
 - Video: use the Google Cloud IDs `veo-3.1-generate-001`, `veo-3.1-fast-generate-001`, and `veo-3.1-lite-generate-001`. The Gemini Developer API uses different Veo `*-preview` IDs.
@@ -1205,6 +1205,18 @@ Repository: <https://github.com/Zhivex/zhivex-ai-sdk>
 
 Import Google hosted-tool helpers from this package for new code; Core/SDK imports remain compatible. See [ownership and support boundaries](../../docs/ARCHITECTURE.md#provider-implementation-boundaries).
 
+### Gemini Helium
+
+Use `provider("gemini-helium")` in `global` or `us`. The [Helium guide](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium)
+lists five thinking levels. Choose `reasoning: { effort: "minimal" }` for low latency,
+or use `low`, `medium`, `high` (default) or `xhigh`. Omit sampling controls,
+thinking budgets, assistant prefill and explicit cache references.
+
+The default endpoint uses `v1beta1` for Helium. Set `maxTokens` above 65,536
+to allow automatic continuation within the combined 1,048,576-token context.
+Explicit `v1` requests support a single segment. Interactions use the
+[same continuation options as Neon](#gemini-4-neon).
+
 ### Gemini 4 Neon
 
 Use `provider("gemini-4-neon")` with `reasoning: { effort: "xhigh" }` in
@@ -1250,3 +1262,7 @@ Availability is GA in `global`, `us`, and `eu` (a short-term release with at lea
 non-global pricing is 10% higher. See the [official guide](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen)
 and [pricing](https://cloud.google.com/model-garden/pricing). Coverage uses mocked
 HTTP contracts; this is not live credentialed certification.
+
+## December routes
+
+Use `vertex("gemini-4-carbon")` with low, medium or high thinking, implicit caching and provider-managed sampling. Use `vertex.imageGenerationModel!("gemini-nano-banana-3")` for image creation and edits. Check the [Google Cloud model lifecycle](https://docs.cloud.google.com/gemini/platform/models/model-versions) before migrating deployments.

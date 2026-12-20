@@ -93,3 +93,7 @@ Repository and full documentation:
 - <https://github.com/Zhivex/zhivex-ai-sdk>
 
 File uploads preserve the exact bytes of a supplied `Uint8Array` or `Buffer` view, including slices with nonzero offsets.
+
+## Retired coding model
+
+The [xAI release notes](https://docs.x.ai/developers/release-notes) record the retirement of `grok-build-0.1` on November 19, 2026. Use `grok-4.7` for current coding workloads.

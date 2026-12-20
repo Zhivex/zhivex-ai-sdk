@@ -126,3 +126,7 @@ AgentCore tool annotations are untrusted by default, so SDK-managed tools requir
 Repository and full documentation:
 
 - <https://github.com/Zhivex/zhivex-ai-sdk>
+
+## GLM 5.4
+
+Use `global.zai.glm-5.4` or `us.zai.glm-5.4` with Converse. The [Bedrock model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-zai-glm-5-4.html) lists cross-region profiles. Shared reasoning efforts `low`, `high` and `max` map to `additionalModelRequestFields.reasoning_effort`. Omit the effort to use the provider default.
