@@ -12,15 +12,13 @@ import { packageVersion } from "./provider-smoke-report.js";
 // A different model or transport requires a new certification.
 const routes = {
   openai: { modelId: "gpt-5.6-luna", endpoint: "openai:responses" },
-  anthropic: { modelId: "claude-opus-5", endpoint: "anthropic:messages" },
   gemini: { modelId: "gemini-3.7-flash", endpoint: "gemini:generativelanguage" },
-  "azure-openai": { modelId: "gpt-5.4-nano", endpoint: "azure-openai:default-api-version" },
   deepseek: { modelId: "deepseek-v4-flash", endpoint: "deepseek:model-api" },
   qwen: { modelId: "qwen3.7-plus", endpoint: "qwen:international" }
 };
 
 export const scopes = {
-  text: ["openai", "anthropic", "gemini", "azure-openai"],
+  text: ["openai", "gemini", "deepseek", "qwen"],
   durable: ["gemini", "deepseek", "qwen"]
 } as const;
 export type Scope = keyof typeof scopes;

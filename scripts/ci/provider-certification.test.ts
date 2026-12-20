@@ -7,11 +7,10 @@ import { mergeCheckedReports, packageVersion } from "./provider-smoke-report.js"
 
 // Model a configured registry without credentials, network calls or Postgres.
 vi.mock("../../packages/core/tests/integration-registry.js", async importOriginal => {
-  for (const name of ["OPENAI", "ANTHROPIC", "AZURE_OPENAI", "GEMINI", "DEEPSEEK", "QWEN"]) {
+  for (const name of ["OPENAI", "GEMINI", "DEEPSEEK", "QWEN"]) {
     vi.stubEnv(`${name}_INTEGRATION_MODEL`, undefined);
     vi.stubEnv(`${name}_BASE_URL`, undefined);
   }
-  vi.stubEnv("AZURE_OPENAI_API_VERSION", undefined);
   vi.stubEnv("QWEN_REGION", undefined);
   const original = await importOriginal<typeof import("../../packages/core/tests/integration-registry.js")>();
   return {
@@ -77,17 +76,21 @@ describe("provider certification scope", () => {
     expect(ready.durable.blockers).toEqual([]);
     expect(JSON.stringify(ready)).not.toContain("private.invalid");
     const changed = structuredClone(integrationProviderStatuses);
-    changed[0]!.status = "skipped_missing_credentials";
-    changed[0]!.textModelId = "other";
-    expect(inventory(changed).text.blockers).toHaveLength(2);
+    const openai = changed.find(entry => entry.name === "openai")!;
+    openai.status = "skipped_missing_credentials";
+    openai.textModelId = "other";
+    const blocked = inventory(changed);
+    expect(blocked.text.blockers).toHaveLength(2);
+    expect(blocked.durable.blockers).toEqual([]);
   });
 
   it("selects only the four common text checks", () => {
     const pattern = new RegExp(textTestPattern);
-    for (const title of textTitles) expect(`generateText capability integration > ${title}`).toMatch(pattern);
-    expect("bedrock-openai generates text with the common SDK contract").not.toMatch(pattern);
+    const selected = integrationProviderStatuses.filter(({ name }) =>
+      pattern.test(`generateText capability integration > ${name} generates text with the common SDK contract`));
+    expect(selected.map(route => route.name).sort()).toEqual(["deepseek", "gemini", "openai", "qwen"]);
     expect("openai streams text with the common SDK contract").not.toMatch(pattern);
-    expect(text().providers).toHaveLength(4);
+    expect(text().providers.map(p => p.provider).sort()).toEqual(["deepseek", "gemini", "openai", "qwen"]);
   });
 
   it.each(["failed", "skipped_missing_credentials", "missing", "wrong model", "wrong endpoint",
@@ -158,6 +161,11 @@ describe("provider certification scope", () => {
     expect(workflow).toContain("github.ref == 'refs/heads/main' && inputs.quota_reviewed");
     expect(workflow).toContain("environment: provider-certification");
     expect(workflow).toContain("provider:certify verify");
+    for (const name of ["GEMINI", "DEEPSEEK", "QWEN"]) {
+      expect(workflow).toContain(`${name}_API_KEY: \${{ secrets.${name}_API_KEY }}`);
+    }
+    expect(workflow).toContain("OPENAI_API_KEY: ${{ inputs.scope == 'text' && secrets.OPENAI_API_KEY || '' }}");
+    expect(workflow).not.toMatch(/secrets\.(?:ANTHROPIC|AZURE_OPENAI)_/);
     expect(workflow).not.toMatch(/pull_request|push:|id-token|environment: npm/);
     expect(readFileSync(".github/workflows/ci.yml", "utf8")).not.toContain("provider:certify run");
   });
