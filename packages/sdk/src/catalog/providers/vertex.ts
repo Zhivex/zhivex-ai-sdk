@@ -1,11 +1,17 @@
 import { defineModelCatalogFragment } from "../fragment.js";
 
+const heliumSource = {
+  source: "https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium",
+  sourceType: "primary", verifiedAt: "2026-12-20"
+} as const;
+
 export const vertexCatalogFragment = defineModelCatalogFragment({
   provider: "vertex",
-  revision: "2026-12-16",
-  verifiedAt: "2026-12-16",
-  pricingEffectiveAt: "2026-12-01",
+  revision: "2026-12-20",
+  verifiedAt: "2026-12-20",
+  pricingEffectiveAt: "2026-12-18",
   sources: [
+    heliumSource.source,
     "https://docs.cloud.google.com/gemini/platform/models/model-versions",
     "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon",
     "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen",
@@ -39,6 +45,20 @@ export const vertexCatalogFragment = defineModelCatalogFragment({
   entries: [
     { provider: "vertex", modelId: "gemini-4-carbon", recommendedFor: ["chat", "tools", "reasoning", "vision"] },
     { provider: "vertex", modelId: "gemini-nano-banana-3" },
+    {
+      provider: "vertex", modelId: "gemini-helium",
+      inputCostPer1kTokens: 0.0015, cachedInputCostPer1kTokens: 0.000075, outputCostPer1kTokens: 0.0075,
+      contextWindowTokens: 1_048_576, contextWindowType: "combined", maxOutputTokens: 1_048_576,
+      pricingTerms: {
+        source: "https://cloud.google.com/model-garden/pricing",
+        verifiedAt: "2026-12-20", notes: "Standard global rates. In us, $1.65 input, $0.0825 cached input and $8.25 output per million tokens."
+      },
+      evidence: {
+        contextWindowTokens: heliumSource, contextWindowType: heliumSource,
+        maxOutputTokens: { ...heliumSource, conditions: ["Each segment defaults to 65,536 tokens. Input, reasoning and output share the context window."] }
+      },
+      recommendedFor: ["chat", "reasoning", "speed", "vision", "tools"]
+    },
     {
       provider: "vertex", modelId: "gemini-4-neon",
       inputCostPer1kTokens: 0.003, cachedInputCostPer1kTokens: 0.00015, outputCostPer1kTokens: 0.015,

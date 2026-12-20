@@ -32,10 +32,10 @@ it("uses grounded-prompt units for older models and unknown for unrecognized fam
   expect((await run([chunk([], "STOP")], "gemini-2.5-flash")).at(-1).quantity).toBeUndefined();
   expect((await run([chunk(["a"], "STOP")], "future-model")).at(-1)).toMatchObject({ unit: "unknown", completeness: "unknown" });
 });
-it("preserves metering in generate without using URL count", async () => {
-  const model = createGemini({ apiKey: "fixture", fetch: async () => Response.json(chunk(["a", "a", "b"], "STOP")) })("gemini-3.8-flash");
+it.each(["gemini-3.8-flash", "gemini-helium"])("preserves query metering for %s without using URL count", async (modelId) => {
+  const model = createGemini({ apiKey: "fixture", fetch: async () => Response.json(chunk(["a", "a", "b"], "STOP")) })(modelId);
   const result = await model.generate({ messages, tools });
-  expect(result.messages[0].parts).toContainEqual(expect.objectContaining({ type: "provider-data", data: expect.objectContaining({ quantity: 2, terminal: true }) }));
+  expect(result.messages[0].parts).toContainEqual(expect.objectContaining({ type: "provider-data", data: expect.objectContaining({ quantity: 2, unit: "query", terminal: true }) }));
 });
 it("keeps partial consumption after cancellation", async () => {
   const controller = new AbortController();

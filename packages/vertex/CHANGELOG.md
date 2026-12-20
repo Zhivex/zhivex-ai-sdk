@@ -1,5 +1,16 @@
 # @zhivex-ai/vertex
 
+## 1.6.0
+
+### Minor Changes
+
+- 38eb54f: Add Gemini Helium (`gemini-helium`) to Gemini and Vertex with five reasoning levels, automatic continuation for long responses, and catalog pricing and limits. Vertex supports Helium in `global` and `us`.
+
+### Patch Changes
+
+- Updated dependencies [38eb54f]
+  - @zhivex-ai/gemini@0.18.0
+
 ## 1.5.1
 
 ### Patch Changes

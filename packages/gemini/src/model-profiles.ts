@@ -1,16 +1,19 @@
 import { toJSONSchema } from "zod";
 import { UnsupportedFeatureError, isHostedToolDefinition } from "@zhivex-ai/core/provider";
 import type { ModelCapabilities, ModelGenerateInput, ModelMessage } from "@zhivex-ai/core/contracts";
-import { GEMINI_4_NEON, neonThinkingLevels, validateNeonOutputLimit } from "./neon.js";
+import {
+  GEMINI_4_NEON, GEMINI_HELIUM, heliumThinkingLevels, neonThinkingLevels,
+  requiresImplicitCaching, usesGeminiLongDecode, validateNeonOutputLimit
+} from "./neon.js";
 import { capabilities } from "./capabilities.js";
 import { toGeminiSchema } from "./messages.js";
 
-/** Gemini 3 and Gemini 4 select reasoning with thinkingLevel, not thinkingBudget. */
-export const usesGeminiThinkingLevel = (modelId: string) => /^gemini-[34]([.-]|$)/.test(modelId);
+/** Gemini 3, Gemini 4 and Helium select reasoning with thinkingLevel, not thinkingBudget. */
+export const usesGeminiThinkingLevel = (modelId: string) => modelId === GEMINI_HELIUM || /^gemini-[34]([.-]|$)/.test(modelId);
 
 const isGemini3ProModel = (modelId: string) => /^gemini-3([.-].*)?pro([.-]|$)/.test(modelId);
 
-const thinkingLevelFamily = (modelId: string) => /^gemini-4([.-]|$)/.test(modelId) ? "Gemini 4" : "Gemini 3";
+const thinkingLevelFamily = (modelId: string) => modelId === GEMINI_HELIUM ? "Gemini Helium" : /^gemini-4([.-]|$)/.test(modelId) ? "Gemini 4" : "Gemini 3";
 
 interface GeminiTextProfile {
   readonly reasoningEfforts: readonly NonNullable<ModelCapabilities["reasoningEfforts"]>[number][];
@@ -29,7 +32,8 @@ const profile = (efforts: GeminiTextProfile["reasoningEfforts"]): GeminiTextProf
 });
 
 export const geminiTextProfiles: Readonly<Record<string, GeminiTextProfile>> = Object.freeze({
-  // Neon and Hydrogen default to high; leave omitted thinking levels to the provider.
+  // Helium, Neon and Hydrogen default to high; leave omitted thinking levels to the provider.
+  [GEMINI_HELIUM]: profile(heliumThinkingLevels),
   [GEMINI_4_NEON]: profile(neonThinkingLevels),
   "gemini-4-hydrogen": profile(["low", "medium", "high", "xhigh"]),
   // Provider default thinking level is medium when the request omits thinkingLevel.
@@ -54,7 +58,7 @@ export const modelCapabilities = (
     ? {
         ...baseCapabilities,
         reasoningEfforts: [...reasoningEffortsForModel(modelId)],
-        ...(modelId === GEMINI_4_NEON ? { contextCaching: false, explicitPromptCaching: false, embeddings: false, parallelToolCalls: true } : {})
+        ...(usesGeminiLongDecode(modelId) ? { contextCaching: false, explicitPromptCaching: false, embeddings: false, parallelToolCalls: true } : {})
       }
     : baseCapabilities;
 
@@ -103,11 +107,11 @@ export const assertCurrentGeminiGenerateInput = (
     if (isHostedToolDefinition(tool) && ["googleSearch", "google_search"].includes(tool.type) && tool.config && typeof tool.config === "object" &&
       ("max_tool_calls" in tool.config || "max_uses" in tool.config)) throw new UnsupportedFeatureError("Gemini Google Search tool-call limits are not verified.");
   }
-  if ((modelId === "gemini-4-carbon" || modelId === "gemini-4-hydrogen" || modelId === GEMINI_4_NEON) &&
+  if (requiresImplicitCaching(modelId) &&
       (input.providerOptions?.cachedContent !== undefined || input.providerOptions?.cached_content !== undefined)) {
     throw new UnsupportedFeatureError(`Model "${modelId}" supports implicit caching only.`);
   }
-  if (modelId === GEMINI_4_NEON) validateNeonOutputLimit(input.maxTokens);
+  if (usesGeminiLongDecode(modelId)) validateNeonOutputLimit(input.maxTokens);
   const currentProfile = textProfile(modelId);
   if (!currentProfile) {
     return;
@@ -153,7 +157,7 @@ export const assertCurrentGeminiGenerateInput = (
 
 export const assertCurrentGeminiInteractionBody = (body: Record<string, unknown>) => {
   const modelId = typeof body.model === "string" ? body.model : undefined;
-  if ((modelId === "gemini-4-carbon" || modelId === "gemini-4-hydrogen" || modelId === GEMINI_4_NEON) && (body.cachedContent !== undefined || body.cached_content !== undefined)) {
+  if (requiresImplicitCaching(modelId) && (body.cachedContent !== undefined || body.cached_content !== undefined)) {
     throw new UnsupportedFeatureError(`Model "${modelId}" supports implicit caching only.`);
   }
   if (modelId === "gemini-omni-1.2-flash") {
@@ -166,11 +170,11 @@ export const assertCurrentGeminiInteractionBody = (body: Record<string, unknown>
       throw new UnsupportedFeatureError("Gemini Omni 1.2 Flash does not support system instructions or sampling controls.");
     }
   }
-  if (modelId === "gemini-4-hydrogen" || modelId === GEMINI_4_NEON) {
+  if (modelId === "gemini-4-hydrogen" || usesGeminiLongDecode(modelId)) {
     const config = (body.generation_config ?? body.generationConfig ?? {}) as Record<string, unknown>;
     const effort = config.thinking_level ?? config.thinkingLevel;
     if (effort !== undefined && !reasoningEffortsForModel(modelId).some((supported) => supported === String(effort).toLowerCase())) {
-      throw new UnsupportedFeatureError(`Model "${modelId}" supports thinking levels low, medium, high, and xhigh.`);
+      throw new UnsupportedFeatureError(`Model "${modelId}" supports thinking levels ${reasoningEffortsForModel(modelId).join(", ")}.`);
     }
     if (config.thinking_budget !== undefined || config.thinkingBudget !== undefined) {
       throw new UnsupportedFeatureError(`Model "${modelId}" requires thinking levels instead of budgets.`);
@@ -235,7 +239,7 @@ const mapReasoning = (modelId: string, input: ModelGenerateInput) => {
       throw new UnsupportedFeatureError(`Provider "gemini" does not support "reasoning.effort=none" for ${family} models.`);
     }
 
-    if (input.reasoning.effort === "xhigh" && modelId !== "gemini-4-hydrogen" && modelId !== GEMINI_4_NEON) {
+    if (input.reasoning.effort === "xhigh" && !textProfile(modelId)?.reasoningEfforts.includes("xhigh")) {
       throw new UnsupportedFeatureError('Provider "gemini" does not support "reasoning.effort=xhigh".');
     }
 
@@ -247,7 +251,7 @@ const mapReasoning = (modelId: string, input: ModelGenerateInput) => {
 
     return input.reasoning.effort !== undefined
       ? {
-          thinkingLevel: modelId === GEMINI_4_NEON ? input.reasoning.effort.toUpperCase() : input.reasoning.effort
+          thinkingLevel: usesGeminiLongDecode(modelId) ? input.reasoning.effort.toUpperCase() : input.reasoning.effort
         }
       : undefined;
   }
