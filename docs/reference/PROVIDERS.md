@@ -11,7 +11,8 @@ Status shorthand:
 - `yes`: implemented in the SDK adapter.
 - `model-dependent`: implemented, but gated by the selected model family.
 - `endpoint-dependent`: implemented only on a specific provider endpoint or API mode.
-- `env/live-tested`: included in the integration registry and skipped unless credentials are present.
+
+See [provider evidence by adapter](#provider-evidence-by-adapter) for dated results and the limits of each check.
 
 <!-- provider-matrix:start -->
 | Provider | `streamText` | Tools | `toolChoice` | Structured output | Embeddings | Audio in | Audio out | Realtime sessions | Browser tokens | Reasoning | Web search | Hosted tools / MCP | Agent tier | Live certified |
@@ -21,13 +22,13 @@ Status shorthand:
 | Meta | yes | yes | yes | native | no | yes | no | no | no | `effort` | yes | Responses web search, tool search, Files API, prompt caching | Tier B | not certified |
 | Azure OpenAI | yes | yes | yes | native | yes | yes | yes | yes | yes | `effort` | yes | model-dependent Responses hosted tools, remote MCP, shell/apply patch harness | Tier A | not recorded |
 | Anthropic | yes | yes | yes | native | no | no | no | no | no | Opus 5 `low` / `medium` / `high` / `xhigh` / `max` | yes | native MCP, web search, code execution | Tier B | not recorded |
-| Gemini | yes | yes | yes | native | yes | yes | yes | yes | yes | model-dependent | yes | native | Tier B | 2026-08-05 pass; 2026-09-19 not certified |
-| Vertex | yes | yes | yes | native | yes | yes | yes | yes | no | model-dependent | yes | native | Tier B | 2026-09-19 local pass; not release-certified |
+| Gemini | yes | yes | yes | native | yes | yes | yes | yes | yes | model-dependent | yes | native | Tier B | [2026-12-20 durable pass](#provider-evidence-by-adapter) · gemini-3.7-flash |
+| Vertex | yes | yes | yes | native | yes | yes | yes | yes | no | model-dependent | yes | native | Tier B | 2026-09-19 local only (expired) |
 | MiniMax | yes | yes | no | prompted | no | no | no | no | no | low to max | no | no | Tier C | not recorded |
 | OpenRouter | yes | yes | yes | native | no | no | no | no | no | `effort` + `budgetTokens` | yes | server tools | Tier C | not recorded |
-| Qwen | yes | yes | yes | JSON object + schema prompt | yes | model-dependent | yes | yes | no | Responses effort / Chat budget | yes | Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime | Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate | 2026-08-05 pass; 2026-09-19 source pass |
+| Qwen | yes | yes | yes | JSON object + schema prompt | yes | model-dependent | yes | yes | no | Responses effort / Chat budget | yes | Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime | Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate | [2026-12-20 durable pass](#provider-evidence-by-adapter) · qwen3.7-plus |
 | Kimi | yes | yes | yes | native | no | no | no | no | no | K3 `max`; K2.x model-dependent | Formula tool | Formula tools via Chat Completions | Tier C | not recorded |
-| DeepSeek | yes | yes | yes | JSON object | no | no | no | no | no | `none` / `high` / `max` | no | no | Tier B | 2026-08-05 pass; 2026-09-19 streaming not certified |
+| DeepSeek | yes | yes | yes | JSON object | no | no | no | no | no | `none` / `high` / `max` | no | no | Tier B | [2026-12-20 durable pass](#provider-evidence-by-adapter) · deepseek-v4-flash |
 | Z.ai | yes | yes | no | JSON object + schema prompt | no | no | no | no | no | 5.3/5.3 Flash `low` / `high` / `max`; 5.2 mapped | no | no | Tier B | not recorded |
 | Bedrock | yes | yes | endpoint-dependent | native | no | no | no | no | no | endpoint-dependent | endpoint-dependent | Converse baseline or Mantle/OpenAI-compatible Responses hosted tools and remote MCP | Tier B Converse / Tier A OpenAI-compatible | not recorded |
 | Ollama | yes | yes | no | native | yes | no | no | no | no | model-dependent | no | no | Tier C | not recorded |
@@ -67,14 +68,42 @@ Compatibility notes:
 - `Agent tier` is per runtime surface, derived by `deriveAgentSupportTier()` from capability flags. It is not a single label for every route a package exposes. Bedrock Converse and Bedrock `runtime: "openai"` are different tiers. Qwen text Responses, Qwen 3.8 Omni Flash realtime, and Qwen LiveTranslate are different tiers.
 - `Tier A`: `tools`, approval-capable remote MCP (`remoteMcp` and `approvalRequests`), and hosted web search. Hosted web search is the minimum hosted-tool set shared by OpenAI chat, Azure OpenAI chat, and Bedrock `runtime: "openai"`. File search, code execution, computer use, and harness tools are not in that floor: Bedrock Mantle does not advertise file search or `code_interpreter`, and several OpenAI and Azure model families stay Tier A without the harness tools. A tool-capable realtime session with `remoteMcp` and `approvalRequests` is the documented equivalent when that session API does not advertise hosted web search. OpenAI realtime conversation and Azure realtime meet Tier A on that rule because those flags were already declared. Do not promote a surface to Tier A from provider documentation alone; a new Tier A declaration needs a passed live certification.
 - `Tier B`: `tools` and `durableAgent`. The flag means the surface can run the SDK durable agent loop (callable tools, persisted tool results, and approval pause/resume). It does not mean the surface is live certified.
-- `Tier C`: every other surface, including basic tool loops that set `durableAgent: false` (OpenRouter, Kimi, Ollama, and Qwen Omni language models) and surfaces that cannot call tools.
-- `Live certified` is independent of tier. It records the latest date and status in [Agent live certification](../maintainers/AGENT_LIVE_CERTIFICATION.md). `not recorded` means that document does not contain a result for the provider. `not certified` means the document records that no passing live gate exists. A Tier B provider can be live certified. A Tier A provider can have no live record.
+- `Tier C`: every other surface, including basic tool loops that set `durableAgent: false` (MiniMax, OpenRouter, Kimi, Ollama, and Qwen Omni language models) and surfaces that cannot call tools.
+- `Live certified` records dated durable-agent outcomes independently of tier. `not recorded` means no durable result is listed. `not certified` means no qualifying pass was established. A result applies only to its tested model and scope. See [evidence by adapter](#provider-evidence-by-adapter) for expiry and coverage.
 - Qwen text Responses advertises remote MCP and does not advertise approval requests, so it stays Tier B. Qwen 3.8 Omni Flash realtime can advertise remote MCP and stays Tier B until a live certification passes. Qwen Audio realtime stays Tier B. Qwen 3.8 LiveTranslate cannot call tools and is Tier C. Qwen Omni language models stay Tier C.
 - Gemini and Vertex live translate and live transcribe sessions cannot call tools and are Tier C. Vertex chat profiles without tools, including unknown endpoint IDs, `deepseek-ai/deepseek-r1`, and `deepseek-ai/deepseek-ocr-maas`, are Tier C. Vertex Gemini text, Vertex native-audio live sessions that can call tools, and Vertex Claude stay Tier B.
 - Meta Muse Responses has no `mcp` tool type ([Responses schemas](https://dev.meta.ai/docs/api-reference/responses/schemas.md)). The adapter therefore keeps `remoteMcp: false` and Tier B. Meta has no live certification yet.
 - The direct providers support `gpt-6-sol`, `gpt-6-luna`, `claude-opus-5-5`, and `claude-sonnet-5-5`. GPT-6 Sol and Luna default to Responses; Chat Completions function calling requires reasoning effort `none`. Opus 5.5 uses always-on adaptive thinking and accepts only automatic or disabled tool choice. See the [OpenAI adapter](../../packages/openai/README.md) and [Anthropic adapter](../../packages/anthropic/README.md). Sonnet 5.5 maps reasoning effort `none` to `between_tools` and rejects forced tools, disabled or manual thinking, and incompatible effort settings before sending requests. The SDK catalog includes their direct-provider token and cache prices; Sonnet 5.5 on Vertex has a separate entry without inferred pricing.
 - Qwen 3.8 LiveTranslate is available through `realtimeModel("qwen3.8-livetranslate-flash-realtime")`. See [configuration, voice cloning limitations, and live verification](../../packages/qwen/README.md#qwen-38-livetranslate).
 
+
+## Provider evidence by adapter
+
+**Snapshot for SDK 1.45.0 at [41cba71](https://github.com/Zhivex/zhivex-ai-sdk/commit/41cba712b4d7807276faa1cbb3e15761c2d64bc5) on 2026-12-20.** The [protected run](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50627067619) verified durable agents on three routes. See the [exact models, endpoints and earlier failures](../maintainers/AGENT_LIVE_CERTIFICATION.md). The capability table above describes implementation. This table records what the two linked runs tested.
+
+| Adapter | Version | Offline tests | Package import | Live text only | Live agent from source | Live agent from tarball |
+| --- | --- | --- | --- | --- | --- | --- |
+| OpenAI | 0.21.0 | Passed | Passed | Not run | Not run | Not run |
+| xAI | 0.4.5 | Passed | Passed | Not run | Not run | Not run |
+| Meta | 0.5.0 | Passed | Passed | Not run | Not run | Not run |
+| Azure OpenAI | 0.9.0 | Passed | Passed | Not run | Not run | Not run |
+| Anthropic | 0.16.2 | Passed | Passed | Not run | Not run | Not run |
+| Gemini | 0.18.0 | Passed | Passed | Not run | Passed | Passed |
+| Vertex | 1.6.0 | Passed | Passed | Not run | Not run | Not run |
+| MiniMax | 0.2.0 | Adapter tests | No route row | Not run | Not run | Not run |
+| OpenRouter | 0.8.0 | Passed | Passed | Not run | Not run | Not run |
+| Qwen | 0.21.0 | Passed | Passed | Not run | Passed | Passed |
+| Kimi | 0.8.2 | Passed | Passed | Not run | Not run | Not run |
+| DeepSeek | 0.7.0 | Passed | Passed | Not run | Passed | Passed |
+| Z.ai | 0.3.3 | Passed | Passed | Not run | Not run | Not run |
+| Bedrock | 2.2.0 | Passed | Passed | Not run | Not run | Not run |
+| Ollama | 0.7.0 | Passed | Passed | Not run | Not run | Not run |
+
+- [Node 24 conformance report](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50627038144/artifacts/17365933797) from [CI](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50627038144) covers offline `generateText` checks and local package imports. Both Bedrock routes passed. The 15 route rows cover 14 packages. MiniMax has [separate adapter tests](../../packages/minimax/tests/minimax.test.ts) and no individual import result in that report.
+- Both live agent columns cover approval, PostgreSQL reconnection, resume and a single journaled tool execution. The source column also covers streaming. The installed consumer used locally packed tarballs. Public npm downloads and realtime sessions require separate checks.
+- **Not run** means the selected scope did not test that case. The standalone [text certification](../maintainers/PROVIDER_SMOKE.md#certification-scope-and-renewal) remains open. A skipped check, missing evidence or an expired observation cannot establish a current pass.
+
+**Expiry on 2026-12-27 (UTC)** — durable agents at 12:48:26.305, offline route checks at 12:50:13.899 and package imports at 12:51:00.261. After expiry, read these results as historical. Recheck the affected scope for any other commit, model or endpoint.
 
 ## Switching Providers
 

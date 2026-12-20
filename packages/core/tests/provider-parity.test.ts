@@ -76,6 +76,13 @@ const bedrockOpenAI = createBedrock({
 });
 const ollama = createOllama({ fetch: fetchMock as typeof fetch });
 
+const durableModels: Record<string, string> = {
+  Gemini: "gemini-3.7-flash",
+  DeepSeek: "deepseek-v4-flash",
+  Qwen: "qwen3.7-plus"
+};
+const durableResult = (model: string) => `[2026-12-20 durable pass](#provider-evidence-by-adapter) · ${model}`;
+
 const matrixEntries: ProviderSupportMatrixEntry[] = [
   {
     provider: "OpenAI",
@@ -126,7 +133,7 @@ const matrixEntries: ProviderSupportMatrixEntry[] = [
       structuredOutputSummary: "native",
       reasoningSummary: "model-dependent",
       hostedToolSummary: "native",
-      liveCertified: "2026-08-05 pass; 2026-09-19 not certified"
+      liveCertified: durableResult(durableModels.Gemini)
     }
   },
   {
@@ -136,7 +143,7 @@ const matrixEntries: ProviderSupportMatrixEntry[] = [
       structuredOutputSummary: "native",
       reasoningSummary: "model-dependent",
       hostedToolSummary: "native",
-      liveCertified: "2026-09-19 local pass; not release-certified"
+      liveCertified: "2026-09-19 local only (expired)"
     }
   },
   {
@@ -161,7 +168,7 @@ const matrixEntries: ProviderSupportMatrixEntry[] = [
       reasoningSummary: "Responses effort / Chat budget",
       hostedToolSummary: "Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime",
       agentTierLabel: "Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate",
-      liveCertified: "2026-08-05 pass; 2026-09-19 source pass"
+      liveCertified: durableResult(durableModels.Qwen)
     }
   },
   {
@@ -180,7 +187,7 @@ const matrixEntries: ProviderSupportMatrixEntry[] = [
       structuredOutputSummary: "JSON object",
       reasoningSummary: "`none` / `high` / `max`",
       hostedToolSummary: "no",
-      liveCertified: "2026-08-05 pass; 2026-09-19 streaming not certified"
+      liveCertified: durableResult(durableModels.DeepSeek)
     }
   },
   {
@@ -239,6 +246,28 @@ const expectedDrift: ProviderSupportDriftExpectedMatrix = {
 };
 
 describe("provider parity documentation", () => {
+  it("keeps the dated evidence separate from tier, package imports and standalone text", async () => {
+    const docs = await readFile(README_PATH, "utf8");
+    const snapshot = docs.split("## Provider evidence by adapter\n")[1]!.split("\n## ")[0]!;
+    const rows = snapshot.split("\n").filter(line => line.startsWith("| ")).slice(2)
+      .map(line => line.split("|").slice(1, -1).map(cell => cell.trim()));
+    expect(rows.map(row => row[0])).toEqual(matrixEntries.map(entry => entry.provider));
+    const agents = await readFile(path.resolve(import.meta.dirname, "../../../docs/maintainers/AGENT_LIVE_CERTIFICATION.md"), "utf8");
+    for (const [name, version, offline, imported, text, source, installed] of rows) {
+      expect([offline, imported]).toEqual(name === "MiniMax" ? ["Adapter tests", "No route row"] : ["Passed", "Passed"]);
+      expect(text).toBe("Not run");
+      const model = durableModels[name];
+      expect([source, installed]).toEqual(model ? ["Passed", "Passed"] : ["Not run", "Not run"]);
+      if (model) expect(agents).toContain(`| ${name} | ${version} | \`${model}\` |`);
+    }
+    for (const record of [snapshot, agents]) {
+      expect(record).toContain("/actions/runs/50627067619");
+      expect(record).toContain("/commit/41cba712b4d7807276faa1cbb3e15761c2d64bc5");
+      expect(record).toContain("2026-12-27");
+      expect(record).toContain("12:48:26.305");
+    }
+  });
+
   it("keeps the provider compatibility matrix aligned with runtime provider metadata", async () => {
     const rendered = [
       [
@@ -250,16 +279,16 @@ describe("provider parity documentation", () => {
         "| Azure OpenAI | yes | yes | yes | native | yes | yes | yes | yes | yes | `effort` | yes | model-dependent Responses hosted tools, remote MCP, shell/apply patch harness | Tier A | not recorded |"
       ],
       [
-        "| Gemini | yes | yes | yes | native | yes | yes | no | no | no | model-dependent | yes | native | Tier B | 2026-08-05 pass; 2026-09-19 not certified |",
-        "| Gemini | yes | yes | yes | native | yes | yes | yes | yes | yes | model-dependent | yes | native | Tier B | 2026-08-05 pass; 2026-09-19 not certified |"
+        "| Gemini | yes | yes | yes | native | yes | yes | no | no | no | model-dependent | yes | native | Tier B | " + durableResult(durableModels.Gemini) + " |",
+        "| Gemini | yes | yes | yes | native | yes | yes | yes | yes | yes | model-dependent | yes | native | Tier B | " + durableResult(durableModels.Gemini) + " |"
       ],
       [
-        "| Vertex | yes | yes | yes | native | yes | yes | no | no | no | model-dependent | yes | native | Tier B | 2026-09-19 local pass; not release-certified |",
-        "| Vertex | yes | yes | yes | native | yes | yes | yes | yes | no | model-dependent | yes | native | Tier B | 2026-09-19 local pass; not release-certified |"
+        "| Vertex | yes | yes | yes | native | yes | yes | no | no | no | model-dependent | yes | native | Tier B | 2026-09-19 local only (expired) |",
+        "| Vertex | yes | yes | yes | native | yes | yes | yes | yes | no | model-dependent | yes | native | Tier B | 2026-09-19 local only (expired) |"
       ],
       [
-        "| Qwen | yes | yes | yes | JSON object + schema prompt | yes | no | no | no | no | Responses effort / Chat budget | yes | Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime | Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate | 2026-08-05 pass; 2026-09-19 source pass |",
-        "| Qwen | yes | yes | yes | JSON object + schema prompt | yes | model-dependent | yes | yes | no | Responses effort / Chat budget | yes | Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime | Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate | 2026-08-05 pass; 2026-09-19 source pass |"
+        "| Qwen | yes | yes | yes | JSON object + schema prompt | yes | no | no | no | no | Responses effort / Chat budget | yes | Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime | Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate | " + durableResult(durableModels.Qwen) + " |",
+        "| Qwen | yes | yes | yes | JSON object + schema prompt | yes | model-dependent | yes | yes | no | Responses effort / Chat budget | yes | Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime | Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate | " + durableResult(durableModels.Qwen) + " |"
       ],
       [
         "| Kimi | yes | yes | yes | native | no | no | no | no | no | K3 `max`; K2.x model-dependent | no | Formula tools via Chat Completions | Tier C | not recorded |",
