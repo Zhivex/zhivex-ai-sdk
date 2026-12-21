@@ -1,11 +1,26 @@
 import { defineModelCatalogFragment } from "../fragment.js";
 
+const claude56Limits = (source: string) => {
+  const datum = { source, sourceType: "primary", verifiedAt: "2026-12-21" } as const;
+  return {
+    contextWindowTokens: 1_000_000,
+    contextWindowType: "combined" as const,
+    maxOutputTokens: 128_000,
+    evidence: {
+      contextWindowTokens: datum, contextWindowType: datum, maxOutputTokens: datum,
+      inputCostPer1kTokens: datum, outputCostPer1kTokens: datum
+    }
+  };
+};
+
 export const anthropicCatalogFragment = defineModelCatalogFragment({
   provider: "anthropic",
-  revision: "2026-11-11",
-  verifiedAt: "2026-10-13",
-  pricingEffectiveAt: "2026-10-13",
+  revision: "2026-12-21",
+  verifiedAt: "2026-12-21",
+  pricingEffectiveAt: "2026-12-21",
   sources: [
+    "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+    "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
     "https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2",
     "https://platform.claude.com/docs/en/about-claude/pricing",
     "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
@@ -15,6 +30,26 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     "catalog-release:2026-08-16"
   ],
   entries: [
+    {
+      provider: "anthropic",
+      modelId: "claude-opus-5-6",
+      ...claude56Limits("https://platform.claude.com/docs/en/models/opus-5-6/overview"),
+      inputCostPer1kTokens: 0.004,
+      cachedInputCostPer1kTokens: 0.0002,
+      cacheWriteCostPer1kTokens: 0.005,
+      outputCostPer1kTokens: 0.02,
+      recommendedFor: ["chat", "reasoning", "tools", "vision"]
+    },
+    {
+      provider: "anthropic",
+      modelId: "claude-sonnet-5-6",
+      ...claude56Limits("https://platform.claude.com/docs/en/models/sonnet-5-6/overview"),
+      inputCostPer1kTokens: 0.002,
+      cachedInputCostPer1kTokens: 0.0001,
+      cacheWriteCostPer1kTokens: 0.0025,
+      outputCostPer1kTokens: 0.01,
+      recommendedFor: ["chat", "reasoning", "tools", "vision"]
+    },
     {
       "provider": "anthropic",
       "modelId": "claude-fable-5-2",

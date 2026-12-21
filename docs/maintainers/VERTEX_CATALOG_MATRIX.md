@@ -1,6 +1,6 @@
 # Vertex catalog and adapter matrix
 
-Inventory revision: 2026-12-20. Entries: 77.
+Inventory revision: 2026-12-21. Entries: 79.
 
 Generated with `bun scripts/smoke/vertex/vertex-catalog-audit.ts`. Capabilities come from the
 adapter factories, not from the catalog. This is an offline routing/contract
@@ -67,6 +67,8 @@ session contract even where that flag is false. Native OCR has no such flags.
 | lyria-3-pro-preview | musicGenerationModel | no retirement recorded | no | no | no | yes | no |
 | claude-sonnet-4-6 | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | claude-opus-4-6 | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
+| claude-opus-5-6 | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
+| claude-sonnet-5-6 | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | claude-haiku-5-5 | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | claude-sonnet-5-5 | languageModel | no retirement recorded | yes | yes | yes | yes | yes |
 | claude-sonnet-5 | languageModel | no retirement recorded | yes | yes | yes | yes | yes |

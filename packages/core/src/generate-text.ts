@@ -1340,9 +1340,17 @@ export const streamText = <
       const startedAt = Date.now();
       options.abortSignal?.throwIfAborted();
       const stream = await planned.model.stream(request);
-      const stepMessages: ModelMessage[] = [];
+      const stepParts: ModelMessage["parts"] = [];
+      // Default adapters collect text first. Signed histories must keep interleaved blocks in order.
+      const textParts: ModelMessage["parts"] = planned.capabilities.preserveStreamPartOrder ? stepParts : [];
       let textBuffer = "";
-      const annotatedText: Array<{ start: number; end: number; providerMetadata: Record<string, JsonValue> }> = [];
+      let plainTextStart = 0;
+      const flushPlainText = () => {
+        if (plainTextStart < textBuffer.length) {
+          textParts.push({ type: "text", text: textBuffer.slice(plainTextStart) });
+        }
+        plainTextStart = textBuffer.length;
+      };
       const textRedactor = activeRedaction?.output
         ? createHeldTextRedactor(
           (text) => activeRedaction.policy.redactText(text),
@@ -1375,35 +1383,19 @@ export const streamText = <
         }
 
         if (event.type === "text-delta" && !textRedactor) {
-          const start = textBuffer.length;
-          textBuffer += event.textDelta;
           if (event.providerMetadata) {
-            annotatedText.push({ start, end: textBuffer.length, providerMetadata: event.providerMetadata });
+            flushPlainText();
+            textParts.push({ type: "text", text: event.textDelta, providerMetadata: event.providerMetadata });
           }
+          textBuffer += event.textDelta;
+          if (event.providerMetadata) plainTextStart = textBuffer.length;
         }
 
-        if (event.type === "tool-call") {
-          const existingAssistant = stepMessages.find((message) => message.role === "assistant");
-          if (existingAssistant) {
-            existingAssistant.parts.push(toolCallPart(event.toolCall));
-          } else {
-            stepMessages.push({
-              role: "assistant",
-              parts: [toolCallPart(event.toolCall)]
-            });
-          }
-        }
-
-        if (event.type === "provider-data") {
-          const existingAssistant = stepMessages.find((message) => message.role === "assistant");
-          if (existingAssistant) {
-            existingAssistant.parts.push(providerDataPart(event.provider, event.data));
-          } else {
-            stepMessages.push({
-              role: "assistant",
-              parts: [providerDataPart(event.provider, event.data)]
-            });
-          }
+        if (event.type === "tool-call" || event.type === "provider-data") {
+          if (!textRedactor && textParts === stepParts) flushPlainText();
+          stepParts.push(event.type === "tool-call"
+            ? toolCallPart(event.toolCall)
+            : providerDataPart(event.provider, event.data));
         }
 
         if (event.type === "image-generation" && !event.partial) {
@@ -1425,23 +1417,14 @@ export const streamText = <
       if (pendingFinish) await publish(pendingFinish);
       recordStepTiming(request, planned.model, startedAt);
 
-      if (textBuffer) {
-        const assistant = stepMessages.find((message) => message.role === "assistant");
-        const textParts: ModelMessage["parts"] = [];
-        let cursor = 0;
-        for (const { start, end, providerMetadata } of annotatedText) {
-          if (cursor < start) textParts.push({ type: "text", text: textBuffer.slice(cursor, start) });
-          textParts.push({ type: "text", text: textBuffer.slice(start, end), providerMetadata });
-          cursor = end;
-        }
-        if (cursor < textBuffer.length) textParts.push({ type: "text", text: textBuffer.slice(cursor) });
-        if (assistant) {
-          assistant.parts.unshift(...textParts);
-        } else {
-          stepMessages.unshift({ role: "assistant", parts: textParts });
-        }
+      if (textRedactor) {
+        // Redaction can span deltas and change their lengths. Only store the final masked value.
+        if (textBuffer) stepParts.unshift({ type: "text", text: textBuffer });
+      } else {
+        flushPlainText();
       }
-
+      const parts = textParts === stepParts || !textParts.length ? stepParts : textParts.concat(stepParts);
+      const stepMessages: ModelMessage[] = parts.length ? [{ role: "assistant", parts }] : [];
       const toolCalls = extractToolCalls(stepMessages);
       const sealedStepMessages = sealModelMessages(stepMessages, activeRedaction);
       finalResult = sealGenerateResult({

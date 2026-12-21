@@ -1,5 +1,16 @@
 # @zhivex-ai/bedrock
 
+## 2.3.0
+
+### Minor Changes
+
+- 916cf85: Support `global.anthropic.claude-opus-5-6` and `global.anthropic.claude-sonnet-5-6` on Converse. Preserve the order of signed stream parts and reject forced tool calls, disabled thinking and manual thinking budgets.
+
+### Patch Changes
+
+- Updated dependencies [916cf85]
+  - @zhivex-ai/core@1.42.0
+
 ## 2.2.0
 
 ### Minor Changes

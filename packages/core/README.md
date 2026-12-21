@@ -139,6 +139,10 @@ Object generation forwards the same tool approval policies, tool choice, context
 
 ## Streaming retention and step limits
 
+Adapters can set `capabilities.preserveStreamPartOrder` to keep text, tool calls and provider data interleaved in collected assistant messages. This matters when replaying signed history. The default keeps text first. Output redaction still collects masked text as one leading block, so a redacted transcript can invalidate signatures.
+
+`generateObject` and `streamObject().collect()` reject a final `finishReason` of `"error"` even if the received text parses as JSON. Treat partial objects as provisional.
+
 `maxSteps` must be a positive safe integer; invalid values throw `ValidationError` before generation. The default remains one step.
 
 Text, object, and agent streams accept `streamBuffer: { maxHistory, maxSubscriberQueue, replayOverflow }`. Defaults retain 4,096 replay events and queue up to 256 events per active subscriber, with `replayOverflow: "error"`. Full replay can therefore reach its limit even with an active reader. For long responses, explicitly select `replayOverflow: "drop-oldest"`: active subscribers keep ordered delivery with backpressure, while readers starting later receive only the retained tail. `collect()` still returns the complete generated result. Retention limits count events, not tokens or bytes.

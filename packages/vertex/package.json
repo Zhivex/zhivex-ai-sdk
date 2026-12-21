@@ -1,6 +1,6 @@
 {
   "name": "@zhivex-ai/vertex",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Vertex AI adapter for Zhivex AI SDK.",
   "license": "MIT",
   "type": "module",
@@ -42,8 +42,8 @@
   },
   "dependencies": {
     "@google-cloud/aiplatform": "^7.10.0",
-    "@zhivex-ai/anthropic": "^0.16.2",
-    "@zhivex-ai/core": "^1.41.4",
+    "@zhivex-ai/anthropic": "^0.17.0",
+    "@zhivex-ai/core": "^1.42.0",
     "@zhivex-ai/gemini": "^0.18.0",
     "@zhivex-ai/openai": "^0.21.0",
     "google-auth-library": "^11.4.0",

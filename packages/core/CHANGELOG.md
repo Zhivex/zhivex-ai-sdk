@@ -1,5 +1,11 @@
 # @zhivex-ai/core
 
+## 1.42.0
+
+### Minor Changes
+
+- 916cf85: Add the optional `preserveStreamPartOrder` capability for replaying signed histories. Object helpers reject a provider error finish even when the returned text is valid JSON.
+
 ## 1.41.4
 
 ### Patch Changes
