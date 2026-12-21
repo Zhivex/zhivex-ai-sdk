@@ -1,5 +1,16 @@
 # @zhivex-ai/sdk
 
+## 1.46.0
+
+### Minor Changes
+
+- 916cf85: Add eight Claude Opus 5.6 and Sonnet 5.6 routes across Anthropic, Vertex, Bedrock and OpenRouter. The catalog includes standard token and cache pricing for Anthropic and OpenRouter. Existing model defaults stay unchanged.
+
+### Patch Changes
+
+- Updated dependencies [916cf85]
+  - @zhivex-ai/core@1.42.0
+
 ## 1.45.0
 
 ### Minor Changes

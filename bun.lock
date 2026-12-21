@@ -49,10 +49,10 @@
     },
     "packages/anthropic": {
       "name": "@zhivex-ai/anthropic",
-      "version": "0.16.2",
+      "version": "0.17.0",
       "dependencies": {
         "@anthropic-ai/sdk": "1.20.0",
-        "@zhivex-ai/core": "^1.40.1",
+        "@zhivex-ai/core": "^1.42.0",
         "zod": "^4.6.7",
       },
     },
@@ -66,16 +66,16 @@
     },
     "packages/bedrock": {
       "name": "@zhivex-ai/bedrock",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "dependencies": {
         "@aws-sdk/client-bedrock-runtime": "^3.1189.0",
-        "@zhivex-ai/core": "^1.41.4",
+        "@zhivex-ai/core": "^1.42.0",
         "zod": "^4.6.7",
       },
     },
     "packages/core": {
       "name": "@zhivex-ai/core",
-      "version": "1.41.4",
+      "version": "1.42.0",
       "dependencies": {
         "ws": "^8.23.2",
         "zod": "^4.6.7",
@@ -152,9 +152,9 @@
     },
     "packages/openrouter": {
       "name": "@zhivex-ai/openrouter",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.4",
+        "@zhivex-ai/core": "^1.42.0",
         "zod": "^4.6.7",
       },
     },
@@ -199,12 +199,12 @@
     },
     "packages/sdk": {
       "name": "@zhivex-ai/sdk",
-      "version": "1.45.0",
+      "version": "1.46.0",
       "bin": {
         "zhivex-ai": "dist/cli.js",
       },
       "dependencies": {
-        "@zhivex-ai/core": "~1.41.4",
+        "@zhivex-ai/core": "~1.42.0",
       },
     },
     "packages/trace-viewer": {
@@ -216,11 +216,11 @@
     },
     "packages/vertex": {
       "name": "@zhivex-ai/vertex",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "dependencies": {
         "@google-cloud/aiplatform": "^7.10.0",
-        "@zhivex-ai/anthropic": "^0.16.2",
-        "@zhivex-ai/core": "^1.41.4",
+        "@zhivex-ai/anthropic": "^0.17.0",
+        "@zhivex-ai/core": "^1.42.0",
         "@zhivex-ai/gemini": "^0.18.0",
         "@zhivex-ai/openai": "^0.21.0",
         "google-auth-library": "^11.4.0",
