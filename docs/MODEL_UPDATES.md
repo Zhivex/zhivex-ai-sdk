@@ -2,6 +2,15 @@
 
 Dated notes on catalog and adapter changes. Package READMEs hold the full setup for each provider. Release notes for every version are on [GitHub Releases](https://github.com/Zhivex/zhivex-ai-sdk/releases).
 
+## December 21, 2026 · Claude Opus 5.6 and Sonnet 5.6
+
+Use `claude-opus-5-6` or `claude-sonnet-5-6` on [Anthropic](../packages/anthropic/README.md#claude-opus-56-and-sonnet-56)
+and Vertex. The [December model guide](reference/DECEMBER_MODELS.md) lists the Bedrock and OpenRouter IDs.
+Both models use adaptive thinking with default effort `medium`. When migrating from Sonnet 5.5,
+replace `none` or `between_tools` with `low`. Keep signed thinking blocks in their original order.
+Check for `schema_enforcement_failed` before consuming structured output or acting on a tool call.
+Review the [Opus retention requirements](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide) before switching.
+
 ## December 20, 2026 · Gemini Helium
 
 Use `gemini-helium` with [Gemini](../packages/gemini/README.md#gemini-helium)

@@ -311,8 +311,11 @@ const usesAdaptiveClaudeThinking = (modelId: string) => {
     || /claude-(?:opus|sonnet|haiku)-[5-9]/.test(id);
 };
 
-const isFableOrMythos = (modelId: string) =>
-  /claude-(?:fable|mythos)(?:-|$)/.test(stripBedrockModelId(modelId));
+const isClaude56 = (modelId: string) =>
+  /claude-(?:opus|sonnet)-5-6(?:[:@-]|$)/.test(stripBedrockModelId(modelId));
+
+const requiresAdaptiveThinking = (modelId: string) =>
+  isClaude56(modelId) || /claude-(?:fable|mythos)(?:-|$)/.test(stripBedrockModelId(modelId));
 
 const adaptiveClaudeEfforts: NonNullable<ModelCapabilities["reasoningEfforts"]> = [
   "none",
@@ -330,7 +333,7 @@ const isNova2Model = (modelId: string) => /amazon\.nova-2/.test(stripBedrockMode
 const converseReasoningEfforts = (modelId: string): ModelCapabilities["reasoningEfforts"] | undefined => {
   if (isGlm54(modelId)) return [...glm54Efforts];
   if (usesAdaptiveClaudeThinking(modelId)) {
-    return isFableOrMythos(modelId)
+    return requiresAdaptiveThinking(modelId)
       ? adaptiveClaudeEfforts.filter((effort) => effort !== "none")
       : [...adaptiveClaudeEfforts];
   }
@@ -346,6 +349,7 @@ const capabilitiesForConverseModel = (modelId: string): ModelCapabilities => {
   if (isErgoModel(modelId)) return { ...capabilities, vision: false, reasoning: false };
   if (!converseReasoningMapper(modelId)) return { ...capabilities, reasoning: false };
   const reasoningEfforts = converseReasoningEfforts(modelId);
+  if (isClaude56(modelId)) return { ...capabilities, reasoningEfforts, preserveStreamPartOrder: true };
   return reasoningEfforts ? { ...capabilities, reasoningEfforts } : capabilities;
 };
 
@@ -479,8 +483,8 @@ const claudeThinkingFields = (modelId: string, input: ModelGenerateInput): Recor
     }
     const effort = reasoning.effort;
     if (effort === "none") {
-      if (isFableOrMythos(modelId)) {
-        throw new UnsupportedFeatureError('Provider "bedrock" cannot disable thinking for Claude Fable or Claude Mythos.');
+      if (requiresAdaptiveThinking(modelId)) {
+        throw new UnsupportedFeatureError('Provider "bedrock" cannot disable thinking for Claude Fable, Claude Mythos or Claude Opus/Sonnet 5.6.');
       }
       return { thinking: { type: "disabled" } };
     }
@@ -1177,15 +1181,25 @@ class BedrockLanguageModel implements LanguageModel<BedrockLanguageModelOptions>
         throw new UnsupportedFeatureError("Bedrock GLM 5.4 expects one reasoning effort of low, high or max.");
       }
     }
-    if (/claude-(?:fable|mythos)-5-2(?:[:@-]|$)/.test(stripBedrockModelId(this.modelId))) {
+    if (isClaude56(this.modelId) || /claude-(?:fable|mythos)-5-2(?:[:@-]|$)/.test(stripBedrockModelId(this.modelId))) {
       const rawToolConfig = providerOptions.toolConfig as { toolChoice?: { any?: unknown; tool?: unknown } } | undefined;
-      const thinking = additionalModelRequestFields.thinking as { type?: string } | undefined;
+      const thinking = additionalModelRequestFields.thinking as { type?: string; budget_tokens?: unknown } | undefined;
+      if (isClaude56(this.modelId)) {
+        const effort = (additionalModelRequestFields.output_config as { effort?: string } | undefined)?.effort;
+        if (thinking?.budget_tokens !== undefined || (effort !== undefined &&
+            !this.capabilities.reasoningEfforts?.some(value => value === effort))) {
+          throw new UnsupportedFeatureError("Claude 5.6 on Bedrock requires adaptive effort from low to max.");
+        }
+        if (input.temperature !== undefined && input.temperature !== 1) {
+          throw new UnsupportedFeatureError("Claude 5.6 on Bedrock requires default sampling.");
+        }
+      }
       if (input.toolChoice === "required" || typeof input.toolChoice === "object" ||
           rawToolConfig?.toolChoice?.any !== undefined || rawToolConfig?.toolChoice?.tool !== undefined) {
-        throw new UnsupportedFeatureError("Claude Fable/Mythos 5.2 does not support forced tools on Bedrock.");
+        throw new UnsupportedFeatureError("This Claude model does not support forced tools on Bedrock.");
       }
       if (thinking?.type !== undefined && thinking.type !== "adaptive") {
-        throw new UnsupportedFeatureError("Claude Fable/Mythos 5.2 requires adaptive thinking on Bedrock.");
+        throw new UnsupportedFeatureError("This Claude model requires adaptive thinking on Bedrock.");
       }
     }
     const textFormat = mapStructuredOutput(input.structuredOutput);

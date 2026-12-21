@@ -2,6 +2,32 @@
 
 Anthropic adapter for Zhivex AI SDK, with model-specific Claude thinking and tool controls.
 
+## Claude Opus 5.6 and Sonnet 5.6
+
+```ts
+import { createAnthropic } from "@zhivex-ai/anthropic";
+import { generateText } from "@zhivex-ai/core";
+
+const anthropic = createAnthropic();
+const result = await generateText({
+  model: anthropic("claude-sonnet-5-6"), // or "claude-opus-5-6"
+  prompt: "Explain the tradeoffs of a read replica in two sentences.",
+  reasoning: { effort: "medium" },
+  maxTokens: 2048
+});
+console.log(result.text);
+```
+
+Both models have a 1M-token context window and a 128K output limit. Adaptive thinking is always on. Omit effort for the provider default of `medium` or choose `low`, `medium`, `high`, `xhigh` or `max`. When migrating from Sonnet 5.5, replace `none` or `between_tools` with `low`. Omit manual budgets and sampling overrides.
+
+- Keep the system prompt, tool definitions and previous messages unchanged, including empty signed thinking blocks. Pass the returned messages back in order. Editing the prefix can cause HTTP 400. For deliberate edits, review the consequences of `thinking.block_binding.prefix_mismatch_behavior: "drop_block"`.
+- Use automatic tool choice or `none`. For computer use, declare `computer_toolset_20260801`. A Sonnet 5.5 advisor is incompatible with 5.6. Both models accept `fallbacks: "default"` on the direct API.
+- Summaries arrive after reasoning. To show progress in a stream, use `providerOptions: { thinking: { type: "adaptive", display: "titles" } }`. The adapter adds the beta header. Read nonempty `thinking_delta` events from `provider-data`.
+- Check `providerFinishReason` before using structured output. A `schema_enforcement_failed` response has `finishReason: "error"` and retains usage. Object helpers reject it. The adapter releases client tool calls only after `tool_use`, so an early stop cannot trigger a partial call.
+- Opus 5.6 requires 30-day retention unless your organization qualifies for zero data retention. Fast mode is available for Opus 5.6 on Google Cloud. Check access and pricing before enabling it.
+
+See the [Opus migration guide](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide), [Sonnet migration guide](https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide) and [structured output changes](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/later-models).
+
 ## Claude Haiku 5.5
 
 Use `createAnthropic()("claude-haiku-5-5")`. Haiku 5.5 is the latency/cost tier of the Claude 5.5 family: adaptive thinking with `reasoning.effort` (`low`–`max`, provider default `medium`), a 1M context window, and tiered prompt pricing (short prompts ≤100k tokens vs long prompts).
@@ -213,7 +239,7 @@ Usage maps uncached input, cache reads, cache writes, output, thinking tokens, t
 reported standard/fast speed. Unknown provider-native blocks—including fallback metadata—are preserved
 as `provider-data`.
 
-The package also supports current Claude families such as Claude Sonnet 5.5, Claude Haiku 5.5, Claude Opus 5.5, Claude Fable 5.1, Claude
+The package also supports current Claude families such as Claude Sonnet 5.6, Claude Opus 5.6, Claude Sonnet 5.5, Claude Haiku 5.5, Claude Opus 5.5, Claude Fable 5.1, Claude
 Mythos 5.1, Claude Sonnet 5, and Claude Haiku 4.5, with model-specific capability validation. Models
 that reject assistant-prefilled conversations fail locally before an API request is attempted.
 

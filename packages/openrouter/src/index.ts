@@ -274,6 +274,17 @@ class OpenRouterLanguageModel implements LanguageModel<OpenRouterLanguageModelOp
   }
 
   private assertSupported(input: ModelGenerateInput<OpenRouterLanguageModelOptions>) {
+    if (/^anthropic\/claude-(?:opus|sonnet)-5\.6$/.test(this.modelId)) {
+      const raw = input.providerOptions;
+      if (input.toolChoice === "required" || typeof input.toolChoice === "object" ||
+          raw?.tool_choice === "required" || typeof raw?.tool_choice === "object") {
+        throw new UnsupportedFeatureError("Claude 5.6 on OpenRouter only supports auto or none for tool choice.");
+      }
+      if (input.reasoning?.budgetTokens !== undefined || raw?.reasoning?.enabled === false ||
+          raw?.reasoning?.effort === "none" || raw?.reasoning_effort === "none") {
+        throw new UnsupportedFeatureError("Claude 5.6 on OpenRouter requires adaptive reasoning.");
+      }
+    }
     if (!this.capabilities.tools && (Object.values(input.tools ?? {}).some(isCallableToolDefinition) || input.messages.some(message => message.parts.some(part => part.type === "tool-call" || part.type === "tool-result")))) {
       throw new UnsupportedFeatureError(`OpenRouter model "${this.modelId}" has no declared tool support.`);
     }

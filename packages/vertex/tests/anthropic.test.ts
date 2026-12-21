@@ -317,7 +317,7 @@ describe("Sonnet 5.5 on Vertex", () => {
   });
 });
 
-it.each(["claude-fable-5-2", "claude-mythos-5-2"])("supports %s computer toolsets and bound thinking on Vertex", async (id) => {
+it.each(["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-6", "claude-sonnet-5-6"])("supports %s computer toolsets and bound thinking on Vertex", async (id) => {
   const fetcher = vi.fn(async () => response());
   const model = provider(fetcher)(id);
   await model.generate({ ...input,
@@ -331,4 +331,15 @@ it.each(["claude-fable-5-2", "claude-mythos-5-2"])("supports %s computer toolset
   });
   await expect(model.generate({ ...input, toolChoice: "required" })).rejects.toThrow("automatic or disabled");
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it("routes fast mode only to Opus 5.6 and keeps the Google wire contract", async () => {
+  const fetcher = vi.fn(async () => response());
+  const vertex = provider(fetcher);
+  const fast = { ...input, providerOptions: { speed: "fast" as const } };
+  await expect(vertex("claude-sonnet-5-6").stream(fast)).rejects.toThrow("speed");
+  await vertex("claude-opus-5-6").generate(fast);
+  expect(fetcher.mock.calls[0][0]).toContain("publishers/anthropic/models/claude-opus-5-6:rawPredict");
+  expect(bodyAt(fetcher)).toMatchObject({ speed: "fast", anthropic_version: "vertex-2023-10-16" });
+  expect(bodyAt(fetcher)).not.toHaveProperty("anthropic_beta");
 });

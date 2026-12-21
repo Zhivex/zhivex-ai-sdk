@@ -42,6 +42,8 @@ type RoutedProfile = Pick<ModelCapabilities, "reasoningEfforts" | "toolChoice" |
 // endpoints differ, and do not expose unimplemented video or file input.
 // https://openrouter.ai/api/v1/models
 const currentRoutes: Readonly<Partial<Record<string, RoutedProfile>>> = {
+  "anthropic/claude-opus-5.6": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },
+  "anthropic/claude-sonnet-5.6": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },
   "openai/gpt-6.3-astra": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },
   "minimax/minimax-m4": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: false, jsonMode: true },
   "deepseek/deepseek-v4.1-flash-1214": { reasoningEfforts: ["none", "low", "high", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },

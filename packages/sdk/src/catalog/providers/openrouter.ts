@@ -5,11 +5,22 @@ const decemberSource = {
   sourceType: "primary", verifiedAt: "2026-12-16"
 } as const;
 
+const claude56Source = { ...decemberSource, verifiedAt: "2026-12-21" } as const;
+const claude56Limits = {
+  contextWindowTokens: 1_000_000,
+  contextWindowType: "combined",
+  maxOutputTokens: 128_000,
+  evidence: {
+    contextWindowTokens: claude56Source, contextWindowType: claude56Source, maxOutputTokens: claude56Source,
+    inputCostPer1kTokens: claude56Source, outputCostPer1kTokens: claude56Source
+  }
+} as const;
+
 export const openrouterCatalogFragment = defineModelCatalogFragment({
   provider: "openrouter",
-  revision: "2026-12-16",
-  verifiedAt: "2026-12-16",
-  pricingEffectiveAt: "2026-12-03",
+  revision: "2026-12-21",
+  verifiedAt: "2026-12-21",
+  pricingEffectiveAt: "2026-12-21",
   sources: [
     "https://openrouter.ai/openai/gpt-6.1-terra",
     "https://openrouter.ai/api/v1/models",
@@ -19,6 +30,26 @@ export const openrouterCatalogFragment = defineModelCatalogFragment({
     "catalog-release:2026-08-16"
   ],
   entries: [
+    {
+      provider: "openrouter",
+      modelId: "anthropic/claude-opus-5.6",
+      ...claude56Limits,
+      inputCostPer1kTokens: 0.004,
+      cachedInputCostPer1kTokens: 0.0002,
+      cacheWriteCostPer1kTokens: 0.005,
+      outputCostPer1kTokens: 0.02,
+      recommendedFor: ["chat", "reasoning", "tools", "vision"]
+    },
+    {
+      provider: "openrouter",
+      modelId: "anthropic/claude-sonnet-5.6",
+      ...claude56Limits,
+      inputCostPer1kTokens: 0.002,
+      cachedInputCostPer1kTokens: 0.0001,
+      cacheWriteCostPer1kTokens: 0.0025,
+      outputCostPer1kTokens: 0.01,
+      recommendedFor: ["chat", "reasoning", "tools", "vision"]
+    },
     { provider: "openrouter", modelId: "openai/gpt-6.3-astra",
       contextWindowTokens: 1050000, contextWindowType: "combined",
       evidence: { contextWindowTokens: decemberSource, contextWindowType: decemberSource, maxOutputTokens: decemberSource },

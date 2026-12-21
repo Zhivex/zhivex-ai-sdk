@@ -128,3 +128,24 @@ describe("fragmented SSE parsing", () => {
     expect(body.body!.locked).toBe(false);
   });
 });
+
+it("keeps interleaved provider blocks in order when collecting streamed history", async () => {
+  const data = { type: "provider-data", provider: "mock", data: { signature: "abc" } } as const;
+  const model = createMockLanguageModel({ capabilities: { preserveStreamPartOrder: true }, streamEvents: [[
+    { type: "text-delta", textDelta: "one" }, data,
+    { type: "text-delta", textDelta: "two" }, { type: "text-delta", textDelta: "!" },
+    { type: "finish", finishReason: "stop" }
+  ]] });
+  const result = await streamText({ model, prompt: "test" }).collect();
+  expect(result.text).toBe("onetwo!");
+  expect(result.messages.at(-1)?.parts).toEqual([{ type: "text", text: "one" }, data, { type: "text", text: "two!" }]);
+});
+
+it("never completes an object when the provider reports a failed response", async () => {
+  const model = createMockLanguageModel({ streamEvents: [[
+    { type: "text-delta", textDelta: "{}" },
+    { type: "finish", finishReason: "error", providerFinishReason: "invalid_schema" }
+  ]] });
+  const result = streamObject({ model, prompt: "test", schema: z.object({}) });
+  await expect(result.collect()).rejects.toThrow("invalid_schema");
+});

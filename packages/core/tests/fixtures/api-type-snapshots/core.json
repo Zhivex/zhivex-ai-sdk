@@ -149,7 +149,7 @@
   "types.d.ts": "e29a9b32fbd4698bebf3a8c2751d9eab8bfa805b0f30c915c87e86b14c87704d",
   "types/agent-state.d.ts": "18e38409bb4267a009ee37112d20a05ee675999700ab21458801ba67a5bd9ad8",
   "types/agents.d.ts": "0e4e7e727bd927969c696c407d288c1c0c0d9492daad5da50335ce0cbb1bd897",
-  "types/common.d.ts": "d09a829efe2c27683b914cdd467636dbfb72ff39a7e290758cf76459f9bc1999",
+  "types/common.d.ts": "67b187bef026d6f6b186671b8d9b765f92c9c569aee033062b0b93a346c54f3e",
   "types/generation.d.ts": "8cd3428a3beccc722f54600555c4b4305d5adc7b1264741315518b31c1390ad6",
   "types/media-data.d.ts": "13edca85b216270b38c6e4215230333b1b966fd35331d7dafc08a69e15788134",
   "types/media.d.ts": "d1cc0b92c87b1c14334df6c17edade42628cc1e56d6a64d737f967879c9bae06",
