@@ -1,3 +1,5 @@
+import { assertStateSize } from "./state.js";
+import { resolveRunPolicy } from "./lifecycle.js";
 import { resolveStepCeiling } from "../loop-controls.js";
 import { validateMaxSteps } from "../validate-max-steps.js";
 import {
@@ -43,7 +45,7 @@ import {
 } from "./approvals.js";
 
 /** Explicit maxSteps wins. stopWhen alone uses the shared safety ceiling, not 1 and not unlimited. */
-const resolveAgentStepCeiling = (
+export const resolveAgentStepCeiling = (
   input: {
     maxSteps?: number | "unlimited";
     stopWhen?: Parameters<typeof resolveStepCeiling>[0]["stopWhen"];
@@ -234,10 +236,7 @@ const bindDurableRuntime = (
   state: AgentRunState,
   executionEnvironment: AgentExecutionEnvironmentBinding | undefined
 ) => {
-  const policy = {
-    ...(agent.policy ?? {}),
-    ...(input.policy ?? {})
-  };
+  const policy = resolveRunPolicy(agent, input) ?? {};
   if (state.budgetCoordinatorId && state.budgetCoordinatorId !== policy.budgetCoordinator?.id) {
     throw new ConflictError("Cannot resume with a different shared budget coordinator.");
   }
@@ -373,7 +372,18 @@ export const resolveContext = async <
     ) as AgentRunState & { idempotencyKey: string };
     if (agent.memory && input.memory !== false) candidate.memoryInitialization = "pending";
     bindDurableRuntime(agent, input, candidate, executionEnvironmentBinding);
-    const claim = await agent.store!.claimIdempotencyKey!(candidate);
+    // An oversized retry can still read a previously admitted run. Never
+    // insert the candidate before validating its first durable revision.
+    let existing: AgentRunState | undefined;
+    try {
+      assertStateSize(agent, { ...candidate, revision: 1 }, resolveRunPolicy(agent, input));
+    } catch (error) {
+      existing = await agent.store!.findByIdempotencyKey?.(input.idempotencyKey, inputScope);
+      if (!existing) throw error;
+    }
+    const claim = existing
+      ? { claimed: false, state: existing }
+      : await agent.store!.claimIdempotencyKey!(candidate);
     if (claim.claimed) {
       return {
         state: normalizeAgentRunState(claim.state),

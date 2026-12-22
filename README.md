@@ -150,6 +150,8 @@ Provider adapters: `@zhivex-ai/openai`, `@zhivex-ai/anthropic`, `@zhivex-ai/gemi
 
 ## The Zhivex family
 
+For durable agents, see [recovering runs](./docs/AGENTS.md#recovering-agent-runs) for scoped reads, partial approvals and validation after a worker restart.
+
 **Reference implementation.** [Zhivex Harness](https://github.com/Zhivex/zhivex-harness) is the governed runtime built on this SDK, including the coding agent Zhivex Code. The SDK remains the public TypeScript contract underneath: generation, tools, agents, sessions, and gateway.
 
 The same concepts exist for Python in the [Zhivex AI SDK for Python](https://github.com/Zhivex/zhivex-ai-sdk-py) (`zhivex-ai-sdk` on [PyPI](https://pypi.org/project/zhivex-ai-sdk/)).

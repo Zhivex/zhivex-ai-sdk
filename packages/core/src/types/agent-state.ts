@@ -262,6 +262,8 @@ export interface AgentRunState {
   memory?: false;
   /** Fresh idempotent runs initialize memory only after acquiring their execution lease. */
   memoryInitialization?: "pending";
+  /** First step of a provider response batch awaiting final output validation. */
+  pendingOutputFromStep?: number;
   taskOutcome?: AgentTaskOutcome;
   reconciliations?: AgentToolReconciliationRecord[];
   /**

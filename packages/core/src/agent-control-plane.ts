@@ -26,7 +26,7 @@ import type { EgressAuditRecord } from "./egress-types.js";
 import { inspectProviderAgentSupport, type ProviderAgentSupport } from "./provider-parity.js";
 import { createRunner, type RunnerRunInput, type RunnerRunOutput, type RunnerStreamResult, type SessionService } from "./runner.js";
 import { toToolSet } from "./tool-registry.js";
-import { ValidationError } from "./errors.js";
+import { ConflictError, ValidationError } from "./errors.js";
 import type {
   AgentApprovalRequest,
   AgentDefinition,
@@ -35,6 +35,7 @@ import type {
   AgentRunInput,
   AgentRunOutput,
   AgentRunState,
+  AgentStoreScope,
   AgentRunTreeCancellationResult,
   AgentStreamResult,
   AnyToolDefinition,
@@ -407,9 +408,9 @@ export interface AgentControlPlane<TModel extends LanguageModel = LanguageModel>
   /** Atomically consumes a persisted pending approval and resumes its durable run. */
   resumeApproval(input: AgentControlPlaneApprovalResumeInput<TModel>): Promise<AgentControlPlaneRunRecord>;
   stream(input?: AgentControlPlaneRunInput<TModel>): AgentStreamResult | RunnerStreamResult;
-  getRun(runId: string): Promise<AgentRunState | undefined>;
-  getTrace(runId: string): Promise<AgentTraceArtifact | undefined>;
-  getRunTree(runId: string): Promise<HierarchicalAgentTrace | undefined>;
+  getRun(runId: string, scope?: AgentStoreScope): Promise<AgentRunState | undefined>;
+  getTrace(runId: string, scope?: AgentStoreScope): Promise<AgentTraceArtifact | undefined>;
+  getRunTree(runId: string, scope?: AgentStoreScope): Promise<HierarchicalAgentTrace | undefined>;
   cancel(runId: string, options?: AgentRunCancellationOptions): Promise<AgentRunState | undefined>;
   cancelTree(runId: string, options?: AgentRunCancellationOptions): Promise<AgentRunTreeCancellationResult>;
   inspect(): AgentControlPlaneInspection;
@@ -1591,44 +1592,52 @@ export const createAgentControlPlane = <TModel extends LanguageModel>(
       if (!runtimeAgent.store) {
         throw new ValidationError("Durable approval resume requires an AgentRunStore.");
       }
-      const state = await runtimeAgent.store.load(queueItem.runId, resumeInput.scope);
-      if (!state) {
-        throw new ValidationError(`Agent run "${queueItem.runId}" was not found.`);
+      // Only a partial decision is safe to retry. Re-read and revalidate its
+      // binding on every conflict, never replay a dispatch of the final batch.
+      for (let attempt = 0; ; attempt++) {
+        const state = await runtimeAgent.store.load(queueItem.runId, resumeInput.scope);
+        if (!state) {
+          throw new ValidationError(`Agent run "${queueItem.runId}" was not found.`);
+        }
+        if (queueItem.agentId !== undefined && state.agentId !== queueItem.agentId) {
+          throw new ValidationError("Agent approval queue item does not match the persisted agent.");
+        }
+        const pending = state.pendingApprovals.find(
+          (approval) =>
+            approval.provider === queueItem.provider &&
+            approval.id === queueItem.approvalRequestId
+        );
+        if (!pending) {
+          throw new ValidationError("Agent approval is no longer pending or was already consumed.");
+        }
+        if (pending.name !== queueItem.name) {
+          throw new ValidationError("Agent approval queue item does not match the pending request.");
+        }
+        const currentFingerprint = approvalRequestFingerprint(pending);
+        const legacyFingerprint = legacyApprovalRequestFingerprint(pending);
+        const isLegacyProjection = queueItem.requestFingerprint === legacyFingerprint;
+        if (queueItem.requestFingerprint !== currentFingerprint && !isLegacyProjection) {
+          throw new ValidationError("Agent approval request fingerprint does not match the persisted request.");
+        }
+        if (!isLegacyProjection && queueItem.kind !== (pending.kind ?? "provider")) {
+          throw new ValidationError("Agent approval queue item kind does not match the persisted request.");
+        }
+        try {
+          const output = await resumeAgent(runtimeAgent, {
+            ...resumeInput,
+            state,
+            approvals: [{
+              provider: pending.provider,
+              approvalRequestId: pending.id,
+              approve,
+              reason: decisionReason
+            }]
+          });
+          return record(output.state);
+        } catch (error) {
+          if (!(error instanceof ConflictError) || state.pendingApprovals.length < 2 || attempt >= 7) throw error;
+        }
       }
-      if (queueItem.agentId !== undefined && state.agentId !== queueItem.agentId) {
-        throw new ValidationError("Agent approval queue item does not match the persisted agent.");
-      }
-      const pending = state.pendingApprovals.find(
-        (approval) =>
-          approval.provider === queueItem.provider &&
-          approval.id === queueItem.approvalRequestId
-      );
-      if (!pending) {
-        throw new ValidationError("Agent approval is no longer pending or was already consumed.");
-      }
-      if (pending.name !== queueItem.name) {
-        throw new ValidationError("Agent approval queue item does not match the pending request.");
-      }
-      const currentFingerprint = approvalRequestFingerprint(pending);
-      const legacyFingerprint = legacyApprovalRequestFingerprint(pending);
-      const isLegacyProjection = queueItem.requestFingerprint === legacyFingerprint;
-      if (queueItem.requestFingerprint !== currentFingerprint && !isLegacyProjection) {
-        throw new ValidationError("Agent approval request fingerprint does not match the persisted request.");
-      }
-      if (!isLegacyProjection && queueItem.kind !== (pending.kind ?? "provider")) {
-        throw new ValidationError("Agent approval queue item kind does not match the persisted request.");
-      }
-      const output = await resumeAgent(runtimeAgent, {
-        ...resumeInput,
-        state,
-        approvals: [{
-          provider: pending.provider,
-          approvalRequestId: pending.id,
-          approve,
-          reason: decisionReason
-        }]
-      });
-      return record(output.state);
     },
     stream(input = {}) {
       if (runner && hasSessionInput(options, input)) {
@@ -1636,18 +1645,18 @@ export const createAgentControlPlane = <TModel extends LanguageModel>(
       }
       return streamAgent(runtimeAgent, input);
     },
-    async getRun(runId) {
-      return runtimeAgent.store?.load(runId);
+    async getRun(runId, scope) {
+      return runtimeAgent.store?.load(runId, scope);
     },
-    async getTrace(runId) {
-      const state = await runtimeAgent.store?.load(runId);
+    async getTrace(runId, scope) {
+      const state = await runtimeAgent.store?.load(runId, scope);
       return state ? createAgentTraceArtifact(state, options.trace) : undefined;
     },
-    async getRunTree(runId) {
+    async getRunTree(runId, scope) {
       if (!runtimeAgent.store) {
         return undefined;
       }
-      return createHierarchicalAgentTrace(runtimeAgent.store, runId, options.trace);
+      return createHierarchicalAgentTrace(runtimeAgent.store, runId, options.trace, scope);
     },
     async cancel(runId, cancellationOptions) {
       if (!runtimeAgent.store) {

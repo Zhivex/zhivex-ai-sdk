@@ -64,16 +64,9 @@ export const reconcileChildRuns = async (state: AgentRunState, store?: AgentRunS
   }
 };
 
-export const loadFailureState = async (state: AgentRunState, store?: AgentRunStore): Promise<AgentRunState> => {
+/** Keep the revision that this worker actually wrote, even after a failed CAS. */
+export const failureCheckpoint = (state: AgentRunState): AgentRunState => {
   const checkpoint = runCheckpoints.get(state) ?? state;
-  let durable = checkpoint;
-  try { durable = await store?.load(state.runId, state.scope) ?? checkpoint; } catch { /* preserve primary error */ }
-  // A provider response is already billable even when its checkpoint save failed.
-  // Keep its confirmed usage while retaining the store's CAS revision.
-  if (durable.status !== "cancelled" && durable.status !== "cancel_requested" &&
-    checkpoint.currentStep >= durable.currentStep && (checkpoint.updatedAt ?? 0) >= (durable.updatedAt ?? 0)) {
-    durable = { ...durable, ...checkpoint, revision: durable.revision };
-  }
-  for (const child of state.childRuns ?? []) upsertChildRun(durable, child);
-  return durable;
+  for (const child of state.childRuns ?? []) upsertChildRun(checkpoint, child);
+  return checkpoint;
 };

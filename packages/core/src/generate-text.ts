@@ -936,14 +936,37 @@ const extractToolCalls = (messages: ModelMessage[]): ToolCall[] =>
   );
 
 const extractUnresolvedToolCalls = (messages: ModelMessage[]): ToolCall[] => {
-  const completed = new Set(
-    messages.flatMap((message) =>
-      message.parts
-        .filter((part) => part.type === "tool-result")
-        .map((part) => part.toolResult.toolCallId)
-    )
-  );
-  return extractToolCalls(messages).filter((call) => !completed.has(call.id));
+  // Provider call IDs can repeat across steps. A receipt resolves only a
+  // preceding occurrence, never a later call that happens to reuse its ID.
+  const pending = new Map<string, ToolCall>();
+  for (const message of messages) {
+    for (const part of message.parts) {
+      if (part.type === "tool-call") {
+        if (pending.has(part.toolCall.id)) {
+          throw new ValidationError(`Duplicate tool-call ID "${part.toolCall.id}" is not allowed.`);
+        }
+        pending.set(part.toolCall.id, part.toolCall);
+      } else if (part.type === "tool-result") {
+        pending.delete(part.toolResult.toolCallId);
+      }
+    }
+  }
+  return [...pending.values()];
+};
+
+/** Rebuild step-local tools when resuming a previously planned agent batch. */
+const recoveryTools = async (
+  options: AnyGenerateTextOptions,
+  messages: ModelMessage[],
+  tools: NonNullable<ReturnType<typeof toToolSet>>
+) => {
+  const step = options.stepOffset;
+  if (!step || !options.prepareStep) return tools;
+  const prepared = await options.prepareStep({
+    step, stepNumber: step - 1, steps: [], messages: structuredClone(messages),
+    model: options.model, tools: toToolSet(options.tools)
+  });
+  return selectActiveTools(toToolSet(prepared?.tools ?? options.tools), prepared?.activeTools ?? options.activeTools) ?? {};
 };
 
 const validateToolChoice = (options: {
@@ -1027,7 +1050,7 @@ export const generateText = async <
     const preflight = await preflightTools(pendingToolCalls, options, {
       request,
       step,
-      tools: resolvedTools
+      tools: await recoveryTools(options, allMessages, resolvedTools)
     });
     if (preflight.approvalRequests.length) {
       approvalRequests.push(...preflight.approvalRequests);
@@ -1094,8 +1117,8 @@ export const generateText = async <
     const planned = await planStep(options, allMessages, steps, absoluteStep, step, activeRedaction);
     const request = planned.request;
     const stepOptions = planned.stepOptions;
-    await options.onBeforeModelStep?.({ request, step: absoluteStep });
     await assertEgress(stepOptions);
+    await options.onBeforeModelStep?.({ request, step: absoluteStep });
     const startedAt = Date.now();
     let response: GenerateResult;
     try {
@@ -1252,7 +1275,7 @@ export const streamText = <
       const preflight = await preflightTools(pendingToolCalls, options, {
         request,
         step,
-        tools: resolvedTools
+        tools: await recoveryTools(options, allMessages, resolvedTools)
       });
       if (preflight.approvalRequests.length) {
         approvalRequests.push(...preflight.approvalRequests);
@@ -1335,8 +1358,8 @@ export const streamText = <
       if (!planned.model.stream || !planned.capabilities.streaming) {
         throw new ValidationError(`Model "${planned.model.provider}/${planned.model.modelId}" does not support streaming.`);
       }
-      await options.onBeforeModelStep?.({ request, step: absoluteStep });
       await assertEgress(stepOptions);
+      await options.onBeforeModelStep?.({ request, step: absoluteStep });
       const startedAt = Date.now();
       options.abortSignal?.throwIfAborted();
       const stream = await planned.model.stream(request);

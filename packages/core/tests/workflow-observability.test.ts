@@ -499,6 +499,21 @@ describe("workflow OpenTelemetry observability", () => {
     }
   });
 
+  it("handles a read-only cancellation reason from an agent provider", async () => {
+    const runner = createTestRunner(createLanguageModel({
+      async generate(input) {
+        input.abortSignal?.throwIfAborted();
+        throw new Error("missing cancellation signal");
+      }
+    }));
+    const controller = new AbortController();
+    controller.abort();
+    const workflow = createWorkflow({ id: "cancel", steps: [{ id: "work", runner, prompt: "work" }] });
+    await expect(runWorkflow(workflow, {
+      userId: "user", sessionId: "session", abortSignal: controller.signal
+    })).resolves.toMatchObject({ status: "failed" });
+  });
+
   it("reports cancellation while keeping operational hooks fail-open", async () => {
     const harness = await createOtelTestHarness();
     let sawAbortedSignal = false;

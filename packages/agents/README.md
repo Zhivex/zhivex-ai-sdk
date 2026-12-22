@@ -184,6 +184,12 @@ New states use `AGENT_RUN_STATE_SCHEMA_VERSION`. `normalizeAgentRunState()` acce
 
 Capsules created through `createAgentCapsule()` bind a canonical harness fingerprint to the run. Agents may also define `executionEnvironment` to acquire and authorize an app-owned boundary, plus `compaction` to replace an old context prefix with a durable summary before a provider request. The environment adapter is responsible for real isolation. This package does not start containers. The experimental reference Docker adapter lives in `@zhivex-ai/sandbox-docker`.
 
+### Reading a scoped run
+
+Pass the original scope to `controlPlane.getRun(runId, scope)`, `getTrace(runId, scope)` and `getRunTree(runId, scope)`. Tree lookups use that scope for every descendant. When an approval batch has several items, each call to `resumeApproval()` persists one decision. The agent waits for the remaining decisions before dispatch.
+
+A run remains `running` while its terminal response is being validated. The durable checkpoint can contain provisional messages. Publish the final answer after checking the returned status. See [agent recovery](../../docs/AGENTS.md#recovering-agent-runs).
+
 ## Provider Tiers
 
 Use provider support helpers before routing important agent workloads:
@@ -253,4 +259,4 @@ Use `@zhivex-ai/agents` when you want a narrow stable runtime, and opt into `/op
 
 Import runtime errors such as `ConflictError`, `ValidationError`, `GuardrailTriggeredError`, and `ProviderHTTPError` directly from `@zhivex-ai/agents`. They are the same constructors exported by core, so `instanceof` works across facades.
 
-Set `streamBuffer: { maxHistory: 4096, replayOverflow: "drop-oldest" }` on the agent or invocation to support long streams with bounded tail replay. Active subscribers retain ordered delivery and backpressure; late subscribers see only the retained tail. The default preserves full replay and errors when its limit is exceeded. `policy.maxStreamEvents` takes precedence over `streamBuffer.maxHistory` for the agent event stream. After consuming `textStream`, await `collect()` and inspect the returned status; text completion alone does not establish run success. `maxSteps` must be a positive safe integer.
+Set `streamBuffer: { maxHistory: 4096, replayOverflow: "drop-oldest" }` on the agent or invocation to support long streams with bounded tail replay. Active subscribers retain ordered delivery and backpressure; late subscribers see only the retained tail. The default preserves full replay and errors when its limit is exceeded. `policy.maxStreamEvents` takes precedence over `streamBuffer.maxHistory` for the agent event stream. After consuming `textStream`, await `collect()` and inspect the returned status; text completion alone does not establish run success. Use a positive safe integer for `maxSteps` or opt in to `"unlimited"` for an uncapped step count.

@@ -58,6 +58,8 @@ export const finalizeState = <TOutput>(
   newSteps: AgentStep[],
   newToolResults: ToolExecutionResult[]
 ): AgentRunOutput<TOutput> => {
+  const recoveringOutput = state.pendingOutputFromStep !== undefined;
+  delete state.pendingOutputFromStep;
   const nextCurrentStep = state.currentStep + newSteps.length;
   const exhausted = state.maxSteps !== "unlimited" && nextCurrentStep >= state.maxSteps;
   const lastStep = newSteps.at(-1);
@@ -93,7 +95,9 @@ export const finalizeState = <TOutput>(
   state.currentStep = nextCurrentStep;
   state.outputText = result.text;
   if (state.status === "completed") {
-    const terminalText = result.steps.at(-1)?.response.text ?? result.text;
+    const terminalText = (recoveringOutput
+      ? state.steps.at(-1)?.response?.text
+      : result.steps.at(-1)?.response.text) ?? result.text;
     if (agent.outputSchema) {
       let parsedJson: unknown;
       try {
@@ -125,20 +129,33 @@ export const saveStateWithRevision = async (store: AgentRunStore, state: AgentRu
   // again yields an independent confirmed copy without another validation pass.
   const payload = serializedNextState === undefined ? cloneState(nextState) : JSON.parse(serializedNextState) as AgentRunState;
   const confirmed = serializedNextState === undefined ? cloneState(payload) : JSON.parse(serializedNextState) as AgentRunState;
-  await store.save(payload, { expectedRevision });
+  try {
+    await store.save(payload, { expectedRevision });
+  } catch (error) {
+    // Some stores commit and then fail to acknowledge. Only the exact payload
+    // proves this revision is ours. Never adopt a competing writer's revision.
+    if (!(error instanceof ConflictError)) {
+      try {
+        const saved = await store.load(state.runId, state.scope);
+        if (saved && isDeepStrictEqual(cloneState(saved), confirmed)) state.revision = nextRevision;
+      } catch { /* Preserve the original write error. */ }
+    }
+    throw error;
+  }
   state.revision = nextRevision;
   confirmedCheckpoints.set(state, { store, state: confirmed });
 };
 
 export const claimAgentExecution = async <TModel extends LanguageModel>(
   agent: AgentDefinition<TModel>,
-  state: AgentRunState
+  state: AgentRunState,
+  policy?: AgentRunPolicy
 ) => {
   if (await synchronizeAgentCancellation(agent.store, state)) return false;
   state.status = "running";
   observeChildState(agent, state);
   state.updatedAt = Date.now();
-  const serialized = assertStateSize(agent, agent.store ? normalizeAgentRunState({ ...state, revision: (state.revision ?? 0) + 1 }) : state);
+  const serialized = assertStateSize(agent, agent.store ? normalizeAgentRunState({ ...state, revision: (state.revision ?? 0) + 1 }) : state, policy);
   if (agent.store) {
     try { await saveStateWithRevision(agent.store, state, serialized); }
     catch (error) {
@@ -149,7 +166,7 @@ export const claimAgentExecution = async <TModel extends LanguageModel>(
   return !await synchronizeAgentCancellation(agent.store, state);
 };
 
-const assertStateSize = <TModel extends LanguageModel>(
+export const assertStateSize = <TModel extends LanguageModel>(
   agent: AgentDefinition<TModel>,
   state: AgentRunState,
   policy?: AgentRunPolicy
@@ -177,7 +194,10 @@ export const persistState = async <TModel extends LanguageModel>(
 ) => {
   state.updatedAt = Date.now();
   observeChildState(agent, state);
-  await reconcileChildRuns(state, agent.store);
+  // Intermediate checkpoints use the live child observer. Reconcile the
+  // complete tree at admission, on terminal writes and after failures.
+  if (baselineState === state) await reconcileChildRuns(state, agent.store);
+  else if (baselineState.childRuns) state.childRuns = baselineState.childRuns;
   await refreshAgentTaskOutcome(state, agent.store);
   const serialized = assertStateSize(agent, agent.store ? normalizeAgentRunState({ ...state, revision: (state.revision ?? 0) + 1 }) : state, policy);
   if (agent.store) {
@@ -216,6 +236,8 @@ export const persistState = async <TModel extends LanguageModel>(
     agentId: state.agentId,
     status: state.status
   });
+  // Provisional provider responses are only for recovery, never for memory.
+  if (state.pendingOutputFromStep !== undefined || state.status === "failed") return;
   await invokeOperationalHook(
     agent,
     "memory",
