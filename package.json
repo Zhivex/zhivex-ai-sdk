@@ -96,7 +96,7 @@
     "picomatch": "^4.0.7",
     "postcss": "^8.5.28",
     "tinyglobby": "^0.2.17",
-    "hono": "^4.13.16",
+    "hono": "^4.13.26",
     "ip-address": "^10.7.4",
     "launch-editor": "^2.14.2",
     "vite": "^8.3.5",
