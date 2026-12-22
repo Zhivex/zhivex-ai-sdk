@@ -526,6 +526,8 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
     let resolvedTools: ToolSet = {};
 
     let state: AgentRunState | undefined;
+    // A duplicate or a replay can observe a run without owning its failure path.
+    let ownsRun = !agent.store;
     let session: RealtimeSession | undefined;
     let closePromise: Promise<void> | undefined;
     let runError: unknown;
@@ -595,7 +597,10 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
             lifetime.signal
           );
           if (!claim.claimed) existing = normalizeAgentRunState(claim.state);
-          else state = normalizeAgentRunState(claim.state);
+          else {
+            state = normalizeAgentRunState(claim.state);
+            ownsRun = true;
+          }
         }
         if (existing) {
           const normalized = normalizeAgentRunState(existing);
@@ -617,6 +622,7 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         }
         if (!input.idempotencyKey) {
           await checkpointState(agent, state, lifetime.signal);
+          ownsRun = true;
         }
       }
 
@@ -1136,7 +1142,7 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
           updatedAt: Date.now()
         };
         await runTerminalFailureCleanup([
-          (cleanupSignal) => persistState(agent, state!, cleanupSignal),
+          (cleanupSignal) => ownsRun ? persistState(agent, state!, cleanupSignal) : Promise.resolve(),
           (cleanupSignal) => emitRunFinishTelemetry(agent, state!, cleanupSignal),
           () => closeSession()
         ]);

@@ -30,6 +30,16 @@ The existing `policy.timeoutMs` is an optional timer for one invocation, not a p
 
 The literal `"unlimited"` is retained in durable run state, run views, telemetry, and streaming events; JSON serialization never substitutes a huge number or `Infinity`. Consumers doing arithmetic on `maxSteps` must first narrow `typeof maxSteps === "number"`. Older SDK readers do not understand the new literal; upgrade readers before enabling this opt-in. Numeric persisted runs remain compatible. Explicit finite step/token/tool budgets, permissions, approval interruption, leases, cancellation, replay buffers, and checkpoint-size limits remain enforced. For a durable terminal stop, use `cancelAgentRun(store, runId, { mode: "final", reason })` to retain cancellation intent and checkpoint; aborting only a request signal does not promise a persisted `cancelled` status. This opt-in adds no new pause/resume state. Child agents keep their own configured ceiling; the parent opt-in does not silently propagate to children. Compaction does not reset the cumulative step counter. Workflow agent steps use the same agent contract; workflow-level limits are unchanged.
 
+## Recovering agent runs
+
+Use the same agent definition, execution environment, raw context and scope when recovering a run. A terminal provider receipt can be saved with `status: "running"` and `pendingOutputFromStep` while schema validation and output guardrails are pending. A worker that acquires the expired lease can finish validation at the step ceiling without issuing another model request. Keep output guardrails safe to repeat. Upgrade all workers before sharing these checkpoints with them.
+
+Treat stored messages, steps and streamed deltas as provisional. Wait for `collect()` and check `status` before treating an answer as accepted. Each model request emits its own `agent-step-start`. The agent publishes step details after output checks. Failed runs and pending terminal responses are excluded from memory saves.
+
+Pass the original scope when reading a run in a shared store. Control-plane methods accept `getRun(runId, scope)`, `getTrace(runId, scope)` and `getRunTree(runId, scope)`. Standalone helpers accept `createAgentRunTreeSnapshot(store, runId, scope)` and `createHierarchicalAgentTrace(store, runId, traceOptions, scope)`.
+
+For a batch of approval requests, each successful `resumeApproval()` saves the decision with a revision check. The run stays in `waiting_approval` until all decisions arrive. Supply `prepareStep` again when resuming dynamically selected tools. The runtime rebuilds the tool set for the pending step before execution. Use the absolute `step` to select tools consistently across invocations. Recovered calls count once toward the tool budget and keep their receipts on the originating step.
+
 ## Choose The Entry Point
 
 Use `Agent` for new agent code:

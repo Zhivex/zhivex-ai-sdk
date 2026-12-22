@@ -42,8 +42,12 @@ export const applyApprovalResponses = async (
   const pendingById = new Map(
     pendingApprovals.map((approval) => [approvalKey(approval.provider, approval.id), approval])
   );
+  const decisions = new Set<string>();
   for (const approval of approvals) {
-    const pending = pendingById.get(approvalKey(approval.provider, approval.approvalRequestId));
+    const key = approvalKey(approval.provider, approval.approvalRequestId);
+    if (decisions.has(key)) throw new ValidationError("Duplicate approval response.");
+    decisions.add(key);
+    const pending = pendingById.get(key);
     if (!pending) {
       throw new ValidationError(
         `Unknown approval request "${approval.approvalRequestId}" for provider "${approval.provider}".`

@@ -1,7 +1,7 @@
 import { AgentCancellationError, assertAgentNotCancelled, cancellationAfterFailure } from "./cancellation-intent.js";
 import { hasDisabledMemory, withoutInvocationMemory } from "./memory.js";
 import { createAgentBudgetCoordinator, assertAgentTokenReservation } from "../agent-budget-coordinator.js";
-import { childStateObserver, loadFailureState, runCheckpoints, observeChildState, projectChildRun, reconcileChildRuns, upsertChildRun } from "./children.js";
+import { childStateObserver, failureCheckpoint, runCheckpoints, observeChildState, projectChildRun, reconcileChildRuns, upsertChildRun } from "./children.js";
 import {
   createRunViewSink,
   runViewSink,
@@ -12,6 +12,7 @@ import {
   createHash
 } from "node:crypto";
 import {
+  getAgentApprovalRequestFromPart,
   getAgentApprovalRequests
 } from "../agent-approval.js";
 import {
@@ -36,6 +37,7 @@ import {
   streamText
 } from "../generate-text.js";
 import {
+  getTextFromMessages,
   isCallableToolDefinition,
   serializeJsonValue
 } from "../messages.js";
@@ -53,11 +55,9 @@ import {
   z
 } from "zod";
 import type {
-  AgentCompactionRecord,
   AgentApprovalRequest,
   AgentDefinition,
   AgentExecutionEnvironmentSession,
-  AgentGuardrailTrigger,
   AgentRunInput,
   AgentRunOutput,
   AgentRunState,
@@ -68,6 +68,8 @@ import type {
   AgentStreamResult,
   CreateSubAgentToolOptions,
   GenerateTextOptions,
+  GenerateTextOutput,
+  ToolSet,
   JsonValue,
   LanguageModel,
   ModelMessage,
@@ -76,7 +78,6 @@ import type {
   ToolDefinition
 } from "../types.js";
 import {
-  approvalsFromEvents,
   cloneMetadata,
   cloneState,
   createFailedState,
@@ -96,7 +97,6 @@ import {
   acquireAgentExecutionLease,
   createAgentAbortContext,
   resolveRunPolicy,
-  type AgentExecutionLeaseContext,
   withAgentPolicyTimeout
 } from "./lifecycle.js";
 import {
@@ -105,10 +105,9 @@ import {
   persistFailureState,
   persistState
 } from "./state.js";
-import { resolveStepCeiling } from "../loop-controls.js";
-import { validateMaxSteps } from "../validate-max-steps.js";
 import {
   resolveContext,
+  resolveAgentStepCeiling,
   initializePendingMemory
 } from "./context.js";
 import {
@@ -135,21 +134,6 @@ import {
 import {
   compactAgentMessages
 } from "./compaction.js";
-
-/** Same precedence as the agent context helper. Not a public export. */
-const resolveAgentStepCeiling = (
-  input: {
-    maxSteps?: number | "unlimited";
-    stopWhen?: Parameters<typeof resolveStepCeiling>[0]["stopWhen"];
-    state?: { maxSteps?: number | "unlimited" };
-  },
-  agentMaxSteps: number | "unlimited" | undefined
-) => {
-  if (input.maxSteps !== undefined) return validateMaxSteps(input.maxSteps);
-  if (input.state?.maxSteps !== undefined) return validateMaxSteps(input.state.maxSteps);
-  if (agentMaxSteps !== undefined) return validateMaxSteps(agentMaxSteps);
-  return resolveStepCeiling({ stopWhen: input.stopWhen });
-};
 
 /** Complete receipts may settle a failed call; an uncertain prefix never frees
  * its allocation. Settlement errors cannot replace the original provider failure. */
@@ -411,7 +395,7 @@ const createGenerateOptions = <
   context: TContext | undefined,
   executionEnvironmentSession: AgentExecutionEnvironmentSession<TContext> | undefined,
   abortSignal: AbortSignal | undefined = input.abortSignal,
-  onCompaction?: (record: AgentCompactionRecord) => void | Promise<void>
+  publish?: AgentStreamSink["publish"]
 ): GenerateTextOptions<TModel, TContext> => {
   const tools = { ...(toToolSet(input.tools ?? agent.tools) ?? {}) };
   state.childRuns ??= [];
@@ -467,17 +451,28 @@ const createGenerateOptions = <
     }
     tools[subagentTool.name] = subagentTool;
   }
-  for (const [name, tool] of Object.entries(tools)) {
-    if (isCallableToolDefinition(tool)) {
-      const environmentTool = executionEnvironmentSession
-        ? wrapToolWithExecutionEnvironment(tool, executionEnvironmentSession)
-        : tool;
-      tools[name] = tool.metadata?.type === "subagent"
-        ? environmentTool
-        : wrapToolWithJournal(agent, state, environmentTool);
+  // A step can replace the tool collection or return previously prepared tools.
+  // Cache by definition for this invocation only, including the wrapped identity.
+  const preparedTools = new WeakMap<ToolDefinition, ToolDefinition>();
+  const prepareTools = (set: ToolSet): ToolSet => {
+    for (const [name, tool] of Object.entries(set)) {
+      if (!isCallableToolDefinition(tool)) continue;
+      let wrapped = preparedTools.get(tool);
+      if (!wrapped) {
+        const environmentTool = executionEnvironmentSession
+          ? wrapToolWithExecutionEnvironment(tool, executionEnvironmentSession)
+          : tool;
+        wrapped = tool.metadata?.type === "subagent"
+          ? environmentTool
+          : wrapToolWithJournal(agent, state, environmentTool);
+        preparedTools.set(tool, wrapped);
+        preparedTools.set(wrapped, wrapped);
+      }
+      set[name] = wrapped;
     }
-  }
-  const finalTools = Object.keys(tools).length ? tools : undefined;
+    return set;
+  };
+  const finalTools = Object.keys(tools).length ? prepareTools(tools) : undefined;
   const budget = input.policy?.budget ?? agent.policy?.budget;
   const runPolicy = resolveRunPolicy(agent, input) ?? {};
   const coordinator = runPolicy.budgetCoordinator;
@@ -653,7 +648,7 @@ const createGenerateOptions = <
           state.compactions = checkpointState.compactions;
           await persistState(agent, checkpointState, runPolicy, state);
           state.revision = checkpointState.revision;
-          await onCompaction?.(compacted.record);
+          await publish?.({ type: "agent-compaction", compaction: compacted.record });
           return compacted.messages;
         }
       : undefined,
@@ -678,6 +673,7 @@ const createGenerateOptions = <
         }
       }
 
+      await publish?.({ type: "agent-step-start", stepIndex: step });
       if (coordinator) {
         primaryReservationId = `model:${state.runId}:${step}`;
         await coordinator.reserve(primaryReservationId, runPolicy.modelReservation!);
@@ -726,13 +722,14 @@ const createGenerateOptions = <
         ...checkpointState,
         provider: state.provider,
         modelId: state.modelId,
-        status: approvals.length ? "waiting_approval" : toolCalls.length ? "running" : "completed",
+        status: approvals.length ? "waiting_approval" : "running",
+        pendingOutputFromStep: !approvals.length && !toolCalls.length ? state.currentStep + 1 : undefined,
         messages: [...request.messages, ...responseSnapshot.messages,
           ...(failedToolResults ?? []).map(toolResult => ({ role: "tool" as const, parts: [{ type: "tool-result" as const, toolResult }] }))],
         toolResults: [...checkpointState.toolResults, ...(failedToolResults ?? [])],
         steps: [...checkpointState.steps.filter((existing) => existing.index !== step), checkpointStep],
         currentStep: step,
-        outputText: response.text ?? checkpointState.outputText,
+        outputText: toolCalls.length || approvals.length ? response.text ?? checkpointState.outputText : "",
         finishReason: response.finishReason,
         providerFinishReason: response.providerFinishReason,
         usage: aggregateTokenUsage([checkpointState.usage, response.usage]),
@@ -750,11 +747,20 @@ const createGenerateOptions = <
       }
       if (failedToolResults) Object.assign(state, checkpointState);
     },
-    onToolExecutionComplete: async ({ toolResults }) => {
+    onToolExecutionComplete: async ({ step, toolResults }) => {
       liveToolResults.push(...toolResults);
       const lastStep = checkpointState.steps.at(-1);
       if (lastStep) {
         lastStep.toolResults = [...lastStep.toolResults, ...toolResults];
+        if (step === state.currentStep && step > 0) {
+          // Recovered receipts belong to the suspended step, before any new
+          // provider calls. A second suspension can still leave a partial batch.
+          const ids = new Set(lastStep.toolResults.map(result => result.toolCallId));
+          if (lastStep.response?.messages.every(message => message.parts.every(part =>
+            part.type !== "tool-call" || ids.has(part.toolCall.id)))) lastStep.status = "completed";
+          state.steps[step - 1] = lastStep;
+          state.toolResults.push(...toolResults);
+        }
       }
       checkpointState = {
         ...checkpointState,
@@ -780,7 +786,11 @@ const createGenerateOptions = <
     onBeforeToolExecution: async ({ step, toolCalls }) => {
       await assertAgentNotCancelled(agent.store, checkpointState);
       if (budget) {
-        reservedToolCalls += toolCalls.length;
+        // Already checkpointed calls count towards consumption on resume.
+        const recorded = step === state.currentStep ? state.steps.at(-1)?.response?.messages : undefined;
+        const existing = new Set(recorded?.flatMap(message => message.parts.flatMap(part =>
+          part.type === "tool-call" ? [part.toolCall.id] : [])));
+        reservedToolCalls += toolCalls.filter(call => !existing.has(call.id)).length;
         const trigger = evaluateAgentBudgetPreflight({ ...state, usage: liveUsage, toolResults: liveToolResults }, budget, {
           operation: "tool",
           requiredToolCalls: reservedToolCalls
@@ -811,7 +821,11 @@ const createGenerateOptions = <
     seed: input.seed,
     stopSequences: input.stopSequences,
     stopWhen: input.stopWhen,
-    prepareStep: input.prepareStep,
+    prepareStep: input.prepareStep ? async info => {
+      const prepared = await input.prepareStep!(info);
+      const replacements = toToolSet(prepared?.tools);
+      return replacements ? { ...prepared, tools: prepareTools(replacements) } : prepared;
+    } : undefined,
     activeTools: input.activeTools,
     maxTokens,
     reasoning: input.reasoning ?? agent.reasoning,
@@ -835,18 +849,46 @@ const createGenerateOptions = <
   };
 };
 
-const emptyAsyncIterable = async function* () {
-  return;
+interface AgentStreamSink {
+  publish(event: AgentStreamEvent, terminal?: boolean): Promise<void>;
+  text(source: AsyncIterable<string>): void;
+  approvalEmitted: boolean;
+}
+
+const generateAgentResponse = async <TModel extends LanguageModel, TContext>(
+  agent: AgentDefinition<TModel>,
+  state: AgentRunState,
+  options: GenerateTextOptions<TModel, TContext>,
+  stream?: AgentStreamSink
+): Promise<GenerateTextOutput> => {
+  if (!stream) return generateText(options);
+  const streamResult = streamText(options);
+  stream.text(streamResult.textStream);
+  for await (const event of streamResult.eventStream) {
+    await stream.publish(event);
+
+    const approval = event.type === "tool-approval-request" ? event.approval
+      : event.type === "provider-data" ? getAgentApprovalRequestFromPart(event) : undefined;
+    if (approval) {
+      stream.approvalEmitted = true;
+      await stream.publish({ type: "agent-approval-request", approval });
+      await emitTelemetryEvent(agent, {
+        type: "approval-request", runId: state.runId, agentId: state.agentId, approval
+      });
+    }
+  }
+  return streamResult.collect();
 };
 
-export const runAgent = async <
+const executeAgent = async <
   TModel extends LanguageModel,
   TContext = unknown,
   TOutput = unknown,
   TContextInput = TContext
 >(
   agent: AgentDefinition<TModel, TContext, TOutput, TContextInput>,
-  input: AgentRunInput<TModel, TContext, NoInfer<TContextInput>> = {}
+  input: AgentRunInput<TModel, TContext, NoInfer<TContextInput>>,
+  stream?: AgentStreamSink
 ): Promise<AgentRunOutput<TOutput>> => {
   if (input.memory === false || input.state?.memory === false || hasDisabledMemory(agent)) {
     input = { ...input, memory: false };
@@ -876,235 +918,215 @@ export const runAgent = async <
     resolveAgentStepCeiling(input, agent.maxSteps)
   );
 
-  try {
-  const context = await resolveContext(agent, invocationInput);
-  if (context.state.memory === false) agent = withoutInvocationMemory(agent);
-  await reconcileChildRuns(context.state, agent.store);
-  observeChildState(agent, context.state);
-  const currentStatus = normalizeApprovalStatus(context.state.status);
-  if (!context.fresh && currentStatus === "failed" && input.idempotencyKey && childStateObserver in agent) {
-    throw new Error(context.state.error?.message ?? "Subagent previously failed.");
-  }
   const policy = resolveRunPolicy(agent, input);
-
-  if (
-    currentStatus === "completed" ||
-    currentStatus === "cancelled" ||
-    currentStatus === "cancel_requested" ||
-    currentStatus === "timed_out"
-  ) {
-    context.state.status = currentStatus;
-    invocationStatus = currentStatus;
-    return returnInvocationOutput(toOutput(context.state));
-  }
-
-  if (currentStatus === "waiting_approval" && context.state.pendingApprovals.length > 0) {
-    context.state.status = currentStatus;
-    invocationStatus = currentStatus;
-    return returnInvocationOutput(toOutput(context.state));
-  }
-
-  const supportsLeases = Boolean(
-    agent.store?.acquireLease && agent.store.renewLease && agent.store.releaseLease
-  );
-  if (!context.fresh && currentStatus === "running" && !supportsLeases) {
-    invocationStatus = currentStatus;
-    return returnInvocationOutput(toOutput(context.state));
-  }
-
-  const freshRequiresExistingClaim = context.fresh && Boolean(context.state.idempotencyKey);
-  if (context.fresh && !freshRequiresExistingClaim) {
-    if (!await claimAgentExecution(agent, context.state)) return returnInvocationOutput(toOutput(context.state));
-  }
-  const executionLease = await acquireAgentExecutionLease(agent, context.state, policy);
-  if (!executionLease) {
-    if (input.state) {
-      throw new ConflictError(`Agent run "${context.state.runId}" is already owned by another worker.`);
-    }
-    const activeState = await agent.store?.load(context.state.runId, context.state.scope);
-    const outputState = activeState ? normalizeAgentRunState(activeState) : context.state;
-    invocationStatus = outputState.status;
-    return returnInvocationOutput(toOutput(outputState));
-  }
-  let initializingMemory = false;
   try {
-    if (!context.fresh || freshRequiresExistingClaim) {
-      if (!await claimAgentExecution(agent, context.state)) {
-        await executionLease.release();
-        return returnInvocationOutput(toOutput(context.state));
+    const context = await resolveContext(agent, invocationInput);
+    if (context.state.memory === false) agent = withoutInvocationMemory(agent);
+    await reconcileChildRuns(context.state, agent.store);
+    observeChildState(agent, context.state);
+    const currentStatus = normalizeApprovalStatus(context.state.status);
+    // Only an interrupted finalization may reuse the terminal receipt.
+    if (currentStatus !== "running") delete context.state.pendingOutputFromStep;
+    if (!context.fresh && currentStatus === "failed" && input.idempotencyKey && childStateObserver in agent) {
+      throw new Error(context.state.error?.message ?? "Subagent previously failed.");
+    }
+
+    if (
+      currentStatus === "completed" ||
+      currentStatus === "cancelled" ||
+      currentStatus === "cancel_requested" ||
+      currentStatus === "timed_out"
+    ) {
+      context.state.status = currentStatus;
+      return returnInvocationOutput(toOutput(context.state));
+    }
+
+    if (currentStatus === "waiting_approval" && context.state.pendingApprovals.length > 0) {
+      context.state.status = currentStatus;
+      if (input.approvals?.length) {
+        // Consume each decision atomically even while the rest of the batch waits.
+        await persistState(agent, context.state, policy);
       }
+      return returnInvocationOutput(toOutput(context.state));
     }
-    if (context.state.memoryInitialization === "pending") {
-      initializingMemory = true;
-      const prepared = await initializePendingMemory(agent, context.state);
-      context.messages = prepared.messages;
-      context.memoryMessages = prepared.memoryMessages;
-      // Persist the initialized context before model execution or another retry.
-      if (!await claimAgentExecution(agent, context.state)) {
-        await executionLease.release();
-        return returnInvocationOutput(toOutput(context.state));
+
+    const supportsLeases = Boolean(
+      agent.store?.acquireLease && agent.store.renewLease && agent.store.releaseLease
+    );
+    if (!context.fresh && currentStatus === "running" && !supportsLeases) {
+      return returnInvocationOutput(toOutput(context.state));
+    }
+
+    const freshRequiresExistingClaim = context.fresh && Boolean(context.state.idempotencyKey);
+    if (context.fresh && !freshRequiresExistingClaim) {
+      if (!await claimAgentExecution(agent, context.state, policy)) return returnInvocationOutput(toOutput(context.state));
+    }
+    const executionLease = await acquireAgentExecutionLease(agent, context.state, policy);
+    if (!executionLease) {
+      if (input.state) {
+        throw new ConflictError(`Agent run "${context.state.runId}" is already owned by another worker.`);
       }
+      const activeState = await agent.store?.load(context.state.runId, context.state.scope);
+      const outputState = activeState ? normalizeAgentRunState(activeState) : context.state;
+      return returnInvocationOutput(toOutput(outputState));
     }
-    await emitRunStartTelemetry(agent, context.state, context.memoryMessages, input.approvals, invocationStartedAt);
-  } catch (error) {
-    const cancelled = initializingMemory ? await cancellationAfterFailure(agent.store, context.state) : undefined;
-    if (cancelled) {
-      await executionLease.release();
-      return returnInvocationOutput(toOutput(cancelled));
-    }
-    if (initializingMemory && context.state.memoryInitialization === "pending" && !executionLease.leaseLost()) {
-      try {
-        await persistFailureState({ ...agent, memory: undefined }, createFailedState(context.state, error), policy);
-      } catch { /* Preserve the original initialization error. */ }
-    }
-    await executionLease.release();
-    throw error;
-  }
-
-  if (context.remainingSteps === 0) {
-    const state = createFailedState(context.state, "Agent exhausted maxSteps before reaching a terminal response.");
-    await persistState(agent, state, policy);
-    await emitRunFinishTelemetry(agent, state);
-    await executionLease.release();
-    return returnInvocationOutput(toOutput(state));
-  }
-
-  let inputGuardrail: AgentGuardrailTrigger | undefined;
-  try {
-    inputGuardrail = await runGuardrails(agent, context.state, "input", agent.inputGuardrails, () => ({
-      runId: context.state.runId,
-      agentId: context.state.agentId,
-      context: context.context,
-      state: cloneState(context.state),
-      messages: context.messages,
-      metadata: context.state.metadata
-    }));
-  } catch (error) {
-    await executionLease.release();
-    throw error;
-  }
-  if (inputGuardrail) {
-    const failedState = applyGuardrailFailure(context.state, "input", inputGuardrail);
-    await persistState(agent, failedState, policy);
-    await emitRunFinishTelemetry(agent, failedState);
-    await executionLease.release();
-    return returnInvocationOutput(toOutput(failedState));
-  }
-
-  const abortContext = createAgentAbortContext(input.abortSignal, policy, executionLease.signal);
-  let executionEnvironmentSession: AgentExecutionEnvironmentSession<TContext> | undefined;
-  let executionEnvironmentStatus: AgentStatus = "failed";
-  let executionEnvironmentError: { message: string } | undefined;
-  try {
-    executionEnvironmentSession = await acquireExecutionEnvironment(
-      context.executionEnvironment,
-      context.state,
-      context.context,
-      abortContext.signal
-    );
-  } catch (error) {
-    abortContext.cleanup();
-    await executionLease.release();
-    throw error;
-  }
-
-  try {
-    const result = await withAgentTelemetryRunContext(
-      agent,
-      context.state.runId,
-      () => withAgentPolicyTimeout(
-        generateText(
-          createGenerateOptions(
-            agent,
-            context.state,
-            input,
-            context.messages,
-            context.remainingSteps,
-            context.context,
-            executionEnvironmentSession,
-            abortContext.signal
-          )
-        ),
-        abortContext
-      )
-    );
-    const cancelled = executionLease.cancelledState();
-    if (cancelled) {
-      executionEnvironmentStatus = cancelled.status;
-      await emitRunFinishTelemetry(agent, cancelled);
-      return returnInvocationOutput(toOutput(cancelled));
-    }
-    if (executionLease.leaseLost()) {
-      throw new ConflictError(`Agent run "${context.state.runId}" lost its worker lease.`);
-    }
-    const newSteps = mapSteps(result.steps, context.state.currentStep, result.toolResults);
-    let output = finalizeState(agent, context.state, result, newSteps, result.toolResults);
-    // Failure recovery must retain terminal guardrail transformations too.
-    runCheckpoints.set(context.state, output.state);
-
-    const outputGuardrail = await runGuardrails(agent, output.state, "output", agent.outputGuardrails, () => ({
-      runId: output.state.runId,
-      agentId: output.state.agentId,
-      context: context.context,
-      state: cloneState(output.state),
-      output,
-      metadata: output.state.metadata
-    }));
-    if (outputGuardrail) {
-      output = toOutput(applyGuardrailFailure(output.state, "output", outputGuardrail));
-    }
-
-    await emitFinalizedStepTelemetry(agent, output.state, newSteps);
-    await emitApprovalTelemetry(agent, output.state, [
-      ...(result.approvalRequests ?? []),
-      ...approvalsFromEvents(newSteps.flatMap((step) => step.response?.messages ?? []))
-    ]);
-    await persistState(agent, output.state, policy);
-    await assertAgentNotCancelled(agent.store, output.state);
-    output.taskOutcome = output.state.taskOutcome;
-    await emitRunFinishTelemetry(agent, output.state);
-
-    executionEnvironmentStatus = output.status;
-    return returnInvocationOutput(output);
-  } catch (error) {
-    executionEnvironmentError = {
-      message: error instanceof Error ? error.message : String(error)
+    let session: AgentExecutionEnvironmentSession<TContext> | undefined;
+    let executionError: Error | undefined;
+    let releaseStatus: AgentStatus = "failed";
+    const finish = async (state: AgentRunState, error?: Error) => {
+      releaseStatus = state.status;
+      await emitRunFinishTelemetry(agent, state);
+      if (error) await stream?.publish({ type: "error", error }, true);
+      await stream?.publish({ type: "agent-run-finish", status: state.status, state }, true);
+      return returnInvocationOutput(toOutput<TOutput>(state));
     };
-    let cancelled = error instanceof AgentCancellationError ? error.state : executionLease.cancelledState() ?? await cancellationAfterFailure(agent.store, context.state);
-    if (cancelled) {
-      cancelled = await persistCancelledProviderReceipt(agent, context.state, cancelled, error, policy);
-      executionEnvironmentStatus = cancelled.status;
-      await emitRunFinishTelemetry(agent, cancelled);
-      return returnInvocationOutput(toOutput(cancelled));
-    }
-    if (executionLease.leaseLost()) {
-      throw new ConflictError(`Agent run "${context.state.runId}" lost its worker lease.`);
-    }
-    if (error instanceof AgentPolicyTimeoutError || abortContext.isTimedOut()) {
-      const status = policy?.onTimeout === "cancel-requested" ? "cancel_requested" : "timed_out";
-      const message = error instanceof Error ? error.message : `Agent run timed out after ${policy?.timeoutMs}ms.`;
-      const durableState = await loadFailureState(context.state, agent.store);
-      const timedOutState = createTerminalState(durableState, status, message);
-      await persistState(agent, timedOutState, policy);
-      await emitRunFinishTelemetry(agent, timedOutState);
-      executionEnvironmentStatus = timedOutState.status;
-      return returnInvocationOutput(toOutput(timedOutState));
-    }
 
-    const durableState = await loadFailureState(context.state, agent.store);
-    const failedState = createFailedState(durableState, error);
-    await settleFailedProviderRequest(policy, durableState, error);
-    try { await persistFailureState(agent, failedState, policy); } catch { /* preserve primary error */ }
-    await emitRunFinishTelemetry(agent, failedState);
-    executionEnvironmentStatus = failedState.status;
-    throw error;
-  } finally {
-    await executionEnvironmentSession?.release?.({
-      status: executionEnvironmentStatus,
-      error: executionEnvironmentError
-    });
-    await executionLease.release();
-  }
+    try {
+      if (!context.fresh || freshRequiresExistingClaim) {
+        if (!await claimAgentExecution(agent, context.state, policy)) return returnInvocationOutput(toOutput(context.state));
+      }
+      if (context.state.memoryInitialization === "pending") {
+        const prepared = await initializePendingMemory(agent, context.state);
+        context.messages = prepared.messages;
+        context.memoryMessages = prepared.memoryMessages;
+        if (!await claimAgentExecution(agent, context.state, policy)) return returnInvocationOutput(toOutput(context.state));
+      }
+      await emitRunStartTelemetry(agent, context.state, context.memoryMessages, input.approvals, invocationStartedAt);
+      const pendingOutput = context.state.pendingOutputFromStep;
+      if (context.remainingSteps === 0 && pendingOutput === undefined) {
+        const failed = createFailedState(context.state, "Agent exhausted maxSteps before reaching a terminal response.");
+        await persistState(agent, failed, policy);
+        return await finish(failed);
+      }
+
+      if (pendingOutput === undefined) {
+        const trigger = await runGuardrails(agent, context.state, "input", agent.inputGuardrails, () => ({
+          runId: context.state.runId,
+          agentId: context.state.agentId,
+          context: context.context,
+          state: cloneState(context.state),
+          messages: context.messages,
+          metadata: context.state.metadata
+        }));
+        if (trigger) {
+          const failed = applyGuardrailFailure(context.state, "input", trigger);
+          await persistState(agent, failed, policy);
+          return await finish(failed, new GuardrailTriggeredError("input", failed.error!.message, { metadata: trigger.metadata }));
+        }
+      }
+
+      await stream?.publish({
+        type: "agent-run-start",
+        currentStep: pendingOutput ?? context.state.currentStep + 1,
+        maxSteps: context.state.maxSteps
+      });
+      for (const approval of input.approvals ?? []) {
+        await stream?.publish({ type: "agent-approval-resolved", approval });
+      }
+
+      const priorResults = context.state.toolResults.length;
+      let result: GenerateTextOutput;
+      if (pendingOutput !== undefined) {
+        // A worker exited after the terminal receipt. Reuse the paid response,
+        // including at the step ceiling, without appending usage or steps again.
+        result = {
+          text: getTextFromMessages(context.state.steps.slice(pendingOutput - 1).flatMap(step => step.response?.messages ?? [])),
+          messages: context.state.messages,
+          steps: [],
+          toolResults: [],
+          finishReason: context.state.finishReason,
+          providerFinishReason: context.state.providerFinishReason
+        };
+      } else {
+        const abort = createAgentAbortContext(input.abortSignal, policy, executionLease.signal);
+        const generate = async () => {
+          const acquired = await acquireExecutionEnvironment(
+            context.executionEnvironment, context.state, context.context, abort.signal
+          );
+          if (abort.isTimedOut()) {
+            await acquired?.release?.({ status: policy?.onTimeout === "cancel-requested" ? "cancel_requested" : "timed_out" });
+            throw new AgentPolicyTimeoutError(policy!.timeoutMs!);
+          }
+          session = acquired;
+          if (session) abort.signal?.throwIfAborted();
+          const options = createGenerateOptions(
+            agent, context.state, input, context.messages, context.remainingSteps,
+            context.context, session, abort.signal, stream?.publish
+          );
+          return withAgentTelemetryRunContext(agent, context.state.runId,
+            () => generateAgentResponse(agent, context.state, options, stream));
+        };
+        // Observe timeout and acquisition together, even if acquire ignores abort.
+        result = await withAgentPolicyTimeout(generate(), abort);
+      }
+      const cancelled = executionLease.cancelledState();
+      if (cancelled) return await finish(cancelled);
+      if (executionLease.leaseLost()) throw new ConflictError(`Agent run "${context.state.runId}" lost its worker lease.`);
+
+      const recovered = context.state.toolResults.length - priorResults;
+      const newResults = result.toolResults.slice(recovered);
+      const steps = mapSteps(result.steps, context.state.currentStep, newResults);
+      const output = finalizeState(agent, context.state, result, steps, newResults);
+      runCheckpoints.set(context.state, output.state);
+      const trigger = await runGuardrails(agent, output.state, "output", agent.outputGuardrails, () => ({
+        runId: output.state.runId,
+        agentId: output.state.agentId,
+        context: context.context,
+        state: cloneState(output.state),
+        output,
+        metadata: output.state.metadata
+      }));
+      const finalState = trigger ? applyGuardrailFailure(output.state, "output", trigger) : output.state;
+      for (const step of steps) await stream?.publish({ type: "agent-step-finish", step });
+      await emitFinalizedStepTelemetry(agent, finalState, steps);
+      if (!stream?.approvalEmitted) await emitApprovalTelemetry(agent, finalState, finalState.pendingApprovals);
+      await persistState(agent, finalState, policy);
+      await assertAgentNotCancelled(agent.store, finalState);
+      return await finish(finalState, trigger
+        ? new GuardrailTriggeredError("output", finalState.error!.message, { metadata: trigger.metadata })
+        : undefined);
+    } catch (error) {
+      executionError = error instanceof Error ? error : new Error(String(error));
+      const cancelled = error instanceof AgentCancellationError ? error.state
+        : executionLease.cancelledState() ?? await cancellationAfterFailure(agent.store, context.state);
+      if (cancelled) return await finish(await persistCancelledProviderReceipt(agent, context.state, cancelled, error, policy));
+      if (executionLease.leaseLost()) throw new ConflictError(`Agent run "${context.state.runId}" lost its worker lease.`);
+      const checkpoint = failureCheckpoint(context.state);
+      if (error instanceof ConflictError && agent.store) {
+        // Never report a stale worker as the terminal writer.
+        const current = await agent.store.load(checkpoint.runId, checkpoint.scope);
+        if (current && current.revision !== checkpoint.revision) throw error;
+      }
+      if (error instanceof AgentPolicyTimeoutError) {
+        const status = policy?.onTimeout === "cancel-requested" ? "cancel_requested" : "timed_out";
+        const timedOut = createTerminalState(checkpoint, status, error.message);
+        await persistState(agent, timedOut, policy);
+        return await finish(timedOut, error);
+      }
+      const failed = createFailedState(checkpoint, error);
+      delete failed.pendingOutputFromStep;
+      await settleFailedProviderRequest(policy, checkpoint, error);
+      try {
+        await persistFailureState(context.state.memoryInitialization ? { ...agent, memory: undefined } : agent, failed, policy);
+      } catch { /* A stale revision cannot be used to overwrite the winning worker. */ }
+      await finish(failed, executionError);
+      throw error;
+    } finally {
+      try {
+        await session?.release?.({
+          status: releaseStatus,
+          error: executionError ? { message: executionError.message } : undefined
+        });
+      } catch (cleanupError) {
+        if (!executionError) throw cleanupError;
+      } finally {
+        try {
+          await executionLease.release();
+        } catch (leaseError) {
+          if (!executionError) throw leaseError;
+        }
+      }
+    }
   } catch (error) {
     invocationStatus = "failed";
     invocationError = error instanceof Error ? error : new Error(String(error));
@@ -1113,6 +1135,16 @@ export const runAgent = async <
     await emitInvocationFinishTelemetry(agent, telemetryRunId, invocationStatus, invocationError);
   }
 };
+
+export const runAgent = async <
+  TModel extends LanguageModel,
+  TContext = unknown,
+  TOutput = unknown,
+  TContextInput = TContext
+>(
+  agent: AgentDefinition<TModel, TContext, TOutput, TContextInput>,
+  input: AgentRunInput<TModel, TContext, NoInfer<TContextInput>> = {}
+): Promise<AgentRunOutput<TOutput>> => executeAgent(agent, input);
 
 export const streamAgent = <
   TModel extends LanguageModel,
@@ -1123,15 +1155,6 @@ export const streamAgent = <
   agent: AgentDefinition<TModel, TContext, TOutput, TContextInput>,
   input: AgentRunInput<TModel, TContext, NoInfer<TContextInput>> = {}
 ): AgentStreamResult<TOutput> => {
-  if (input.memory === false || input.state?.memory === false || hasDisabledMemory(agent)) {
-    input = { ...input, memory: false };
-    agent = withoutInvocationMemory(agent);
-  }
-  const invocationStartedAt = Date.now();
-  const telemetryRunId = input.runId ?? input.state?.runId ?? randomId("run");
-  const invocationInput = input.runId || input.state
-    ? input
-    : { ...input, runId: telemetryRunId };
   const policy = resolveRunPolicy(agent, input);
   const broadcast = new BoundedReplayBroadcast<AgentStreamEvent>({
     ...(input.streamBuffer ?? agent.streamBuffer),
@@ -1141,6 +1164,7 @@ export const streamAgent = <
   const pendingViews = new Map<string, import("../types.js").AgentRunView>();
   const publish = async (event: AgentStreamEvent, terminal = false) => {
     await broadcast.publish(event, { terminal });
+    if (event.type === "agent-run-finish") broadcast.close();
     if (event.type === "agent-run-start") {
       viewReady = true;
       for (const run of pendingViews.values()) await broadcast.publish({ type: "agent-run-update", run });
@@ -1155,463 +1179,27 @@ export const streamAgent = <
       await publish({ type: "agent-run-update", run });
     })
   } as typeof agent;
-  let activeLease: AgentExecutionLeaseContext | undefined;
-  let activeExecutionEnvironment: AgentExecutionEnvironmentSession<TContext> | undefined;
-  let invocationFinishPromise: Promise<void> | undefined;
-  const finishInvocation = (status: AgentStatus, error?: Error) => {
-    invocationFinishPromise ??= emitInvocationFinishTelemetry(agent, telemetryRunId, status, error);
-    return invocationFinishPromise;
-  };
-
-  const runner = (async () => {
-    await emitInvocationStartTelemetry(
-      agent,
-      telemetryRunId,
-      invocationStartedAt,
-      resolveAgentStepCeiling(input, agent.maxSteps)
-    );
-    const context = await resolveContext(agent, invocationInput);
-    if (context.state.memory === false) agent = withoutInvocationMemory(agent);
-    await reconcileChildRuns(context.state, agent.store);
-    observeChildState(agent, context.state);
-    const currentStatus = normalizeApprovalStatus(context.state.status);
-
-    const supportsLeases = Boolean(
-      agent.store?.acquireLease && agent.store.renewLease && agent.store.releaseLease
-    );
-    if (!context.fresh && currentStatus === "running" && !supportsLeases) {
-      broadcast.close();
-      await finishInvocation(currentStatus);
-      return {
-        output: toOutput(context.state),
-        textStream: emptyAsyncIterable()
-      };
-    }
-
-    if (
-      currentStatus === "completed" ||
-      currentStatus === "cancelled" ||
-      currentStatus === "cancel_requested" ||
-      currentStatus === "timed_out"
-    ) {
-      context.state.status = currentStatus;
-      broadcast.close();
-      await finishInvocation(currentStatus);
-      return {
-        output: toOutput(context.state),
-        textStream: emptyAsyncIterable()
-      };
-    }
-
-    if (currentStatus === "waiting_approval" && context.state.pendingApprovals.length > 0) {
-      context.state.status = currentStatus;
-      broadcast.close();
-      await finishInvocation(currentStatus);
-      return {
-        output: toOutput(context.state),
-        textStream: emptyAsyncIterable()
-      };
-    }
-
-    const freshRequiresExistingClaim = context.fresh && Boolean(context.state.idempotencyKey);
-    if (context.fresh && !freshRequiresExistingClaim) {
-      if (!await claimAgentExecution(agent, context.state)) {
-        broadcast.close(); await finishInvocation(context.state.status);
-        return { output: toOutput(context.state), textStream: emptyAsyncIterable() };
-      }
-    }
-    const executionLease = await acquireAgentExecutionLease(agent, context.state, policy);
-    if (!executionLease) {
-      if (input.state) {
-        throw new ConflictError(`Agent run "${context.state.runId}" is already owned by another worker.`);
-      }
-      const activeState = await agent.store?.load(context.state.runId, context.state.scope);
-      broadcast.close();
-      const outputState = activeState ? normalizeAgentRunState(activeState) : context.state;
-      await finishInvocation(outputState.status);
-      return {
-        output: toOutput(outputState),
-        textStream: emptyAsyncIterable()
-      };
-    }
-    activeLease = executionLease;
-    let initializingMemory = false;
-    try {
-      if (!context.fresh || freshRequiresExistingClaim) {
-        if (!await claimAgentExecution(agent, context.state)) {
-          await executionLease.release(); broadcast.close(); await finishInvocation(context.state.status);
-          return { output: toOutput(context.state), textStream: emptyAsyncIterable() };
-        }
-      }
-      if (context.state.memoryInitialization === "pending") {
-        initializingMemory = true;
-        const prepared = await initializePendingMemory(agent, context.state);
-        context.messages = prepared.messages;
-        context.memoryMessages = prepared.memoryMessages;
-        // Persist the initialized context before model execution or another retry.
-        if (!await claimAgentExecution(agent, context.state)) {
-          await executionLease.release(); broadcast.close(); await finishInvocation(context.state.status);
-          return { output: toOutput(context.state), textStream: emptyAsyncIterable() };
-        }
-      }
-      await emitRunStartTelemetry(agent, context.state, context.memoryMessages, input.approvals, invocationStartedAt);
-    } catch (error) {
-      const cancelled = initializingMemory ? await cancellationAfterFailure(agent.store, context.state) : undefined;
-      if (cancelled) {
-        await executionLease.release(); broadcast.close(); await finishInvocation(cancelled.status);
-        return { output: toOutput(cancelled), textStream: emptyAsyncIterable() };
-      }
-      if (initializingMemory && context.state.memoryInitialization === "pending" && !executionLease.leaseLost()) {
-        try {
-          await persistFailureState({ ...agent, memory: undefined }, createFailedState(context.state, error), policy);
-        } catch { /* Preserve the original initialization error. */ }
-      }
-      await executionLease.release();
-      throw error;
-    }
-
-    if (context.remainingSteps === 0) {
-      const state = createFailedState(context.state, "Agent exhausted maxSteps before reaching a terminal response.");
-      await persistState(agent, state, policy);
-      await emitRunFinishTelemetry(agent, state);
-      await executionLease.release();
-      broadcast.close();
-      await finishInvocation(state.status);
-      return {
-        output: toOutput(state),
-        textStream: emptyAsyncIterable()
-      };
-    }
-
-    let inputGuardrail: AgentGuardrailTrigger | undefined;
-    try {
-      inputGuardrail = await runGuardrails(agent, context.state, "input", agent.inputGuardrails, () => ({
-        runId: context.state.runId,
-        agentId: context.state.agentId,
-        context: context.context,
-        state: cloneState(context.state),
-        messages: context.messages,
-        metadata: context.state.metadata
-      }));
-    } catch (error) {
-      await executionLease.release();
-      throw error;
-    }
-    if (inputGuardrail) {
-      const failedState = applyGuardrailFailure(context.state, "input", inputGuardrail);
-      await persistState(agent, failedState, policy);
-      await emitRunFinishTelemetry(agent, failedState);
-      await publish({
-        type: "error",
-        error: new GuardrailTriggeredError("input", failedState.error?.message ?? "Agent input guardrail triggered.", {
-          metadata: inputGuardrail.metadata
-        })
-      }, true);
-      await publish({
-        type: "agent-run-finish",
-        status: failedState.status,
-        state: failedState
-      }, true);
-      broadcast.close();
-      await executionLease.release();
-      await finishInvocation(failedState.status);
-      return {
-        output: toOutput(failedState),
-        textStream: emptyAsyncIterable()
-      };
-    }
-
-    await publish({
-      type: "agent-run-start",
-      currentStep: context.state.currentStep + 1,
-      maxSteps: context.state.maxSteps
-    });
-
-    for (const approval of input.approvals ?? []) {
-      await publish({
-        type: "agent-approval-resolved",
-        approval
-      });
-    }
-
-    await publish({
-      type: "agent-step-start",
-      stepIndex: context.state.currentStep + 1
-    });
-
-    const abortContext = createAgentAbortContext(input.abortSignal, policy, executionLease.signal);
-    let executionEnvironmentSession: AgentExecutionEnvironmentSession<TContext> | undefined;
-    try {
-      executionEnvironmentSession = await acquireExecutionEnvironment(
-        context.executionEnvironment,
-        context.state,
-        context.context,
-        abortContext.signal
-      );
-    } catch (error) {
-      abortContext.cleanup();
-      await executionLease.release();
-      throw error;
-    }
-    activeExecutionEnvironment = executionEnvironmentSession;
-    let executionEnvironmentStatus: AgentStatus = "failed";
-    let executionEnvironmentError: { message: string } | undefined;
-    let streamResult: ReturnType<typeof streamText>;
-    try {
-      streamResult = streamText(
-        createGenerateOptions(
-          agent,
-          context.state,
-          input,
-          context.messages,
-          context.remainingSteps,
-          context.context,
-          executionEnvironmentSession,
-          abortContext.signal,
-          async (record) => {
-            await publish({
-              type: "agent-compaction",
-              compaction: record
-            });
-          }
-        )
-      );
-    } catch (error) {
-      abortContext.cleanup();
-      executionEnvironmentError = {
-        message: error instanceof Error ? error.message : String(error)
-      };
-      await executionEnvironmentSession?.release?.({
-        status: "failed",
-        error: executionEnvironmentError
-      });
-      activeExecutionEnvironment = undefined;
-      await executionLease.release();
-      throw error;
-    }
-    const approvalRequests: AgentApprovalRequest[] = [];
-
-    const eventRelay = withAgentTelemetryRunContext(agent, context.state.runId, async () => {
-      for await (const event of streamResult.eventStream) {
-        await publish(event);
-
-        if (event.type === "tool-approval-request") {
-          approvalRequests.push(event.approval);
-          await publish({
-            type: "agent-approval-request",
-            approval: event.approval
-          });
-          await emitTelemetryEvent(agent, {
-            type: "approval-request",
-            runId: context.state.runId,
-            agentId: context.state.agentId,
-            approval: event.approval
-          });
-        }
-
-        if (
-          event.type === "provider-data" &&
-          typeof event.data === "object" &&
-          event.data !== null &&
-          !Array.isArray(event.data) &&
-          event.data.type === "mcp_approval_request" &&
-          typeof event.data.id === "string" &&
-          typeof event.data.name === "string" &&
-          typeof event.data.arguments === "string"
-        ) {
-          const approval = {
-            provider: event.provider,
-            id: event.data.id,
-            name: event.data.name,
-            arguments: event.data.arguments,
-            serverLabel: typeof event.data.server_label === "string" ? event.data.server_label : undefined,
-            rawData: event.data
-          } satisfies AgentApprovalRequest;
-          approvalRequests.push(approval);
-          await publish({
-            type: "agent-approval-request",
-            approval
-          });
-          await emitTelemetryEvent(agent, {
-            type: "approval-request",
-            runId: context.state.runId,
-            agentId: context.state.agentId,
-            approval
-          });
-        }
-      }
-    });
-
-    const output = (async () => {
-      try {
-        const final = await withAgentPolicyTimeout(
-          eventRelay.then(() => streamResult.collect()),
-          abortContext
-        );
-        const cancelled = executionLease.cancelledState();
-        if (cancelled) {
-          executionEnvironmentStatus = cancelled.status;
-          await emitRunFinishTelemetry(agent, cancelled);
-          await publish({
-            type: "agent-run-finish",
-            status: cancelled.status,
-            state: cancelled
-          }, true);
-          broadcast.close();
-          return toOutput(cancelled);
-        }
-        if (executionLease.leaseLost()) {
-          const conflict = new ConflictError(`Agent run "${context.state.runId}" lost its worker lease.`);
-          broadcast.fail(conflict);
-          throw conflict;
-        }
-        const newSteps = mapSteps(final.steps, context.state.currentStep, final.toolResults);
-        let result = finalizeState(agent, context.state, final, newSteps, final.toolResults);
-        runCheckpoints.set(context.state, result.state);
-
-        const outputGuardrail = await runGuardrails(agent, result.state, "output", agent.outputGuardrails, () => ({
-          runId: result.state.runId,
-          agentId: result.state.agentId,
-          context: context.context,
-          state: cloneState(result.state),
-          output: result,
-          metadata: result.state.metadata
-        }));
-        if (outputGuardrail) {
-          result = toOutput(applyGuardrailFailure(result.state, "output", outputGuardrail));
-          await publish({
-            type: "error",
-            error: new GuardrailTriggeredError(
-              "output",
-              result.state.error?.message ?? "Agent output guardrail triggered.",
-              { metadata: outputGuardrail.metadata }
-            )
-          }, true);
-        }
-
-        for (const step of newSteps) {
-          await publish({
-            type: "agent-step-finish",
-            step
-          });
-        }
-
-        await emitFinalizedStepTelemetry(agent, result.state, newSteps);
-        if (!approvalRequests.length) {
-          await emitApprovalTelemetry(agent, result.state, approvalsFromEvents(newSteps.flatMap((step) => step.response?.messages ?? [])));
-        }
-        await persistState(agent, result.state, policy);
-        await assertAgentNotCancelled(agent.store, result.state);
-        result.taskOutcome = result.state.taskOutcome;
-        await emitRunFinishTelemetry(agent, result.state);
-
-        await publish({
-          type: "agent-run-finish",
-          status: result.status,
-          state: result.state
-        }, true);
-        broadcast.close();
-        executionEnvironmentStatus = result.status;
-        return result;
-      } catch (error) {
-        executionEnvironmentError = {
-          message: error instanceof Error ? error.message : String(error)
-        };
-        let cancelled = error instanceof AgentCancellationError ? error.state : executionLease.cancelledState() ?? await cancellationAfterFailure(agent.store, context.state);
-        if (cancelled) {
-          try { cancelled = await persistCancelledProviderReceipt(agent, context.state, cancelled, error, policy); }
-          catch (receiptError) { broadcast.fail(receiptError); throw receiptError; }
-          executionEnvironmentStatus = cancelled.status;
-          await emitRunFinishTelemetry(agent, cancelled);
-          await publish({
-            type: "agent-run-finish",
-            status: cancelled.status,
-            state: cancelled
-          }, true);
-          broadcast.close();
-          return toOutput(cancelled);
-        }
-        if (executionLease.leaseLost()) {
-          const conflict = new ConflictError(`Agent run "${context.state.runId}" lost its worker lease.`);
-          broadcast.fail(conflict);
-          throw conflict;
-        }
-        if (error instanceof AgentPolicyTimeoutError || abortContext.isTimedOut()) {
-          const status = policy?.onTimeout === "cancel-requested" ? "cancel_requested" : "timed_out";
-          const message = error instanceof Error ? error.message : `Agent run timed out after ${policy?.timeoutMs}ms.`;
-          const durableState = await loadFailureState(context.state, agent.store);
-          const timedOutState = createTerminalState(durableState, status, message);
-          await persistState(agent, timedOutState, policy);
-          await emitRunFinishTelemetry(agent, timedOutState);
-          await publish({
-            type: "error",
-            error: new AgentPolicyTimeoutError(policy?.timeoutMs ?? 0)
-          }, true);
-          await publish({
-            type: "agent-run-finish",
-            status: timedOutState.status,
-            state: timedOutState
-          }, true);
-          broadcast.close();
-          executionEnvironmentStatus = timedOutState.status;
-          return toOutput(timedOutState);
-        }
-
-        const durableState = await loadFailureState(context.state, agent.store);
-        const failedState = createFailedState(durableState, error);
-        await settleFailedProviderRequest(policy, durableState, error);
-        try { await persistFailureState(agent, failedState, policy); } catch { /* preserve primary error */ }
-        await emitRunFinishTelemetry(agent, failedState);
-        await publish({
-          type: "error",
-          error: error instanceof Error ? error : new Error(String(error))
-        }, true);
-        await publish({
-          type: "agent-run-finish",
-          status: failedState.status,
-          state: failedState
-        }, true);
-        broadcast.close();
-        executionEnvironmentStatus = failedState.status;
-        throw error;
-      } finally {
-        await executionEnvironmentSession?.release?.({
-          status: executionEnvironmentStatus,
-          error: executionEnvironmentError
-        });
-        activeExecutionEnvironment = undefined;
-        await executionLease.release();
-      }
-    })().finally(() => finishInvocation(
-      executionEnvironmentStatus,
-      executionEnvironmentError ? new Error(executionEnvironmentError.message) : undefined
-    ));
-
-    return {
-      output,
-      textStream: streamResult.textStream
-    };
-  })().catch(async (error) => {
-    await finishInvocation("failed", error instanceof Error ? error : new Error(String(error)));
-    await activeExecutionEnvironment?.release?.({
-      status: "failed",
-      error: { message: error instanceof Error ? error.message : String(error) }
-    });
-    activeExecutionEnvironment = undefined;
-    await activeLease?.release();
-    broadcast.fail(error);
-    throw error;
+  let resolveText!: (source: AsyncIterable<string>) => void;
+  let rejectText!: (error: unknown) => void;
+  const text = new Promise<AsyncIterable<string>>((resolve, reject) => {
+    resolveText = resolve;
+    rejectText = reject;
   });
-
+  const output = executeAgent(agent, input, { publish, text: resolveText, approvalEmitted: false });
+  // Event-only consumers need no collect() call to observe a failure safely.
+  // Keep the original promises for late text subscribers and collect().
+  void text.catch(() => undefined);
+  void output.then(() => {
+    resolveText((async function* () {})());
+    broadcast.close();
+  }, error => {
+    rejectText(error);
+    broadcast.fail(error);
+  });
   return {
     eventStream: broadcast.stream(),
-    textStream: (async function* () {
-      const started = await runner;
-      for await (const chunk of started.textStream) {
-        yield chunk;
-      }
-    })(),
-    collect: async () => (await runner).output as AgentRunOutput<TOutput>
+    textStream: (async function* () { yield* await text; })(),
+    collect: () => output
   };
 };
 

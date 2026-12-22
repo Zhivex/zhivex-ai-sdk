@@ -1290,6 +1290,13 @@ const workflowStepTelemetryStatus = (
   return "failed";
 };
 
+// AbortSignal.reason may be a DOMException with a read-only name. Telemetry
+// must never mutate an error owned by the caller or the provider.
+const workflowCancellationError = (reason: unknown) => {
+  const cause = toWorkflowError(reason, "Workflow execution was cancelled.");
+  return cause.name === "AbortError" ? cause : Object.assign(new Error(cause.message, { cause }), { name: "AbortError" });
+};
+
 const workflowStepTelemetryError = (
   result: WorkflowStepResult,
   status: WorkflowTelemetryTerminalStatus,
@@ -1297,9 +1304,7 @@ const workflowStepTelemetryError = (
   error?: unknown
 ): Error | undefined => {
   if (status === "cancelled") {
-    const cancellation = toWorkflowError(error ?? input.abortSignal?.reason, "Workflow execution was cancelled.");
-    cancellation.name = "AbortError";
-    return cancellation;
+    return workflowCancellationError(error ?? input.abortSignal?.reason);
   }
   if (status === "failed") {
     return toWorkflowError(error ?? result.error?.message, "Workflow step failed.");
@@ -1565,13 +1570,9 @@ export const runWorkflow = async (
       throw conflict;
     }
     const terminalStatus = isCancellationError(error) || input.abortSignal?.aborted ? "cancelled" : "failed";
-    const terminalError = toWorkflowError(
-      error ?? input.abortSignal?.reason,
-      terminalStatus === "cancelled" ? "Workflow execution was cancelled." : "Workflow execution failed."
-    );
-    if (terminalStatus === "cancelled") {
-      terminalError.name = "AbortError";
-    }
+    const terminalError = terminalStatus === "cancelled"
+      ? workflowCancellationError(error ?? input.abortSignal?.reason)
+      : toWorkflowError(error, "Workflow execution failed.");
     await emitWorkflowFinish(terminalStatus, terminalError);
     throw error;
   } finally {

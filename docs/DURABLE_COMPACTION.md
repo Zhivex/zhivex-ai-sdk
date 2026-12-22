@@ -90,8 +90,7 @@ are forwarded on repeated resumes. This avoids double
 charging child model receipts to the shared root while admitting competing children
 and auxiliary calls atomically. Each child may override `modelReservation` or inherit
 its parent's explicit reservation. Unused child allocation is released after a known
-result; any child failure retains the allocation conservatively. Primary failures
-retain their reservations too. Usage above a reservation is persisted and raises an
+result; any child failure retains the allocation conservatively. Primary failures after dispatch retain their reservations too. Local egress checks run before primary token reservation, so a denied request leaves that capacity available. Usage above a reservation is persisted and raises an
 error; caller bounds must reflect actual provider request maxima.
 
 Separate coordinator instances with the same budget ID, scope and limits share a
