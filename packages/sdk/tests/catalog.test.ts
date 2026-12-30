@@ -211,10 +211,10 @@ describe("SDK model catalog ownership", () => {
       modelCount: 6
     });
     expect(fragments.find((fragment) => fragment.provider === "qwen")).toMatchObject({
-      revision: "2026-12-16",
-      verifiedAt: "2026-12-16",
+      revision: "2026-12-30",
+      verifiedAt: "2026-12-30",
       pricingEffectiveAt: "2026-11-04",
-      modelCount: 89,
+      modelCount: 90,
       sources: expect.arrayContaining(["https://docs.qwencloud.com/api-reference/video-generation/pixverse-image-to-video/create-task"])
     });
     for (const id of ["pixverse/pixverse-v6-t2v", "pixverse/pixverse-v6-it2v", "pixverse/pixverse-v6-kf2v", "pixverse/pixverse-v6-r2v"]) {
@@ -645,7 +645,7 @@ describe("SDK model catalog ownership", () => {
     });
     expect(defaultModelCatalog.find("kimi", "kimi-k2.5")).toBeUndefined();
     expect(defaultModelCatalog.find("openrouter", "google/gemini-3.8-flash-tts")).toBeUndefined();
-    for (const id of ["qwen-image-2.1-pro", "qwen-image-2.1-turbo"]) {
+    for (const id of ["qwen-image-2.1-pro", "qwen-image-2.1-turbo", "qwen-image-3.5"]) {
       const entry = defaultModelCatalog.find("qwen", id);
       expect(entry).toMatchObject({ recommendedFor: ["vision"] });
       expect(entry?.inputCostPer1kTokens).toBeUndefined();

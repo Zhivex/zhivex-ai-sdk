@@ -5,6 +5,58 @@ Use the API host assigned to the key. A model published in another region or a V
 
 ## Images
 
+### Qwen Image 3.5
+
+Reviewed on 2026-12-30 against the [QwenCloud API](https://docs.qwencloud.com/api-reference/image-generation/qwen-image-editing) and [Model Studio synchronous and asynchronous protocols](https://help.aliyun.com/en/model-studio/qwen-image-generation-and-editing-api-reference). Configure the endpoint for your key. The example uses a Singapore Model Studio workspace.
+
+```ts
+import { createQwen } from "@zhivex-ai/qwen";
+import { generateImage } from "@zhivex-ai/sdk";
+
+const qwen = createQwen({
+  apiKey: process.env.DASHSCOPE_API_KEY,
+  workspaceId: process.env.QWEN_WORKSPACE_ID,
+  region: "singapore"
+});
+const model = qwen.imageGenerationModel("qwen-image-3.5");
+const first = await generateImage({
+  model, prompt: "A red mug on an opaque white table", size: "1024*1024"
+});
+const edit = await generateImage({
+  model, images: [first.images[0]!], prompt: "Make only the mug blue",
+  providerOptions: { parameters: { consistent_edit: true, prompt_extend_mode: "agent" } }
+});
+const cutout = await generateImage({
+  model, images: [edit.images[0]!], prompt: "Keep the mug and make the background transparent",
+  providerOptions: { force_rgba: true, response_format: "b64_json" }
+});
+const png = cutout.images[0]!.data;
+```
+
+Each synchronous call sends one user message to `/services/aigc/multimodal-generation/generation`. For another edit, send the previous RGB result with the new instruction. Use one reference to control the base image. `consistent_edit` requires a reference and cannot be enabled with `force_rgba`. For RGBA output, describe the transparent regions explicitly.
+
+- Supply up to ten references in order as HTTP(S) URLs or inline data. Use JPEG, PNG, BMP, TIFF, WebP or GIF up to 10 MB each. The service checks the actual image, including RGB channels, dimensions (1–8000 pixels per side) and aspect ratio (up to 10:1). The SDK does not download remote references.
+- Set `count` to 1–6. Omit `size` for automatic resolution or use `width*height` with 512²–2048² total pixels and a ratio between 1:8 and 8:1. The `aspectRatio` presets are 1:1, 16:9, 9:16, 4:3 and 3:4. Omit `negativePrompt`.
+- Pass native options directly or in `providerOptions.parameters`. Nested options override flat ones. Shared `count` and `size` override native `n` and `size`. Prompt rewriting defaults to `agent` for both generation and edits. Choose `direct` or set `prompt_extend: false` to disable rewriting. `enable_thinking` applies during rewriting. Other controls include `watermark` and integer `seed` from 0 through 2147483647.
+- Save default PNG URLs from `images[].uri` within 24 hours. For one synchronous image, `response_format: "b64_json"` returns decoded bytes in `images[0].data` and the actual MIME type in `mediaType`. The original response includes usage and can contain signed URLs or inline data. Avoid logging it.
+
+For an asynchronous URL job, call `model.submit()` with the same inputs. The adapter uses `/services/aigc/image-generation/generation` with the DashScope async header. The application controls polling and deadlines. This example checks once.
+
+```ts
+const job = await model.submit({ prompt: "A ceramic mug", count: 2 });
+const status = await qwen.tasks.get({ name: job.name });
+if (status.error) throw new Error("Image job failed");
+if (status.done) {
+  // Read the native task output from status.response.
+}
+```
+
+[Singapore International list prices](https://docs.qwencloud.com/developer-guides/getting-started/model-prices) on 2026-12-30 were $0.008 per input image and $0.012 (1K) or $0.024 (2K) per output image. Other regions and scopes vary. The catalog leaves token rates unset.
+
+To run the optional two-request integration test, configure a matching API key and workspace or base URL, then run `QWEN_EXTENDED_INTEGRATION=1 QWEN_IMAGE_35_EDIT=1 bun run test:integration packages/qwen/tests/qwen.integration.test.ts -t "edits a previous Qwen Image 3.5 result"`. It incurs generation and editing charges.
+
+### Qwen Image 2.1 and 3.0
+
 `qwen-image-2.1-pro` and `qwen-image-2.1-turbo` use the same synchronous multimodal generation endpoint as Image 3.0: `POST {taskBaseURL}/services/aigc/multimodal-generation/generation`. Generation and editing share that call. Pass up to ten reference images, `count` from 1 to 6, and `size` as DashScope `width*height` (512²–2048² total pixels, ratio 1:8–8:1). Omit size to let the service choose it. The current [image generation and editing API reference](https://www.alibabacloud.com/help/en/model-studio/qwen-image-generation-and-editing-api-reference) says only the `qwen-image-3.0` series accepts `negative_prompt`, so the adapter rejects it for both 2.1 ids before the request. `prompt_extend_mode: "agent"` is text-to-image only. Transparency has no parameter; the model decides from the prompt whether the PNG includes an alpha channel. Async image submission stays out of this path.
 
 Published per-image rates are not token prices, so the catalog leaves the cost fields empty. [Qwen Image 2.1 Turbo](https://www.alibabacloud.com/help/en/model-studio/qwen-image-2-1-turbo) lists $0.016 per image in Singapore and $0.014133 in Beijing, Virginia, Frankfurt, Tokyo, and Hong Kong, at 120 RPM. [QwenCloud's Pro page](https://www.qwencloud.com/models/qwen-image-2.1-pro) lists $0.04 per image for the Singapore (`ap-southeast-1`) sample, 20 RPM, 10 concurrent requests, and an async queue of 200. A Model Studio regional price table for Pro was not on the pages reviewed on 2026-10-13, and Beijing availability of these two ids was not confirmed.

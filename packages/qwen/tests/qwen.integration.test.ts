@@ -100,6 +100,18 @@ describeIntegration("qwen extended integration", () => {
     expect(result.images[0]?.uri ?? result.images[0]?.data).toBeTruthy();
   });
 
+  enabled(process.env.QWEN_IMAGE_35_EDIT === "1" ? "1" : undefined)("edits a previous Qwen Image 3.5 result", async () => {
+    const model = provider().imageGenerationModel("qwen-image-3.5");
+    const options = { model, count: 1, size: "512*512", timeoutMs: 120000, maxRetries: 0 };
+    const first = await generateImage({ ...options, prompt: "A blue circle on an opaque white background." });
+    expect(first.images[0]?.uri).toBeTruthy();
+    const edited = await generateImage({
+      ...options, images: [first.images[0]!], prompt: "Change only the circle to green.",
+      providerOptions: { consistent_edit: true, response_format: "b64_json" }
+    });
+    expect(edited.images[0]?.data?.length).toBeGreaterThan(0);
+  }, 250000);
+
   enabled(process.env.QWEN_VIDEO_MODEL)("submits a real Qwen video task", async () => {
     const result = await generateVideo({
       model: provider().videoGenerationModel!(process.env.QWEN_VIDEO_MODEL!),

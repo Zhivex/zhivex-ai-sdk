@@ -304,9 +304,10 @@ const speech = await generateSpeech({
 });
 
 const image = await generateImage({
-  model: qwen.imageGenerationModel("qwen-image-2.0-pro"),
-  prompt: "A clean product icon",
-  size: "1024*1024"
+  model: qwen.imageGenerationModel("qwen-image-3.5"),
+  prompt: "A clean product icon on a transparent background",
+  size: "1024*1024",
+  providerOptions: { force_rgba: true, response_format: "b64_json" }
 });
 
 const video = await generateVideo({
@@ -315,6 +316,8 @@ const video = await generateVideo({
   providerOptions: { resolution: "720P", watermark: false }
 });
 ```
+
+[Qwen Image 3.5](../../docs/providers/qwen/QWEN_CLOUD_MEDIA.md#qwen-image-35) returns a temporary URL in `images[0].uri` by default. The example requests bytes in `images[0].data`. For iterative editing, pass the previous RGB result in `images` with `consistent_edit: true`. Use `force_rgba` separately for transparency. The model also exposes `submit()` for asynchronous URL jobs. Import `QwenImage35Parameters`, `QwenImage35Options` and `QwenImage35Model` from `@zhivex-ai/qwen` for explicit types.
 
 Speech responses are bounded by `createQwen({ responseLimits })`. The default decoded speech limit is 16 MiB, base64 size is checked before decoding, and encoded audio is removed from `SpeechResult.rawResponse` after decoding to avoid retaining two copies.
 
@@ -367,7 +370,7 @@ Authenticated realtime connections use the package's Node/Bun `ws` transport by 
 
 ## Current catalog coverage
 
-The default catalog includes current text and multimodal Qwen families plus the specialized IDs wired above: `qwen3.8-flash` and `qwen3.8-max` for standard Model Studio production traffic, `qwen3.8-max-preview` as a retired Token Plan compatibility ID, `qwen3.7-plus`, `qwen3.7-max`, `qwen3.6-flash`, `qwen3.5-omni-plus`, `qwen3.5-omni-plus-realtime`, `qwen3.5-ocr`, `tongyi-embedding-vision-plus` for international/Singapore, `qwen3-vl-embedding` for Beijing, `qwen3-rerank`, `qwen3-asr-flash`, `qwen3-tts-flash`, `qwen-image-2.1-pro`, `qwen-image-2.1-turbo`, `qwen-image-2.0-pro`, and `wan2.7-t2v`. Image 2.1 accepts up to ten reference images on the synchronous multimodal endpoint and rejects `negative_prompt`. Per-image rates stay in [the media guide](../../docs/providers/qwen/QWEN_CLOUD_MEDIA.md) because the catalog prices tokens, not images. PixVerse V6 text, image, keyframe, and reference video ids are in that guide and in the catalog; they run only on the Singapore video host.
+The default catalog includes current text and multimodal Qwen families plus the specialized IDs wired above: `qwen3.8-flash` and `qwen3.8-max` for standard Model Studio production traffic, `qwen3.8-max-preview` as a retired Token Plan compatibility ID, `qwen3.7-plus`, `qwen3.7-max`, `qwen3.6-flash`, `qwen3.5-omni-plus`, `qwen3.5-omni-plus-realtime`, `qwen3.5-ocr`, `tongyi-embedding-vision-plus` for international/Singapore, `qwen3-vl-embedding` for Beijing, `qwen3-rerank`, `qwen3-asr-flash`, `qwen3-tts-flash`, `qwen-image-3.5`, `qwen-image-3.0-pro`, `qwen-image-3.0`, `qwen-image-2.1-pro`, `qwen-image-2.1-turbo`, `qwen-image-2.0-pro`, and `wan2.7-t2v`. Image 2.1 accepts up to ten reference images on the synchronous multimodal endpoint and rejects `negative_prompt`. Per-image rates stay in [the media guide](../../docs/providers/qwen/QWEN_CLOUD_MEDIA.md) because the catalog prices tokens, not images. PixVerse V6 text, image, keyframe, and reference video ids are in that guide and in the catalog; they run only on the Singapore video host.
 
 Run opt-in live coverage with:
 
