@@ -370,8 +370,13 @@ const appendQuery = (url: string, query: Record<string, string | number | undefi
   return parsed.toString();
 };
 
+// Lone surrogates cannot be encoded as a URL path segment by encodeURIComponent.
+const isQwenResourceId = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value !== "." && value !== ".." &&
+  !/[\\/?#\s\uD800-\uDFFF]/u.test(value);
+
 const encodeQwenResourceId = (value: string, resource: string) => {
-  if (!value || value === "." || value === ".." || /[\\/?#\s]/.test(value)) {
+  if (!isQwenResourceId(value)) {
     throw new ConfigurationError(`Qwen ${resource} ID must be a non-empty opaque identifier without path separators.`);
   }
 
@@ -3002,8 +3007,8 @@ class QwenImage35GenerationModel extends QwenImageGenerationModel implements Qwe
 
   async submit(input: Parameters<QwenImage35Model["submit"]>[0]): Promise<PredictionOperation> {
     const { json } = await this.request(input, true);
-    if (typeof json.output?.task_id !== "string" || !json.output.task_id.trim()) {
-      throw new ValidationError("Qwen Image 3.5 submission returned no task ID.");
+    if (!isQwenResourceId(json.output?.task_id)) {
+      throw new ValidationError("Qwen Image 3.5 submission returned a missing or invalid task ID.");
     }
     return normalizeOperation(json);
   }

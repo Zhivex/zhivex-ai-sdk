@@ -110,6 +110,24 @@ describe("Qwen Image 3.5", () => {
     await expect(model.submit({ prompt: "test" })).rejects.toThrow(ValidationError);
   });
 
+  it.each(["bad/id", "..", "job 1", "job?query", "job#fragment", "bad\\id", "\ud800"])(
+    "rejects an unpollable task ID on submission (%#)",
+    async task_id => {
+      const { model, fetch } = setup({ output: { task_id, task_status: "PENDING" } });
+      await expect(model.submit({ prompt: "test" })).rejects.toThrow(ValidationError);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("preserves a valid opaque ID and encodes it only when polling", async () => {
+    const task_id = "job+🖼";
+    const { model, qwen, fetch } = setup({ output: { task_id, task_status: "PENDING" } });
+    const job = await model.submit({ prompt: "test" });
+    expect(job.name).toBe(task_id);
+    await qwen.tasks.get({ name: job.name });
+    expect(fetch.mock.calls[1]![0]).toMatch(/\/tasks\/job%2B%F0%9F%96%BC$/);
+  });
+
   it("surfaces provider failures without retrying a billable submission by default", async () => {
     const { model, fetch } = setup({ output: { task_status: "FAILED", code: "InvalidParameter" } });
     await expect(model.submit({ prompt: "test" })).rejects.toThrow(ProviderHTTPError);
