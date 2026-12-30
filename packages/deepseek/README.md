@@ -165,7 +165,7 @@ When the low-level model input sets `toolResultFormat: "envelope"`, callable too
 outputs use JSON `{ "output": value }` or `{ "error": { "message": "..." } }`,
 so error state survives the string-only tool output protocol. Direct SDK calls
 retain their existing raw output format by default. See the
-[gateway history contract](../gateway/README.md#continuing-canonical-tool-history)
+[gateway history contract](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/packages/gateway/README.md#continuing-canonical-tool-history)
 for routing, exclusions and the isolated-consumer verification command.
 
 Portable gateway replay defaults to non-thinking mode and rejects explicit thinking

@@ -4,6 +4,11 @@ Start with the [Agents guide](../AGENTS.md), [Workflows guide](../WORKFLOWS.md),
 
 [Documentation index](../README.md)
 
+- [Sessions](#runner-and-sessions), [approvals](#agent-control-plane) and [workflows](#declarative-workflows)
+- [Artifacts](#artifacts), [memory](#agent-persistence-and-memory) and [durable runs](#durable-agent-runs)
+- [Handoffs](#agent-handoffs), [subagents](#native-subagents) and [parallel groups](#parallel-agent-groups)
+- [Telemetry](#agent-telemetry), [safety policies](#safety-policies) and [evaluation](#agent-replay-and-evaluation)
+
 ## Agent Runtime
 
 The [entry-point guide](../AGENTS.md#choose-the-entry-point) defines when to use `Agent`, `createAgent()` and the focused package. See the [runtime contract](../AGENTS.md#runtime-contract) for state, persistence and guarantees, and [tools and safety](../AGENTS.md#tools-and-safety) for the introductory tool example.

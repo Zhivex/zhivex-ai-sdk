@@ -45,7 +45,7 @@ If you are implementing an adapter rather than running this example, `@zhivex-ai
 `object-delta` and partial-object updates without dropping text deltas or final
 validation. `createInMemoryGenerateCache` accepts optional `maxEntries`,
 `maxBytes`, and `ttlMs` limits; no-argument calls retain their previous behavior.
-See [performance tuning](../../docs/PERFORMANCE.md) for details and measurements.
+See [performance tuning](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/PERFORMANCE.md) for details and measurements.
 
 ### Focused entry points
 

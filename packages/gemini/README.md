@@ -1,6 +1,6 @@
 # @zhivex-ai/gemini
 
-Model serving policy is maintained internally in `src/model-profiles.ts`: the current text-model profiles declare supported reasoning efforts, provider-managed sampling and assistant-prefill policy. Capabilities and request validation consume the same profile. Adding a model served by an existing protocol requires updating its profile, the SDK catalog fragment and conformance fixtures; a new protocol still requires adapter implementation. Message/schema mapping, usage normalization and media encoding have separate internal modules. These source paths are not public package imports. See [model onboarding](../../docs/maintainers/MODEL_ONBOARDING.md).
+Model serving policy is maintained internally in `src/model-profiles.ts`: the current text-model profiles declare supported reasoning efforts, provider-managed sampling and assistant-prefill policy. Capabilities and request validation consume the same profile. Adding a model served by an existing protocol requires updating its profile, the SDK catalog fragment and conformance fixtures; a new protocol still requires adapter implementation. Message/schema mapping, usage normalization and media encoding have separate internal modules. These source paths are not public package imports. See [model onboarding](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/maintainers/MODEL_ONBOARDING.md).
 
 Gemini adapter for Zhivex AI SDK.
 
@@ -258,7 +258,7 @@ The standard model accepts no reasoning effort or token budget. Extended Thinkin
 
 `session.sendText()` sends an explicit user turn with `turnComplete: true`, which interrupts generation. Tool results retain call IDs. Extended Thinking may finish intermediate spoken fragments while still working: the adapter only reports response completion after `interactionStatus: "IDLE"`. Status and thought summaries are preserved as `realtime-provider-data`, and audio, text and tool calls are all consumed. No scheduling or blocking override is exposed for Extended Thinking.
 
-The [September live evidence report](../../docs/maintainers/WEEKLY_PROVIDER_LIVE_2026_09_16.md) covers text input, a local tool result, output audio, and Extended Thinking returning to `IDLE`. It does not certify microphone input or production latency. See [Google Live capabilities](https://ai.google.dev/gemini-api/docs/live-api/capabilities) and [background thinking](https://ai.google.dev/gemini-api/docs/live-api/thinking).
+The [September live evidence report](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/maintainers/WEEKLY_PROVIDER_LIVE_2026_09_16.md) covers text input, a local tool result, output audio, and Extended Thinking returning to `IDLE`. It does not certify microphone input or production latency. See [Google Live capabilities](https://ai.google.dev/gemini-api/docs/live-api/capabilities) and [background thinking](https://ai.google.dev/gemini-api/docs/live-api/thinking).
 
 ## Gemini 4 Live
 
@@ -313,7 +313,7 @@ from `searchEntryPoint.renderedContent` according to the official
 [grounding and attribution requirements](https://ai.google.dev/gemini-api/docs/generate-content/google-search).
 Treat provider HTML as untrusted content and use an isolated rendering surface;
 never inject arbitrary provider-data into the application DOM. An example consumer
-is in [search-sources.ts](../../examples/providers/search-sources.ts).
+is in [search-sources.ts](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/examples/providers/search-sources.ts).
 
 Interactions is a separate API: `provider.interactions.stream()` retains its
 native step/source events as provider-data, not the GenerateContent snapshot
@@ -323,7 +323,7 @@ separate from generated token usage.
 ### Internal hosted-search metering
 
 GenerateContent emits `HostedToolUsage` records in `provider-data`. Follow the
-[shared metering contract](../../docs/OBSERVABILITY.md#hosted-search-metering)
+[shared metering contract](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/OBSERVABILITY.md#hosted-search-metering)
 for snapshot aggregation, retries, budgeting and UI filtering.
 
 For Gemini 3, quantity counts exact distinct nonempty `webSearchQueries` strings
@@ -349,7 +349,7 @@ Cancellation/truncation leaves the latest snapshot partial/unknown.
 
 ### Google hosted-tool ownership
 
-Import Google hosted-tool helpers from this package for new code; Core/SDK imports remain compatible. See [ownership and support boundaries](../../docs/ARCHITECTURE.md#provider-implementation-boundaries).
+Import Google hosted-tool helpers from this package for new code; Core/SDK imports remain compatible. See [ownership and support boundaries](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/ARCHITECTURE.md#provider-implementation-boundaries).
 
 ## GenerateContent request logging
 

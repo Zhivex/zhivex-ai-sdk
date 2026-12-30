@@ -6,7 +6,7 @@ Use this guide to take over a review, diagnose a failed check or decide whether 
 
 ## Contacts and minimum access
 
-Find the responsible maintainer in [CODEOWNERS](../../.github/CODEOWNERS). The current contact is [@mortiz-dev](https://github.com/mortiz-dev). Use the affected PR or a [repository issue](https://github.com/Zhivex/zhivex-ai-sdk/issues) for routine coordination. Ask the maintainer to route account-specific decisions to the relevant owner. Record the named backup, availability and private escalation channel in the team’s restricted handoff record. A contributor becomes a backup only after accepting the assignment.
+Find the responsible maintainer in [CODEOWNERS](../../.github/CODEOWNERS). Use the affected PR or a [repository issue](https://github.com/Zhivex/zhivex-ai-sdk/issues) for routine coordination. Confirm availability, account ownership and escalation contacts privately.
 
 | Task | Responsible role and contact route | Minimum access and boundary |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Find the responsible maintainer in [CODEOWNERS](../../.github/CODEOWNERS). The c
 | Publish and verify a release | Release operator coordinates with the npm package owner | The protected job uses OIDC. The operator needs no personal npm publish token. Escalate trust configuration to the npm package owner. |
 | Change access or handle suspected disclosure | Repository administrator and the affected account owner via the agreed private channel | Reserve administration for changing rules, reviewers or access. Ask the credential owner to revoke or rotate exposed material. Follow [SECURITY.md](../../SECURITY.md). |
 
-**Check the actual controls before acting.** Inspect the branch rules and the target environment with the administrator. Both workflows target `main`. The certification environment requires manual review. The npm environment has a branch restriction with no required reviewer configured as of 2026-12-20. Treat release dispatch as authorization to publish. Never rely on a later approval prompt. If the only eligible reviewer authored the PR, leave it pending and escalate. A past exception grants no standing permission.
+**Check controls before acting.** Verify the branch rules, target environment and required reviewers with the administrator before dispatch. Treat release dispatch as authorization to publish. If an independent reviewer is required and unavailable, leave the request pending.
 
 ## Start a shift
 
@@ -74,17 +74,4 @@ Open a PR with the cause, affected versions, regression test and remaining risks
 
 ## Transfer record
 
-Copy this record into the agreed restricted channel. Keep only sanitized evidence and links accessible to the receiving operator.
-
-```text
-UTC window, outgoing maintainer, receiving maintainer and availability
-Reviewer, authorized operator, escalation role and confirmed private contact route
-Repository, branch, SHA, last known good SHA, affected packages and versions
-PR, workflow run and attempt, channel or scope, observed time and expiry
-Checks passed, failed or skipped, evidence links and external effects already completed
-Decision to stop or proceed, reason, next action, owner and next review time
-Practice dates, observed interventions and guide corrections
-Receiving maintainer's written acceptance and time
-```
-
-If nobody accepts, keep the role vacant, record the blocker and review it weekly. For an accepted backup, book both practices and record the outcomes separately. Documenting a procedure alone does not establish independent coverage.
+Record the handoff privately. Include the commit, affected packages, release channel or test scope, links to sanitized evidence, pending decisions and any external effects already completed. Confirm who will take the next action and when. Responsibility transfers when the incoming maintainer accepts it.

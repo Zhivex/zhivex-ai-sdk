@@ -1,6 +1,6 @@
 # Vertex verification
 
-The [internal historical archive in Notion](https://www.notion.so/418777b104f681a089c1c27e90679725) retains the 2026-09-19 implementation snapshot, blockers and delivery follow-up. It is historical and requires workspace access.
+The September 19, 2026 implementation snapshot is historical. Reproduce package and transport checks on the revision you intend to use.
 
 For public technical boundaries and remaining limitations, use the [provider verification table](../../packages/vertex/README.md#verification-and-remaining-limits) and the generated [catalog matrix](./VERTEX_CATALOG_MATRIX.md). Factory construction and successful transport responses do not establish live certification or output quality. Training, tuning, deployment/evaluation administration and MLOps are outside the documented adapter scope.
 

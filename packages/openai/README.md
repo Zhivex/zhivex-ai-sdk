@@ -208,8 +208,8 @@ appends, input muting and graceful close with final usage. At startup, pass
 control when replies begin. Node uses the built-in authenticated WebSocket
 transport. Supply `realtimeConnectionFactory` for a custom server transport.
 This adapter uses client delegation. See the experimental entrypoints below for WebRTC.
-See the [GPT-Live guide](../../docs/OPENAI_LIVE.md) and
-[Zhivex backend recipe](../../examples/providers/openai-live-agent.ts). Existing Realtime
+See the [GPT-Live guide](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/OPENAI_LIVE.md) and
+[Zhivex backend recipe](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/examples/providers/openai-live-agent.ts). Existing Realtime
 models retain their turn-based protocol.
 
 `gpt-realtime-2.1` and `gpt-realtime-2.1-mini` use the GA Realtime tool shape and support image input. A stable `providerOptions.safety_identifier` is sent as the `OpenAI-Safety-Identifier` header for both server WebSocket sessions and browser client-secret creation.
@@ -459,7 +459,7 @@ When the low-level model input sets `toolResultFormat: "envelope"`, callable too
 outputs use JSON `{ "output": value }` or `{ "error": { "message": "..." } }`,
 so error state survives the string-only tool output protocol. Direct SDK calls
 retain their existing raw output format by default. See the
-[gateway history contract](../gateway/README.md#continuing-canonical-tool-history)
+[gateway history contract](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/packages/gateway/README.md#continuing-canonical-tool-history)
 for routing, exclusions and the isolated-consumer verification command.
 
 ### Responses function receipts and native history migration
@@ -503,7 +503,7 @@ console.log(items);
 
 Use `environment: { type: "openai_hosted" }` when a managed sandbox is required, or supply the documented native environment object. Streaming returns a lazy async generator; iteration starts the request, and break/return releases its response reader. Requests support `abortSignal` and `timeoutMs`; no automatic mutation retries or reconnection are performed. Aborting a stream does not cancel remote work: call `cancelTurn` explicitly. Recover disconnected streams by retrieving the session and saved items before resubmitting work.
 
-Events such as idle, subagent completion, turn failure and cancellation are preserved, not treated as root-turn success. The client does not execute local function requests automatically. Pagination uses explicit cursors in `listItems`; preserve provider IDs for continuation. Event submission and cancellation may return `undefined` for the native empty HTTP 202 acknowledgement. Conversation-only sessions (`environment.type: "none"`) require initial input. The [September evidence report](../../docs/maintainers/WEEKLY_PROVIDER_LIVE_2026_09_16.md) covers real conversation sessions; sandbox and remote-tool execution are outside this scope. See [Agents API quickstart](https://developers.openai.com/api/docs/guides/agents-api/quickstart) and [events](https://developers.openai.com/api/docs/guides/agents-api/sessions/events).
+Events such as idle, subagent completion, turn failure and cancellation are preserved, not treated as root-turn success. The client does not execute local function requests automatically. Pagination uses explicit cursors in `listItems`; preserve provider IDs for continuation. Event submission and cancellation may return `undefined` for the native empty HTTP 202 acknowledgement. Conversation-only sessions (`environment.type: "none"`) require initial input. The [September evidence report](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/maintainers/WEEKLY_PROVIDER_LIVE_2026_09_16.md) covers real conversation sessions; sandbox and remote-tool execution are outside this scope. See [Agents API quickstart](https://developers.openai.com/api/docs/guides/agents-api/quickstart) and [events](https://developers.openai.com/api/docs/guides/agents-api/sessions/events).
 
 ### Chat Completions stream contract
 
@@ -543,7 +543,7 @@ receive `abortSignal` and `deadline`; `callbackTimeoutMs` defaults to 60 seconds
 Native unknown outcomes are not safe to retry without session reconciliation.
 Only known, nonempty GA action batches are accepted; the app owns the executor,
 origin/session policy, coordinate bounds and screenshots. See the
-[computer-use guide](../../docs/COMPUTER_USE.md) for provider and durability limits.
+[computer-use guide](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/COMPUTER_USE.md) for provider and durability limits.
 These changes describe this source branch, not previously published packages.
 
 ## Decisions
@@ -554,7 +554,7 @@ predicate, typed string/boolean choice, fractional score, text, public image
 URLs, inline images, JSON, message and tool history, per-question images,
 prompt-cache options, `safetyIdentifier`, score-level descriptions, and cache
 usage. `experimentalDecisionModel()` is the same function and remains available
-as a deprecated alias. See [portable Decisions](../../docs/DECISIONS.md) for the
+as a deprecated alias. See [portable Decisions](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/DECISIONS.md) for the
 contract, explicit gateway fallback and separate Decisions pricing.
 
 ## Experimental GPT-Live browser WebRTC
@@ -567,6 +567,6 @@ permission and playback. For optional video, select `modelId: "gpt-live-1.2"`
 on both sides and pass `negotiateVideo: true` in the browser. The app supplies
 a track to the negotiated `session.videoSender` after user consent.
 Muting keeps billing active; end with confirmed
-`session.closed`. See the [Live guide](../../docs/OPENAI_LIVE.md#experimental-browser-webrtc)
-and [Next.js recipe](../../examples/openai-live-webrtc/README.md). Offline tests do
+`session.closed`. See the [Live guide](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/OPENAI_LIVE.md#experimental-browser-webrtc)
+and [Next.js recipe](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/examples/openai-live-webrtc/README.md). Offline tests do
 not constitute authenticated WebRTC provider certification.

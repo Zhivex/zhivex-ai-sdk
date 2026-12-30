@@ -2,16 +2,11 @@
 
 ## Reporting a Vulnerability
 
-Please do not open a public GitHub issue for suspected vulnerabilities.
+Keep suspected vulnerabilities private. If the [repository security page](https://github.com/Zhivex/zhivex-ai-sdk/security) offers **Report a vulnerability**, use that form.
 
-Instead, report the issue privately to the maintainers with:
+If the form is unavailable and you have no private contact, ask a [maintainer](./.github/CODEOWNERS) for a confidential channel. A [public issue](https://github.com/Zhivex/zhivex-ai-sdk/issues) for this purpose should say only “Please provide a private contact method.” Omit the subject, affected versions, logs and reproduction steps. Confirm the recipient is a maintainer before sharing details.
 
-- a description of the vulnerability,
-- affected packages and versions,
-- reproduction steps or a proof of concept,
-- any suggested mitigations, if available.
-
-If GitHub Security Advisories are enabled for the repository, prefer using private vulnerability reporting there.
+In the private report, include the affected packages and versions, expected and observed behavior, a minimal reproduction and any suggested mitigations. Remove credentials and personal data from all examples.
 
 ## Response Expectations
 

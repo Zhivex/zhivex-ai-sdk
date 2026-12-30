@@ -188,7 +188,7 @@ Capsules created through `createAgentCapsule()` bind a canonical harness fingerp
 
 Pass the original scope to `controlPlane.getRun(runId, scope)`, `getTrace(runId, scope)` and `getRunTree(runId, scope)`. Tree lookups use that scope for every descendant. When an approval batch has several items, each call to `resumeApproval()` persists one decision. The agent waits for the remaining decisions before dispatch.
 
-A run remains `running` while its terminal response is being validated. The durable checkpoint can contain provisional messages. Publish the final answer after checking the returned status. See [agent recovery](../../docs/AGENTS.md#recovering-agent-runs).
+A run remains `running` while its terminal response is being validated. The durable checkpoint can contain provisional messages. Publish the final answer after checking the returned status. See [agent recovery](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#recovering-agent-runs).
 
 ## Provider Tiers
 
@@ -251,7 +251,7 @@ Use `@zhivex-ai/agents` when you want a narrow stable runtime, and opt into `/op
 
 ## React execution summaries
 
-`streamAgent()` now emits `agent-run-update` summaries for the root and nested subagent runs. `AgentRunView` contains identity, parent relationship, lifecycle, usage and budget counters without internal messages or tool arguments. `toUIMessageStream()` forwards these summaries; `@zhivex-ai/react` consumes them in its bounded execution panel. Existing lifecycle and terminal events remain supported. See the [React guide](../react/README.md#agent-execution-views).
+`streamAgent()` now emits `agent-run-update` summaries for the root and nested subagent runs. `AgentRunView` contains identity, parent relationship, lifecycle, usage and budget counters without internal messages or tool arguments. `toUIMessageStream()` forwards these summaries; `@zhivex-ai/react` consumes them in its bounded execution panel. Existing lifecycle and terminal events remain supported. See the [React guide](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/packages/react/README.md#agent-execution-views).
 
 ## Typed context and operational errors
 

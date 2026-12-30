@@ -127,16 +127,16 @@ Use `openai("gpt-6.3-astra")` or resolve `openai/gpt-6.3-astra` for Astra 6.3. S
 
 | Package | Purpose |
 | --- | --- |
-| `@zhivex-ai/sdk` | Start here. Public entry point that re-exports the high-level API from core. |
-| `@zhivex-ai/agents` | Agent-only facade for the portable runtime, stores, and safety helpers. |
-| `@zhivex-ai/core` | Shared contracts, streams, catalog utilities, and generation primitives. Installed with every adapter. |
-| `@zhivex-ai/react` | Headless chat state, SSE transport, and accessible components. |
-| `@zhivex-ai/gateway` | In-process policy routing and fallback across registered adapters. |
-| `@zhivex-ai/trace-viewer` | Local read-only viewer for governance ledgers and OpenTelemetry span files. |
-| `@zhivex-ai/ag-ui` | Opt-in AG-UI 1.0 stream adapter and client approval gate. Not part of `@zhivex-ai/sdk`. |
-| `@zhivex-ai/sandbox-docker` | Experimental reference Docker execution environment for workspace agents. |
+| [`@zhivex-ai/sdk`](./packages/sdk/README.md) | Start here. Public entry point that re-exports the high-level API from core. |
+| [`@zhivex-ai/agents`](./packages/agents/README.md) | Agent-only facade for the portable runtime, stores, and safety helpers. |
+| [`@zhivex-ai/core`](./packages/core/README.md) | Shared contracts, streams, catalog utilities, and generation primitives. Installed with every adapter. |
+| [`@zhivex-ai/react`](./packages/react/README.md) | Headless chat state, SSE transport, and accessible components. |
+| [`@zhivex-ai/gateway`](./packages/gateway/README.md) | In-process policy routing and fallback across registered adapters. |
+| [`@zhivex-ai/trace-viewer`](./packages/trace-viewer/README.md) | Local read-only viewer for governance ledgers and OpenTelemetry span files. |
+| [`@zhivex-ai/ag-ui`](./packages/ag-ui/README.md) | Opt-in AG-UI 1.0 stream adapter and client approval gate. Not part of [`@zhivex-ai/sdk`](./packages/sdk/README.md). |
+| [`@zhivex-ai/sandbox-docker`](./packages/sandbox-docker/README.md) | Experimental reference Docker execution environment for workspace agents. |
 
-Provider adapters: `@zhivex-ai/openai`, `@zhivex-ai/anthropic`, `@zhivex-ai/gemini`, `@zhivex-ai/vertex`, `@zhivex-ai/azure-openai`, `@zhivex-ai/bedrock`, `@zhivex-ai/xai`, `@zhivex-ai/meta`, `@zhivex-ai/qwen`, `@zhivex-ai/kimi`, `@zhivex-ai/deepseek`, `@zhivex-ai/zai`, `@zhivex-ai/minimax`, `@zhivex-ai/openrouter`, and `@zhivex-ai/ollama`.
+Provider adapters: [`@zhivex-ai/openai`](./packages/openai/README.md), [`@zhivex-ai/anthropic`](./packages/anthropic/README.md), [`@zhivex-ai/gemini`](./packages/gemini/README.md), [`@zhivex-ai/vertex`](./packages/vertex/README.md), [`@zhivex-ai/azure-openai`](./packages/azure-openai/README.md), [`@zhivex-ai/bedrock`](./packages/bedrock/README.md), [`@zhivex-ai/xai`](./packages/xai/README.md), [`@zhivex-ai/meta`](./packages/meta/README.md), [`@zhivex-ai/qwen`](./packages/qwen/README.md), [`@zhivex-ai/kimi`](./packages/kimi/README.md), [`@zhivex-ai/deepseek`](./packages/deepseek/README.md), [`@zhivex-ai/zai`](./packages/zai/README.md), [`@zhivex-ai/minimax`](./packages/minimax/README.md), [`@zhivex-ai/openrouter`](./packages/openrouter/README.md), and [`@zhivex-ai/ollama`](./packages/ollama/README.md).
 
 ## Documentation
 
@@ -185,10 +185,10 @@ packages/
   ag-ui/          Opt-in AG-UI stream adapter and client approval gate
 ```
 
-Development uses Bun workspaces, TypeScript project references, and Vitest. See [CONTRIBUTING.md](./CONTRIBUTING.md).
+Development uses Bun workspaces, TypeScript project references, and Vitest. See [contributing](./CONTRIBUTING.md), the [code of conduct](./CODE_OF_CONDUCT.md) and [security reporting](./SECURITY.md).
 
 ```bash
-bun install
+bun install --frozen-lockfile --ignore-scripts
 bun run docs:check
 bun run typecheck
 bun run test
@@ -197,4 +197,4 @@ bun run build
 
 ## License
 
-MIT
+[MIT](./LICENSE)

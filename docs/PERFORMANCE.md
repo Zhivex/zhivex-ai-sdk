@@ -55,6 +55,10 @@ TTL with a size limit when bounding retention matters; an idle cache does not ru
 background cleanup. Expiry order is tracked separately from LRU reads, so normal
 writes prune expired entries without rescanning every live entry.
 
+### Cache identity
+
+Default generate-cache keys use the `generate:v3` namespace so previously cached results with ambiguous nested fields are not reused. Request cancellation controls are excluded, but identically named fields in tool results and provider data remain part of the cache identity.
+
 ## Before/after benchmark
 
 Measured locally with Bun 1.4.3 against baseline commit
@@ -104,6 +108,8 @@ resolves their relative imports to the unchanged checkout dependencies, and
 removes the temporary files on exit. It does not switch branches or modify the
 working tree. The same benchmark runs both implementations; its new tuning
 options are ignored by the older implementation.
+
+For a separate comparison of fallback, compaction and orchestration costs, use the [offline agents and gateway benchmark](./AGENTS_GATEWAY_BENCHMARK.md).
 
 ## Agent checkpoint copies
 

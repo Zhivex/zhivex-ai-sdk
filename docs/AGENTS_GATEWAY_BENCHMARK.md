@@ -1,6 +1,6 @@
 # Agents and Gateway offline baseline
 
-SDK-AGW-HU-03 measures local orchestration using deterministic fixtures. It does not measure provider performance or monetary cost.
+The agents and gateway benchmark measures local orchestration using deterministic fixtures. It does not measure provider performance or monetary cost.
 
 ```sh
 bun run build
