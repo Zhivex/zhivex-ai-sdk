@@ -53,7 +53,15 @@ if (status.done) {
 
 [Singapore International list prices](https://docs.qwencloud.com/developer-guides/getting-started/model-prices) on 2026-12-30 were $0.008 per input image and $0.012 (1K) or $0.024 (2K) per output image. Other regions and scopes vary. The catalog leaves token rates unset.
 
-To run the optional two-request integration test, configure a matching API key and workspace or base URL, then run `QWEN_EXTENDED_INTEGRATION=1 QWEN_IMAGE_35_EDIT=1 bun run test:integration packages/qwen/tests/qwen.integration.test.ts -t "edits a previous Qwen Image 3.5 result"`. It incurs generation and editing charges.
+#### Live verification
+
+On 2026-12-30, the SDK generated a blue circle on white through the default international endpoint (`dashscope-intl.aliyuncs.com`). It passed the returned URL back with `consistent_edit: true` and requested `b64_json`. Both requests returned HTTP 200. Visual inspection of the two 512 × 512 PNGs confirmed the circle turned green and the background stayed white. This check covered synchronous generation and editing only.
+
+To repeat the two-request integration test, set `QWEN_API_KEY` or `DASHSCOPE_API_KEY` for the selected endpoint. The test checks input and output counts, resolution, URL delivery and the decoded PNG header. It incurs generation and editing charges.
+
+```bash
+QWEN_EXTENDED_INTEGRATION=1 QWEN_IMAGE_35_EDIT=1 bun run test:integration packages/qwen/tests/qwen.integration.test.ts -t "edits a previous Qwen Image 3.5 result"
+```
 
 ### Qwen Image 2.1 and 3.0
 

@@ -103,13 +103,28 @@ describeIntegration("qwen extended integration", () => {
   enabled(process.env.QWEN_IMAGE_35_EDIT === "1" ? "1" : undefined)("edits a previous Qwen Image 3.5 result", async () => {
     const model = provider().imageGenerationModel("qwen-image-3.5");
     const options = { model, count: 1, size: "512*512", timeoutMs: 120000, maxRetries: 0 };
+    const expectedOutput = { output_image_count: 1, output_width: 512, output_height: 512 };
     const first = await generateImage({ ...options, prompt: "A blue circle on an opaque white background." });
-    expect(first.images[0]?.uri).toBeTruthy();
+    // Assert only metadata so a failure never prints a signed URL or the full image.
+    expect(first.images.length).toBe(1);
+    expect(first.images[0]?.uri?.startsWith("https://")).toBe(true);
+    expect(first.images[0]?.mediaType).toBe("image/png");
+    expect((first.rawResponse as { usage?: unknown })?.usage).toMatchObject({
+      ...expectedOutput, input_image_count: 0
+    });
     const edited = await generateImage({
       ...options, images: [first.images[0]!], prompt: "Change only the circle to green.",
       providerOptions: { consistent_edit: true, response_format: "b64_json" }
     });
-    expect(edited.images[0]?.data?.length).toBeGreaterThan(0);
+    expect(edited.images.length).toBe(1);
+    expect((edited.rawResponse as { usage?: unknown })?.usage).toMatchObject({
+      ...expectedOutput, input_image_count: 1
+    });
+    expect(edited.images[0]?.mediaType).toBe("image/png");
+    const bytes = Buffer.from(edited.images[0]?.data ?? []);
+    expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect(bytes.readUInt32BE(16)).toBe(512);
+    expect(bytes.readUInt32BE(20)).toBe(512);
   }, 250000);
 
   enabled(process.env.QWEN_VIDEO_MODEL)("submits a real Qwen video task", async () => {
