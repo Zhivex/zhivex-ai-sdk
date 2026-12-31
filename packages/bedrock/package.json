@@ -42,7 +42,6 @@
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.1197.0",
-    "@zhivex-ai/core": "^1.42.0",
-    "zod": "^4.6.7"
+    "@zhivex-ai/core": "^1.42.0"
   }
 }

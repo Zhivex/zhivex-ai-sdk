@@ -34,7 +34,6 @@ export type { QwenVoice, QwenVoiceCreateInput, QwenVoiceRequestOptions, QwenVoic
 export type { QwenLiveTranslateProviderOptions } from "./live-translate.js";
 import { isLiveTranslate38, liveTranslateSession } from "./live-translate.js";
 import { thirdPartyProfile, thirdPartyCapabilities, validateThirdParty, thirdPartyReasoning } from "./third-party.js";
-import { toJSONSchema } from "zod";
 import {
   capabilities,
   embeddingCapabilities,
@@ -63,6 +62,7 @@ import {
   hostedTool,
   openWebSocketConnection,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   normalizeFinishReason,
   providerDataPart,
   streamSSE,
@@ -119,16 +119,6 @@ import {
   type VideoGenerationModel,
   type VideoGenerationResult
 } from "@zhivex-ai/core/provider";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 export interface QwenProviderOptions {
   apiKey?: string;
@@ -775,7 +765,7 @@ const mapChatTools = (tools: ModelGenerateInput["tools"]) =>
           function: {
             name: tool.name,
             description: tool.description,
-            parameters: toolInputSchema(tool.schema)
+            parameters: toolInputJsonSchema(tool.schema)
           }
         }));
       })()
@@ -789,7 +779,7 @@ const mapResponsesTools = (tools: ModelGenerateInput["tools"]) =>
             type: "function",
             name: tool.name,
             description: tool.description,
-            parameters: toolInputSchema(tool.schema)
+            parameters: toolInputJsonSchema(tool.schema)
           };
         }
 
@@ -858,7 +848,7 @@ const mapStructuredOutput = (modelId: string, input: ModelGenerateInput) => {
       json_schema: {
         name: input.structuredOutput.name ?? "response",
         strict: true,
-        schema: toJSONSchema(input.structuredOutput.schema)
+        schema: toolInputJsonSchema(input.structuredOutput.schema)
       }
     };
   }
@@ -874,7 +864,7 @@ const withStructuredOutputMessages = (modelId: string, input: ModelGenerateInput
     return input.messages;
   }
 
-  const schema = JSON.stringify(toJSONSchema(input.structuredOutput.schema));
+  const schema = JSON.stringify(toolInputJsonSchema(input.structuredOutput.schema));
   return [
     {
       role: "system" as const,
@@ -3322,7 +3312,7 @@ const mapRealtimeTools = (config: RealtimeSessionConfig) => {
       function: {
         name: tool.name,
         description: tool.description,
-        parameters: toolInputSchema(tool.schema)
+        parameters: toolInputJsonSchema(tool.schema)
       }
     };
   });

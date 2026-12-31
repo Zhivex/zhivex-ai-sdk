@@ -8,6 +8,7 @@
         "@ai-sdk/react": "4.0.181",
         "@changesets/changelog-git": "^1.0.0",
         "@changesets/cli": "^3.0.3",
+        "@google-cloud/aiplatform": "^7.10.1",
         "@modelcontextprotocol/sdk": "1.32.2",
         "@opentelemetry/api": "^1.10.0",
         "@opentelemetry/sdk-metrics": "^3.1.1",
@@ -53,7 +54,6 @@
       "dependencies": {
         "@anthropic-ai/sdk": "1.25.0",
         "@zhivex-ai/core": "^1.42.0",
-        "zod": "^4.6.7",
       },
     },
     "packages/azure-openai": {
@@ -70,7 +70,6 @@
       "dependencies": {
         "@aws-sdk/client-bedrock-runtime": "^3.1197.0",
         "@zhivex-ai/core": "^1.42.0",
-        "zod": "^4.6.7",
       },
     },
     "packages/core": {
@@ -92,7 +91,6 @@
       "version": "0.7.0",
       "dependencies": {
         "@zhivex-ai/core": "^1.38.0",
-        "zod": "^4.6.7",
       },
     },
     "packages/gateway": {
@@ -100,7 +98,6 @@
       "version": "1.9.0",
       "dependencies": {
         "@zhivex-ai/core": "^1.41.4",
-        "zod": "^4.6.7",
       },
     },
     "packages/gemini": {
@@ -108,7 +105,6 @@
       "version": "0.18.0",
       "dependencies": {
         "@zhivex-ai/core": "^1.41.4",
-        "zod": "^4.6.7",
       },
     },
     "packages/kimi": {
@@ -124,7 +120,6 @@
       "version": "0.5.0",
       "dependencies": {
         "@zhivex-ai/core": "^1.41.4",
-        "zod": "^4.6.7",
       },
     },
     "packages/minimax": {
@@ -139,7 +134,6 @@
       "version": "0.7.0",
       "dependencies": {
         "@zhivex-ai/core": "^1.41.4",
-        "zod": "^4.6.7",
       },
     },
     "packages/openai": {
@@ -155,7 +149,6 @@
       "version": "0.9.0",
       "dependencies": {
         "@zhivex-ai/core": "^1.42.0",
-        "zod": "^4.6.7",
       },
     },
     "packages/qwen": {
@@ -163,7 +156,6 @@
       "version": "0.23.0",
       "dependencies": {
         "@zhivex-ai/core": "^1.43.1",
-        "zod": "^4.6.7",
       },
     },
     "packages/react": {
@@ -218,14 +210,18 @@
       "name": "@zhivex-ai/vertex",
       "version": "1.7.0",
       "dependencies": {
-        "@google-cloud/aiplatform": "^7.10.1",
         "@zhivex-ai/anthropic": "^0.17.0",
         "@zhivex-ai/core": "^1.42.0",
         "@zhivex-ai/gemini": "^0.18.0",
         "@zhivex-ai/openai": "^0.21.0",
         "google-auth-library": "^11.4.1",
-        "zod": "^4.6.7",
       },
+      "peerDependencies": {
+        "@google-cloud/aiplatform": "^7.10.1",
+      },
+      "optionalPeers": [
+        "@google-cloud/aiplatform",
+      ],
     },
     "packages/xai": {
       "name": "@zhivex-ai/xai",
@@ -240,7 +236,6 @@
       "version": "0.3.3",
       "dependencies": {
         "@zhivex-ai/core": "^1.41.2",
-        "zod": "^4.6.7",
       },
     },
   },

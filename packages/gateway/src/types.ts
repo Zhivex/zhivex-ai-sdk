@@ -25,13 +25,13 @@ import type {
   ReasoningConfig,
   StreamObjectResult,
   StreamTextResult,
+  StructuredOutputConfig,
   TokenUsage,
   ToolApprovalPolicy,
   ToolChoice,
   ToolExecutionOptions,
   ToolSet
 } from "@zhivex-ai/core";
-import type { ZodTypeAny } from "zod";
 import type { GatewayMetricsStore } from "./metrics.js";
 import type { GatewayCircuitBreaker } from "./circuit-breaker.js";
 import type { GatewayAdaptiveCandidate, GatewayAdaptiveRoutingPolicy, GatewayQualityProfile } from "./adaptive-routing.js";
@@ -219,14 +219,16 @@ export interface GatewayResponse {
   toolResults: GenerateTextOutput["toolResults"];
 }
 
-export interface GatewayGenerateObjectRequest<TSchema extends ZodTypeAny> extends GatewayRequest {
+export type GatewayObjectSchema = StructuredOutputConfig["schema"];
+
+export interface GatewayGenerateObjectRequest<TSchema extends GatewayObjectSchema> extends GatewayRequest {
   schema: TSchema;
   mode?: "auto" | "native" | "prompted";
   schemaName?: string;
   schemaDescription?: string;
 }
 
-export interface GatewayObjectResponse<TSchema extends ZodTypeAny>
+export interface GatewayObjectResponse<TSchema extends GatewayObjectSchema>
   extends Omit<GatewayResponse, "text" | "usage">,
     Omit<GenerateObjectOutput<TSchema>, "usage"> {
   text: string;
@@ -252,7 +254,7 @@ export interface GatewayAgentStreamResult extends Omit<AgentStreamResult, "colle
   collect: () => Promise<GatewayAgentResponse>;
 }
 
-export interface GatewayStreamObjectResult<TSchema extends ZodTypeAny> extends Omit<StreamObjectResult<TSchema>, "collect"> {
+export interface GatewayStreamObjectResult<TSchema extends GatewayObjectSchema> extends Omit<StreamObjectResult<TSchema>, "collect"> {
   collect: () => Promise<GatewayObjectResponse<TSchema>>;
 }
 

@@ -1,4 +1,3 @@
-import { toJSONSchema } from "zod";
 import { ConfigurationError, ProviderHTTPError, UnsupportedFeatureError } from "./errors.js";
 import { toolInputJsonSchema } from "./json-schema.js";
 import { imageInputToDataUrl } from "./image-input.js";
@@ -59,7 +58,7 @@ export const createChatCompletionsModel = (options: ChatCompletionsTransportOpti
     // A provider option cannot replace SDK-owned messages, tools, model or stream mode.
     for (const key of ["model", "messages", "tools", "stream", "stream_options"]) delete extra[key];
     const responseFormat = input.structuredOutput?.mode === "native" ? {
-      type: "json_schema", json_schema: { name: input.structuredOutput.name ?? "response", strict: true, schema: toJSONSchema(input.structuredOutput.schema) }
+      type: "json_schema", json_schema: { name: input.structuredOutput.name ?? "response", strict: true, schema: toolInputJsonSchema(input.structuredOutput.schema) }
     } : extra.response_format;
     if (extra.tool_choice !== undefined && !input.toolChoice && !options.capabilities.toolChoice) throw new UnsupportedFeatureError(`Model "${options.modelId}" does not support tool choice.`);
     if (extra.parallel_tool_calls === true && !options.capabilities.parallelToolCalls) throw new UnsupportedFeatureError(`Model "${options.modelId}" does not support parallel tool calls.`);

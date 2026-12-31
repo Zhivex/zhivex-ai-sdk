@@ -7,7 +7,7 @@ import {
 /** Application recipe: media capture/playback and durable business state belong to the caller. */
 export async function connectOpenAILiveAgent(options: {
   apiKey: string;
-  realtimeConnectionFactory: RealtimeConnectionFactory;
+  realtimeConnectionFactory?: RealtimeConnectionFactory;
   backend: AgentDefinition;
   signal?: AbortSignal;
   /** Check task revisions, approvals and result disclosure before speaking. */

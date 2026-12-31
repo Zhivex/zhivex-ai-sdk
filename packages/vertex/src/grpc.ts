@@ -41,6 +41,25 @@ const abortable = async <T>(promise: Promise<T>, signal: AbortSignal): Promise<T
   finally { signal.removeEventListener("abort", cancel); }
 };
 
+// Keep the optional peer out of REST bundles and public declarations.
+const AI_PLATFORM_MODULE = "@google-cloud/aiplatform";
+const loadGrpcSdk = async (): Promise<typeof import("@google-cloud/aiplatform")> => {
+  try {
+    return await import(AI_PLATFORM_MODULE);
+  } catch (cause) {
+    // Preserve initialization failures and missing dependencies of the SDK itself.
+    if (cause instanceof Error && "code" in cause &&
+      (cause.code === "ERR_MODULE_NOT_FOUND" || cause.code === "MODULE_NOT_FOUND") &&
+      cause.message.includes(`'${AI_PLATFORM_MODULE}'`)) {
+      throw new ConfigurationError(
+        'Vertex gRPC streaming requires the optional "@google-cloud/aiplatform" package. Install "@google-cloud/aiplatform@^7.10.1".',
+        { cause }
+      );
+    }
+    throw cause;
+  }
+};
+
 export const createVertexGrpcClient = (
   baseURL: string,
   resolveEndpoint: (endpoint: string, allowPublisher: boolean) => string,
@@ -70,8 +89,10 @@ export const createVertexGrpcClient = (
     let pumpError: unknown;
     const cancel = () => { stream?.destroy(signal.reason instanceof Error ? signal.reason : new Error("Vertex gRPC stream aborted.")); };
     try {
+      signal.throwIfAborted();
+      const sdk = await abortable(loadGrpcSdk(), signal);
       const token = await getToken(signal);
-      const sdk = await abortable(import("@google-cloud/aiplatform"), signal);
+      signal.throwIfAborted();
       const url = new URL(baseURL);
       const api = url.pathname.startsWith("/v1beta1/") ? sdk.v1beta1 : sdk.v1;
       const proto = url.pathname.startsWith("/v1beta1/") ? sdk.protos.google.cloud.aiplatform.v1beta1 : sdk.protos.google.cloud.aiplatform.v1;

@@ -1,5 +1,4 @@
 import { withManualRedirect } from "./manual-redirect.js";
-import { toJSONSchema } from "zod";
 
 import {
   BedrockRuntimeClient,
@@ -14,6 +13,7 @@ import {
 import {
   ConfigurationError,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   ProviderHTTPError,
   ProviderToolCallError,
   UnsupportedFeatureError,
@@ -50,16 +50,6 @@ import {
   type TokenUsage,
   type ToolSet
 } from "@zhivex-ai/core/provider";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 export interface BedrockProviderOptions {
   client?: BedrockRuntimeClient;
@@ -663,7 +653,7 @@ const mapTools = (tools: ModelGenerateInput["tools"]) =>
             name: tool.name,
             description: tool.description,
             inputSchema: {
-              json: toolInputSchema(tool.schema)
+              json: toolInputJsonSchema(tool.schema)
             }
           }
         })) as unknown as NonNullable<ConverseCommandInput["toolConfig"]>["tools"];
@@ -703,7 +693,7 @@ const mapStructuredOutput = (structuredOutput: ModelGenerateInput["structuredOut
     type: "json_schema",
     structure: {
       jsonSchema: {
-        schema: JSON.stringify(toJSONSchema(structuredOutput.schema)),
+        schema: JSON.stringify(toolInputJsonSchema(structuredOutput.schema)),
         name: structuredOutput.name ?? "response",
         ...(structuredOutput.description ? { description: structuredOutput.description } : {})
       }
@@ -798,7 +788,7 @@ const mapOpenAITools = (tools: ModelGenerateInput["tools"]) =>
             type: "function",
             name: definition.name,
             description: definition.description,
-            parameters: toolInputSchema(definition.schema)
+            parameters: toolInputJsonSchema(definition.schema)
           };
         }
 

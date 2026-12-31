@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { generateObject, generateText, hostedTool, streamObject, streamText, tool } from "@zhivex-ai/core";
+import { generateObject, generateText, hostedTool, jsonSchema, streamObject, streamText, tool } from "@zhivex-ai/core";
 import { runAgentProviderContractSuite } from "../../core/tests/agent-provider-contract.js";
 import { runLanguageModelContractSuite } from "../../core/tests/provider-contract.js";
 import { createDeepSeek } from "../src/index.js";
@@ -864,6 +864,12 @@ describe("deepseek adapter", () => {
   });
 
   it("routes DeepSeek strict tools through the beta endpoint automatically", async () => {
+    const parameters = {
+      type: "object",
+      properties: { city: { type: "string" } },
+      required: ["city"],
+      additionalProperties: false
+    };
     fetchMock.mockResolvedValueOnce(
       Response.json({ choices: [{ finish_reason: "stop", message: { content: "ok" } }] })
     );
@@ -876,7 +882,8 @@ describe("deepseek adapter", () => {
       model: provider("deepseek-v4-pro"),
       prompt: "hello",
       tools: {
-        weather: tool({ name: "weather", schema: z.object({ city: z.string() }) })
+        weather: tool({ name: "weather", schema: z.object({ city: z.string() }) }),
+        forecast: tool({ name: "forecast", inputSchema: jsonSchema(parameters) })
       },
       providerOptions: { strictTools: true }
     });
@@ -888,6 +895,7 @@ describe("deepseek adapter", () => {
     };
     expect(body.strictTools).toBeUndefined();
     expect(body.tools[0]?.function.strict).toBe(true);
+    expect(body.tools[1]?.function).toEqual({ name: "forecast", parameters, strict: true });
     expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.deepseek.com/beta/chat/completions");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

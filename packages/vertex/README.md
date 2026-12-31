@@ -27,6 +27,8 @@ Requires Node.js 22 or newer when running on Node, matching Google Auth Library 
 bun add @zhivex-ai/core @zhivex-ai/vertex @zhivex-ai/gateway
 ```
 
+The base installation covers REST and Live WebSocket sessions. For gRPC prediction streams, also run `bun add @google-cloud/aiplatform@^7.10.1`.
+
 | Surface | Support |
 | --- | --- |
 | Text, tools, structured output, audio input | `generateText()` |
@@ -389,8 +391,10 @@ this RPC. Other direct/bidirectional methods still require deployed endpoints.
 It shares the same response
 limits, cancellation and no-replay behavior.
 
-These methods use the official Google gRPC client and bearer authentication;
-they do not use the configured HTTP `fetch` implementation. Native service
+These five streaming methods load the optional `@google-cloud/aiplatform`
+client on first iteration and use bearer authentication. If the client is
+missing, iteration throws a `ConfigurationError` with installation instructions.
+These streams bypass the configured HTTP `fetch` implementation. Native service
 failures retain the Google gRPC error fields (`code`, `details`, `metadata`);
 they are not `ProviderHTTPError` instances. SDK configuration, cancellation and
 response-limit errors retain their existing contracts. The first request
@@ -909,9 +913,9 @@ announces impending closure. A `realtime-response-complete` event with
 should be discarded; a subsequent `turn-complete` can still follow.
 
 Live sessions use a full `projects/.../locations/.../publishers/google/models/...`
-model resource and OAuth bearer headers. Node and Bun use the shared authenticated
-WebSocket transport by default. Other runtimes can supply a `realtimeConnectionFactory`;
-the browser transport cannot attach bearer headers. The project scope comes from `baseURL` when it
+model resource and OAuth bearer headers. Node.js and Bun include the authenticated
+WebSocket transport by default. Other runtimes can supply a `realtimeConnectionFactory`.
+The browser transport cannot attach bearer headers. The project scope comes from `baseURL` when it
 contains a project/location resource, otherwise from the provider project and
 location. The live smoke uses `ws` with a bounded queue and validates a synthetic
 text turn, audio output and transcription in `us-central1`.
