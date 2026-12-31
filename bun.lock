@@ -75,7 +75,7 @@
     },
     "packages/core": {
       "name": "@zhivex-ai/core",
-      "version": "1.43.0",
+      "version": "1.43.1",
       "dependencies": {
         "ws": "^8.23.4",
         "zod": "^4.6.7",
@@ -160,9 +160,9 @@
     },
     "packages/qwen": {
       "name": "@zhivex-ai/qwen",
-      "version": "0.22.0",
+      "version": "0.23.0",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.4",
+        "@zhivex-ai/core": "^1.43.1",
         "zod": "^4.6.7",
       },
     },
@@ -199,12 +199,12 @@
     },
     "packages/sdk": {
       "name": "@zhivex-ai/sdk",
-      "version": "1.48.0",
+      "version": "1.49.0",
       "bin": {
         "zhivex-ai": "dist/cli.js",
       },
       "dependencies": {
-        "@zhivex-ai/core": "~1.43.0",
+        "@zhivex-ai/core": "~1.43.1",
       },
     },
     "packages/trace-viewer": {
