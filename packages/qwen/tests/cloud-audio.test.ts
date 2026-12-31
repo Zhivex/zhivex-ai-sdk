@@ -3,7 +3,7 @@ import { createQwen } from "../src/index.js";
 import { z } from "zod";
 import { QwenCloudSpeechModel, QwenCloudStreamingASRModel } from "../src/inference-audio.js";
 import { mapQwenCloudRealtimeSession, qwenCloudAudioEvent, validateQwenCloudAudioFrame } from "../src/cloud-realtime.js";
-import { tool, type RealtimeConnectionFactory } from "@zhivex-ai/core";
+import { runRealtimeDelegations, tool, type RealtimeConnectionFactory } from "@zhivex-ai/core";
 
 const inference = (kind: "tts" | "asr", failure?: string) => {
   const sent: any[] = [];
@@ -212,6 +212,7 @@ describe("Qwen Cloud realtime integration", () => {
     await expect(session.sendAudio({ data: new Uint8Array(1), mediaType: "audio/pcm" })).rejects.toThrow();
     await expect(session.update({ voice: "test" })).rejects.toThrow();
     await expect(session.createResponse()).rejects.toThrow();
+    const active = Array.fromAsync(session.eventStream());
     push({ type: "session.input_transcript.delta", delta: "Hola", start_ms: 0, end_ms: 100 });
     push({ type: "session.output_transcript.delta", delta: "Hello" });
     push({ type: "session.output_audio.delta", delta: "AQI=" });
@@ -219,13 +220,47 @@ describe("Qwen Cloud realtime integration", () => {
     expect(sent.map(value => value.type)).toEqual(["session.update", "session.input_audio.append", "session.item.create",
       "session.input_audio.mute", "session.input_audio.unmute", "session.close"]);
     expect(sent[1].audio).toBe("AQI=");
-    expect(await Array.fromAsync(session.eventStream())).toEqual([
+    expect(await active).toEqual([
       { type: "realtime-start" },
       expect.objectContaining({ role: "user", text: "Hola", startMs: 0, isFinal: false }),
       expect.objectContaining({ role: "assistant", text: "Hello" }),
       expect.objectContaining({ audio: new Uint8Array([1, 2]), sampleRateHz: 24000 }),
       expect.objectContaining({ type: "realtime-end", providerMetadata: { usage: { seconds: 4 } } })
     ]);
+  });
+  it("delivers continuous Live audio beyond the replay limit and retains only context for late readers", async () => {
+    const { session, push } = await fixture(live);
+    const active = (async () => {
+      let frames = 0;
+      for await (const event of session.eventStream()) {
+        if (event.type === "realtime-audio-output") frames++;
+      }
+      return frames;
+    })();
+    for (let i = 0; i < 4100; i++) push({ type: "session.output_audio.delta", delta: "AQI=" });
+    push({ type: "session.output_transcript.delta", delta: "Hola" });
+    await session.close();
+    expect(await active).toBe(4100);
+    const replay = await Array.fromAsync(session.eventStream());
+    expect(replay.map(event => event.type)).toEqual(["realtime-start", "realtime-transcript", "realtime-end"]);
+  });
+  it("runs client tasks through the shared full-duplex delegation runner", async () => {
+    const { session, sent, push } = await fixture(live, { delegation: { type: "client" } });
+    expect(session.capabilities.realtime).toMatchObject({ fullDuplex: true, clientDelegation: true });
+    const done = runRealtimeDelegations(session, {
+      async onDelegation({ sendUpdate }) {
+        await sendUpdate({ kind: "commentary", content: "Seven" });
+      }
+    });
+    push({ type: "session.delegation.created", delegation_id: "stock" });
+    try {
+      await vi.waitFor(() => expect(sent[1]).toMatchObject({
+        type: "session.commentary.append", delegation_id: "stock", content: "Seven"
+      }));
+    } finally {
+      await session.close();
+      await done;
+    }
   });
   it("maps flat Live functions, deduplicates calls and returns results without response.create", async () => {
     const tools = { weather: tool({ name: "weather", schema: z.object({ city: z.string() }), execute: () => "sunny" }) };

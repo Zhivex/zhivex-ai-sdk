@@ -120,6 +120,7 @@ export function audio4LiveCallbacks(
 
   return {
     parseEvent,
+    shouldReplayEvent: event => event.type !== "realtime-audio-output",
     isReadyPayload: payload => payload.type === "session.updated",
     isCloseAcknowledgementPayload: payload => payload.type === "session.closed",
     buildInitialPayloads: () => [liveEvent("session.update", { session: {

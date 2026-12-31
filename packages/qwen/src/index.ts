@@ -3378,7 +3378,7 @@ class QwenRealtimeModel implements RealtimeModel {
   get capabilities(): ModelCapabilities {
     if (this.modelId === AUDIO4_LIVE) return {
       ...realtimeCapabilities, vision: false,
-      realtime: { ...realtimeCapabilities.realtime!, imageInput: false }
+      realtime: { ...realtimeCapabilities.realtime!, imageInput: false, fullDuplex: true, clientDelegation: true }
     };
     if (isQwenCloudRealtime(this.modelId)) return {
       ...realtimeCapabilities, vision: !isQwenAudioRealtime(this.modelId), webSearch: true,
