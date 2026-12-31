@@ -89,12 +89,12 @@ describe("SDK model catalog ownership", () => {
     expect(rootDefaultModelCatalog).toBe(defaultModelCatalog);
     expect(defaultModelCatalog).not.toBe(coreCompatibilityCatalog);
     expect(defaultModelCatalog.metadata).toMatchObject({
-      snapshotVersion: "2026-12-30",
-      publishedAt: "2026-12-30T00:00:00.000Z",
+      snapshotVersion: "2026-12-31",
+      publishedAt: "2026-12-31T00:00:00.000Z",
       policy: { data: "rolling", updates: "package-release" },
       pricing: {
-        version: "2026-12-30",
-        effectiveAt: "2026-12-30",
+        version: "2026-12-31",
+        effectiveAt: "2026-12-31",
         source: "zhivex-ai-sdk-default-catalog"
       }
     });
@@ -181,7 +181,7 @@ describe("SDK model catalog ownership", () => {
     expect(listRootFragments).toBe(listDefaultModelCatalogFragments);
     const fragments = listDefaultModelCatalogFragments();
     expect(fragments).toHaveLength(15);
-    expect(defaultModelCatalog.list()).toHaveLength(364);
+    expect(defaultModelCatalog.list()).toHaveLength(368);
     expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(defaultModelCatalog.list().length);
     expect(fragments.find((fragment) => fragment.provider === "openai")).toMatchObject({
       revision: "2026-12-18",
@@ -222,10 +222,10 @@ describe("SDK model catalog ownership", () => {
       modelCount: 6
     });
     expect(fragments.find((fragment) => fragment.provider === "qwen")).toMatchObject({
-      revision: "2026-12-30",
-      verifiedAt: "2026-12-30",
+      revision: "2026-12-31",
+      verifiedAt: "2026-12-31",
       pricingEffectiveAt: "2026-11-04",
-      modelCount: 90,
+      modelCount: 94,
       sources: expect.arrayContaining(["https://docs.qwencloud.com/api-reference/video-generation/pixverse-image-to-video/create-task"])
     });
     for (const id of ["pixverse/pixverse-v6-t2v", "pixverse/pixverse-v6-it2v", "pixverse/pixverse-v6-kf2v", "pixverse/pixverse-v6-r2v"]) {

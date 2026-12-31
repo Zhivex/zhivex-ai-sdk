@@ -1,6 +1,6 @@
 {
   "name": "@zhivex-ai/core",
-  "version": "1.43.0",
+  "version": "1.43.1",
   "description": "Shared contracts and runtime helpers for Zhivex AI SDK.",
   "license": "MIT",
   "type": "module",
@@ -163,7 +163,7 @@
   },
   "dependencies": {
     "zod": "^4.6.7",
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.9.0"

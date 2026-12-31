@@ -4,8 +4,8 @@ import { createServer } from "node:http";
 import { openWebSocketConnection } from "../src/realtime.js";
 import { openAuthenticatedWebSocketConnection as browserConnection } from "../src/realtime-browser.js";
 
-const start = async () => {
-  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+const start = async (perMessageDeflate = false) => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0, perMessageDeflate });
   await new Promise<void>((resolve, reject) => { server.once("listening", resolve); server.once("error", reject); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Missing test address");
@@ -53,8 +53,8 @@ describe("authenticated runtime WebSocket transport", () => {
       await expect(openWebSocketConnection(`ws://127.0.0.1:${address.port}`, { authorization: "Bearer synthetic" }, { timeoutMs: 30 })).rejects.toThrow("timed out");
     } finally { for (const socket of sockets) socket.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); }
   });
-  it("preserves binary frames alongside JSON without changing recvJson semantics", async () => {
-    const fixture = await start();
+  it.each([false, true])("preserves binary and JSON frames with perMessageDeflate=%s", async compressed => {
+    const fixture = await start(compressed);
     fixture.server.on("connection", socket => socket.on("message", (data, binary) => {
       socket.send(JSON.stringify({ binary }));
       socket.send(data, { binary: true });

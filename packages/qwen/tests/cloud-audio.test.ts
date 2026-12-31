@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { createQwen } from "../src/index.js";
 import { z } from "zod";
 import { QwenCloudSpeechModel, QwenCloudStreamingASRModel } from "../src/inference-audio.js";
 import { mapQwenCloudRealtimeSession, qwenCloudAudioEvent, validateQwenCloudAudioFrame } from "../src/cloud-realtime.js";
-import { tool, type RealtimeConnectionFactory } from "@zhivex-ai/core";
+import { runRealtimeDelegations, tool, type RealtimeConnectionFactory } from "@zhivex-ai/core";
 
 const inference = (kind: "tts" | "asr", failure?: string) => {
   const sent: any[] = [];
@@ -18,7 +19,12 @@ const inference = (kind: "tts" | "asr", failure?: string) => {
       if (payload.header.action === "run-task") push({ header: { task_id, event: failure ? "task-failed" : "task-started", error_message: failure } });
       if (payload.header.action === "finish-task") {
         if (kind === "tts") { push(new Uint8Array([1, 2])); push(new Uint8Array([3, 4])); }
-        else push({ header: { task_id, event: "result-generated" }, payload: { output: { sentence: { text: "Hello", sentence_end: true, begin_time: 0, end_time: 100 } } } });
+        else {
+          if (sent[0].payload.model === "qwen-audio-4-asr-streaming") {
+            push({ header: { task_id, event: "result-generated" }, payload: { output: { sentence: { heartbeat: true } } } });
+          }
+          push({ header: { task_id, event: "result-generated" }, payload: { output: { sentence: { text: "Hello", sentence_end: true, begin_time: 0, end_time: 100, speaker_id: "A" } } } });
+        }
         push({ header: { task_id, event: "task-finished" } });
       }
     },
@@ -30,6 +36,41 @@ const inference = (kind: "tts" | "asr", failure?: string) => {
   return { factory, sent, binary, close };
 };
 describe("Qwen Cloud inference audio", () => {
+  it("routes Audio 4 synthesis to binary inference with a compatible voice", async () => {
+    const f = inference("tts");
+    const model = createQwen({ apiKey: "test", realtimeConnectionFactory: f.factory }).speechModel!("qwen-audio-4-tts");
+    await expect(model.generateSpeech({ input: "Hola", providerOptions: { duration: 61 } })).rejects.toThrow("duration");
+    expect(f.sent).toHaveLength(0);
+    const result = await model.generateSpeech({ input: "Hola", providerOptions: { duration: 1, language_hints: ["es"] } });
+    expect(result.audio.length).toBe(4);
+    expect(f.sent[0].payload.parameters).toMatchObject({ voice: "longanhuan_v4", duration: 1, language_hints: ["es"] });
+  });
+  it("finalizes only the collected Audio 4 PCM WAV, leaving stream bytes untouched", async () => {
+    const model = new QwenCloudSpeechModel("qwen-audio-4-tts", "fake", "wss://example.test");
+    const source = Buffer.from("52494646bfffff7f57415645666d74201000000001000100803e0000007d000002001000646174619bffff7f0102", "hex");
+    vi.spyOn(model, "streamSpeech").mockImplementation(async () => (async function* () {
+      yield { audio: source.subarray(0, 12), mediaType: "audio/wav" };
+      yield { audio: source.subarray(12), mediaType: "audio/wav" };
+    })());
+    const result = Buffer.from((await model.generateSpeech({ input: "Hola" })).audio);
+    expect(result.readUInt32LE(4)).toBe(result.length - 8);
+    expect(result.readUInt32LE(40)).toBe(2);
+    expect(result.subarray(44)).toEqual(source.subarray(44));
+    expect(source.readUInt32LE(40)).toBe(0x7fffff9b);
+    source.write("JUNK", 36);
+    expect(Buffer.from((await model.generateSpeech({ input: "Hola" })).audio)).toEqual(source);
+  });
+  it("ignores heartbeats and surfaces optional speaker labels through transcriptionModel", async () => {
+    const f = inference("asr");
+    const model = createQwen({ apiKey: "test", realtimeConnectionFactory: f.factory }).transcriptionModel!("qwen-audio-4-asr-streaming");
+    const audio = { data: new Uint8Array(640), mediaType: "audio/pcm" };
+    const providerOptions = { speaker_diarization_enabled: true };
+    await expect(model.transcribe({ audio, providerOptions: { ...providerOptions, disfluency_removal_enabled: true } })).rejects.toThrow("diarization");
+    expect(f.sent).toHaveLength(0);
+    expect(await model.transcribe({ audio, providerOptions })).toMatchObject({
+      text: "Hello", rawResponse: { sentences: [{ speakerId: "A", beginTimeMs: 0, endTimeMs: 100 }] }
+    });
+  });
   it("runs duplex TTS, aggregates binary frames and closes", async () => {
     const fixture = inference("tts");
     const model = new QwenCloudSpeechModel("qwen-audio-3.0-tts-flash", "fake", "wss://example.test/inference", fixture.factory);
@@ -138,19 +179,132 @@ describe("Qwen Cloud realtime profiles", () => {
 
 describe("Qwen Cloud realtime integration", () => {
   const fixture = async (modelId = "qwen3.8-omni-flash-realtime", config: any = {}) => {
-    const { createQwen } = await import("../src/index.js");
     const sent: any[] = [];
     const queue: unknown[] = [];
     let waiter: ((value: unknown) => void) | undefined;
     const push = (value: unknown) => { if (waiter) { const read = waiter; waiter = undefined; read(value); } else queue.push(value); };
-    const factory: RealtimeConnectionFactory = async () => ({
-      async sendJson(payload) { sent.push(payload); if (payload.type === "session.update") push({ type: "session.updated" }); },
-      async recvJson() { return queue.length ? queue.shift() : new Promise(resolve => { waiter = resolve; }); },
-      async close() { push(undefined); }
-    });
+    let url = "";
+    const factory: RealtimeConnectionFactory = async endpoint => {
+      url = endpoint;
+      return {
+        async sendJson(payload) {
+          sent.push(payload);
+          if (payload.type === "session.update") push({ type: "session.updated" });
+          if (payload.type === "session.close") push({ type: "session.closed", reason: "close_requested", usage: { seconds: 4 } });
+        },
+        async recvJson() { return queue.length ? queue.shift() : new Promise(resolve => { waiter = resolve; }); },
+        async close() { push(undefined); }
+      };
+    };
     const session = await createQwen({ apiKey: "fake", realtimeConnectionFactory: factory }).realtimeModel!(modelId).connect(config);
-    return { session, sent, push };
+    return { session, sent, push, url };
   };
+  const live = "qwen-audio-4-live";
+  it("uses the Live endpoint and closes with final usage", async () => {
+    const { session, sent, push, url } = await fixture(live);
+    expect(url).toBe("wss://dashscope-intl.aliyuncs.com/api-ws/v1/live?model=qwen-audio-4-live");
+    expect(sent[0]).toMatchObject({ event_id: expect.any(String), session: { model: "beta", voice: "zhixia", delegation: { type: "none" } } });
+    expect(session.capabilities.realtime?.imageInput).toBe(false);
+    await session.sendAudio({ data: new Uint8Array([1, 2]), mediaType: "audio/pcm", isFinal: true });
+    await session.sendText("Hola");
+    await session.setInputMuted!(true);
+    await session.setInputMuted!(false);
+    await expect(session.sendAudio({ data: new Uint8Array(1), mediaType: "audio/pcm" })).rejects.toThrow();
+    await expect(session.update({ voice: "test" })).rejects.toThrow();
+    await expect(session.createResponse()).rejects.toThrow();
+    const active = Array.fromAsync(session.eventStream());
+    push({ type: "session.input_transcript.delta", delta: "Hola", start_ms: 0, end_ms: 100 });
+    push({ type: "session.output_transcript.delta", delta: "Hello" });
+    push({ type: "session.output_audio.delta", delta: "AQI=" });
+    await session.close();
+    expect(sent.map(value => value.type)).toEqual(["session.update", "session.input_audio.append", "session.item.create",
+      "session.input_audio.mute", "session.input_audio.unmute", "session.close"]);
+    expect(sent[1].audio).toBe("AQI=");
+    expect(await active).toEqual([
+      { type: "realtime-start" },
+      expect.objectContaining({ role: "user", text: "Hola", startMs: 0, isFinal: false }),
+      expect.objectContaining({ role: "assistant", text: "Hello" }),
+      expect.objectContaining({ audio: new Uint8Array([1, 2]), sampleRateHz: 24000 }),
+      expect.objectContaining({ type: "realtime-end", providerMetadata: { usage: { seconds: 4 } } })
+    ]);
+  });
+  it("delivers continuous Live audio beyond the replay limit and retains only context for late readers", async () => {
+    const { session, push } = await fixture(live);
+    const active = (async () => {
+      let frames = 0;
+      for await (const event of session.eventStream()) {
+        if (event.type === "realtime-audio-output") frames++;
+      }
+      return frames;
+    })();
+    for (let i = 0; i < 4100; i++) push({ type: "session.output_audio.delta", delta: "AQI=" });
+    push({ type: "session.output_transcript.delta", delta: "Hola" });
+    await session.close();
+    expect(await active).toBe(4100);
+    const replay = await Array.fromAsync(session.eventStream());
+    expect(replay.map(event => event.type)).toEqual(["realtime-start", "realtime-transcript", "realtime-end"]);
+  });
+  it("runs client tasks through the shared full-duplex delegation runner", async () => {
+    const { session, sent, push } = await fixture(live, { delegation: { type: "client" } });
+    expect(session.capabilities.realtime).toMatchObject({ fullDuplex: true, clientDelegation: true });
+    const done = runRealtimeDelegations(session, {
+      async onDelegation({ sendUpdate }) {
+        await sendUpdate({ kind: "commentary", content: "Seven" });
+      }
+    });
+    push({ type: "session.delegation.created", delegation_id: "stock" });
+    try {
+      await vi.waitFor(() => expect(sent[1]).toMatchObject({
+        type: "session.commentary.append", delegation_id: "stock", content: "Seven"
+      }));
+    } finally {
+      await session.close();
+      await done;
+    }
+  });
+  it("maps flat Live functions, deduplicates calls and returns results without response.create", async () => {
+    const tools = { weather: tool({ name: "weather", schema: z.object({ city: z.string() }), execute: () => "sunny" }) };
+    const { session, sent, push } = await fixture(live, { tools });
+    expect(sent[0].session.tools[0]).toMatchObject({ type: "function", name: "weather" });
+    const item = { type: "function_call", call_id: "c1", name: "weather", arguments: '{"city":"Salta"}' };
+    for (let i = 0; i < 2; i++) push({ type: "session.event", event: { type: "response.output_item.done", item } });
+    for await (const e of session.eventStream()) {
+      if (e.type !== "realtime-tool-call") continue;
+      expect(e.toolCall.input).toEqual({ city: "Salta" });
+      const result = { toolCallId: "c1", toolName: "weather", output: "sunny" };
+      await session.sendToolResult(result);
+      await expect(session.sendToolResult(result)).rejects.toThrow("completed");
+      break;
+    }
+    await session.close();
+    expect(sent[1]).toMatchObject({ type: "session.item.create", item: { call_id: "c1", type: "function_call_output" } });
+    expect(sent).toHaveLength(3);
+  });
+  it("keeps the operation ID separate from its target for client delegation", async () => {
+    const { session, sent, push } = await fixture(live, { delegation: { type: "client" } });
+    const event = { type: "session.delegation.update", delegation_id: "change", target_delegation_id: "original" };
+    push(event);
+    push(event);
+    for await (const e of session.eventStream()) {
+      if (e.type !== "realtime-delegation") continue;
+      expect(e.providerMetadata).toEqual(event);
+      await expect(session.appendContext!({ kind: "commentary", content: "ok", delegationId: "original" })).rejects.toThrow();
+      await session.appendContext!({ kind: "commentary", content: "ok", delegationId: e.delegationId });
+      break;
+    }
+    await session.close();
+    expect(sent[1]).toMatchObject({ type: "session.commentary.append", delegation_id: "change" });
+    expect((await Array.fromAsync(session.eventStream())).filter(e => e.type === "realtime-delegation")).toHaveLength(1);
+  });
+  it("rejects incompatible Live requests before connecting", async () => {
+    const factory = vi.fn();
+    const qwen = createQwen({ apiKey: "test", realtimeConnectionFactory: factory });
+    for (const config of [{ channels: 2 }, { turnDetection: null }, { providerOptions: { transport: "webrtc" } }]) {
+      await expect(qwen.realtimeModel(live).connect(config)).rejects.toThrow();
+    }
+    expect(factory).not.toHaveBeenCalled();
+    for (const suffix of ["asr", "asr-streaming", "live", "tts"]) expect(() => qwen("qwen-audio-4-" + suffix)).toThrow("realtimeModel");
+  });
   it("uses manual commits only and rejects immutable format changes after audio", async () => {
     const f = await fixture(undefined, { channels: 2 });
     await f.session.sendAudio({ data: new Uint8Array(4), mediaType: "audio/pcm", channels: 2, isFinal: true });

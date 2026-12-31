@@ -1,5 +1,16 @@
 # @zhivex-ai/sdk
 
+## 1.49.0
+
+### Minor Changes
+
+- a061733: Support Qwen Audio 4 speech synthesis, recorded and streaming transcription, and full-duplex Live conversations on QwenCloud. Include all four model IDs in the SDK catalog.
+
+### Patch Changes
+
+- Updated dependencies [a8c28c2]
+  - @zhivex-ai/core@1.43.1
+
 ## 1.48.0
 
 ### Minor Changes

@@ -285,6 +285,8 @@ const batch = await createBatch({
 
 ## Speech and generative media
 
+[Qwen Audio 4 setup and live evidence](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/providers/qwen/QWEN_CLOUD_AUDIO.md#qwen-audio-4) covers `speechModel("qwen-audio-4-tts")`, `transcriptionModel("qwen-audio-4-asr")`, `streamingASRModel("qwen-audio-4-asr-streaming")` and `realtimeModel("qwen-audio-4-live")`. Use a regional QwenCloud endpoint. Live accepts continuous mono PCM16 at 16 kHz and emits 24 kHz audio, transcript deltas, function calls and opt-in client delegation events.
+
 ```ts
 import {
   generateImage,

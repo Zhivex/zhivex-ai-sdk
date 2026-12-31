@@ -2,10 +2,14 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const qwenCatalogFragment = defineModelCatalogFragment({
   provider: "qwen",
-  revision: "2026-12-30",
-  verifiedAt: "2026-12-30",
+  revision: "2026-12-31",
+  verifiedAt: "2026-12-31",
   pricingEffectiveAt: "2026-11-04",
   sources: [
+    "https://docs.qwencloud.com/models/qwen-audio-4-live",
+    "https://docs.qwencloud.com/models/qwen-audio-4-asr-streaming",
+    "https://docs.qwencloud.com/models/qwen-audio-4-asr",
+    "https://docs.qwencloud.com/models/qwen-audio-4-tts",
     "https://www.alibabacloud.com/help/en/model-studio/newly-released-models",
     "https://docs.qwencloud.com/developer-guides/getting-started/latest-model",
     "https://docs.qwencloud.com/developer-guides/text-generation/cot-summary",
@@ -37,6 +41,10 @@ export const qwenCatalogFragment = defineModelCatalogFragment({
     "https://docs.qwencloud.com/api-reference/video-generation/pixverse-reference-to-video/create-task"
   ],
   entries: [
+    { provider: "qwen", modelId: "qwen-audio-4-live" },
+    { provider: "qwen", modelId: "qwen-audio-4-asr-streaming" },
+    { provider: "qwen", modelId: "qwen-audio-4-asr" },
+    { provider: "qwen", modelId: "qwen-audio-4-tts" },
     { provider: "qwen", modelId: "qwen4-35b-a3b", recommendedFor: ["chat", "tools", "reasoning", "vision"] },
     { provider: "qwen", modelId: "qwen-audio-3.1-understanding" },
     {
