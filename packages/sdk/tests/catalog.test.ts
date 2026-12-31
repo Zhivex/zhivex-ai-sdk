@@ -89,10 +89,12 @@ describe("SDK model catalog ownership", () => {
     expect(rootDefaultModelCatalog).toBe(defaultModelCatalog);
     expect(defaultModelCatalog).not.toBe(coreCompatibilityCatalog);
     expect(defaultModelCatalog.metadata).toMatchObject({
-      snapshotVersion: "2026-12-21",
+      snapshotVersion: "2026-12-30",
+      publishedAt: "2026-12-30T00:00:00.000Z",
       policy: { data: "rolling", updates: "package-release" },
       pricing: {
-        version: "2026-12-21",
+        version: "2026-12-30",
+        effectiveAt: "2026-12-30",
         source: "zhivex-ai-sdk-default-catalog"
       }
     });
@@ -167,10 +169,19 @@ describe("SDK model catalog ownership", () => {
     ]);
   });
 
+  it("does not date the SDK snapshot before any included provider verification", () => {
+    const snapshotDate = Date.parse(defaultModelCatalog.metadata.snapshotVersion);
+    for (const { provider, verifiedAt } of listDefaultModelCatalogFragments()) {
+      const verificationDay = new Date(verifiedAt).toISOString().slice(0, 10);
+      expect(snapshotDate, `${provider} verified on ${verificationDay}`).toBeGreaterThanOrEqual(Date.parse(verificationDay));
+    }
+  });
+
   it("publishes immutable provider-scoped freshness and provenance metadata", () => {
     expect(listRootFragments).toBe(listDefaultModelCatalogFragments);
     const fragments = listDefaultModelCatalogFragments();
     expect(fragments).toHaveLength(15);
+    expect(defaultModelCatalog.list()).toHaveLength(364);
     expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(defaultModelCatalog.list().length);
     expect(fragments.find((fragment) => fragment.provider === "openai")).toMatchObject({
       revision: "2026-12-18",

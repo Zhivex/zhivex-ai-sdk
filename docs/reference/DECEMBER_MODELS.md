@@ -1,6 +1,6 @@
 # December 2026 model support
 
-The December 21 SDK catalog includes 363 entries across 15 providers. Some entries retain historical lifecycle data. A model ID identifies a deployment on a particular host. Its capabilities, prices and account requirements can differ on another host.
+The December 30 SDK catalog includes 364 entries across 15 providers. Some entries retain historical lifecycle data. A model ID identifies a deployment on a particular host. Its capabilities, prices and account requirements can differ on another host.
 
 ## Choosing a route
 
