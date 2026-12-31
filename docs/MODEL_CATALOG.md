@@ -68,6 +68,8 @@ The December 2026 snapshot uses standard rates for GPT-5.6 Sol and Gemini 4 Carb
 
 `longContextPricing` multiplies input, cached input, cache-write, and output rates after the request crosses `inputTokenThreshold`. The comparison is exclusive (`inputTokens > threshold`) unless `inputTokenThresholdInclusive` is `true`, which bills the threshold itself at the higher rate (`>=`). Omitting the flag preserves catalogs that already used the exclusive comparison. The xAI snapshot encodes the documented inclusive 200,000-token tier as an exclusive threshold of 199,999. Integer token counts then match `>= 200,000`, and the snapshot stays readable by published core releases that reject unknown long-context fields.
 
+For [context limits and auxiliary model selection](./CATALOG_COMPACTION.md), check evidence on the individual entry. Use [durable compaction](./DURABLE_COMPACTION.md) to manage reservations and recovery during a run.
+
 ## Capability Boundary
 
 The catalog is metadata, not authenticated capability evidence. `recommendedFor` helps with routing heuristics, but provider capabilities, account entitlements, regional availability, preview access, and live behavior still require the provider adapter's validations and integration certification.

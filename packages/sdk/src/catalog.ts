@@ -9,6 +9,8 @@ export type { ModelCatalogProviderSnapshotMetadata } from "./catalog/fragment.js
 export const listDefaultModelCatalogFragments = (): ModelCatalogProviderSnapshotMetadata[] =>
   defaultModelCatalogFragments.map(snapshotMetadata);
 
+const snapshotVersion = "2026-12-30";
+
 /**
  * Release-managed model inventory owned by @zhivex-ai/sdk.
  *
@@ -19,17 +21,17 @@ export const listDefaultModelCatalogFragments = (): ModelCatalogProviderSnapshot
 export const defaultModelCatalog = createModelCatalog(
   defaultModelCatalogFragments.flatMap((fragment) => fragment.entries),
   {
-    snapshotVersion: "2026-12-21",
-    publishedAt: "2026-12-21T00:00:00.000Z",
+    snapshotVersion,
+    publishedAt: `${snapshotVersion}T00:00:00.000Z`,
     policy: {
       data: "rolling",
       updates: "package-release"
     },
     pricing: {
-      version: "2026-12-21",
+      version: snapshotVersion,
       currency: "USD",
       unit: "per_1k_tokens",
-      effectiveAt: "2026-12-21",
+      effectiveAt: snapshotVersion,
       source: "zhivex-ai-sdk-default-catalog"
     }
   }

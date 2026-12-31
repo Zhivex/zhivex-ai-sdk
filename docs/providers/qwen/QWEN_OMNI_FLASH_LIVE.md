@@ -58,8 +58,7 @@ No provider implementation change was needed for those assertion corrections.
 - `bun run release:check` reached npm and confirmed existing package versions,
   then stopped at the expected requirement for a committed, clean release source.
 
-No commit, push, versioning or publication was performed. The Qwen and SDK
-changeset is ready for the normal release workflow.
+For the separate browser, relay and later HTTP checks, see [React and Qwen validation](./REACT_QWEN_LIVE.md).
 
 ## Reproduce
 

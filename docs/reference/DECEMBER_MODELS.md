@@ -1,6 +1,6 @@
 # December 2026 model support
 
-The December 21 SDK catalog includes 363 entries across 15 providers. Some entries retain historical lifecycle data. A model ID identifies a deployment on a particular host. Its capabilities, prices and account requirements can differ on another host.
+The December 30 SDK catalog includes 364 entries across 15 providers. Some entries retain historical lifecycle data. A model ID identifies a deployment on a particular host. Its capabilities, prices and account requirements can differ on another host.
 
 ## Choosing a route
 
@@ -18,7 +18,7 @@ The December 21 SDK catalog includes 363 entries across 15 providers. Some entri
 | [Gemini](../../packages/gemini/README.md#gemini-helium) and [Vertex](../../packages/vertex/README.md#gemini-helium) | `gemini-helium` | Use `generateText` or `streamText` with `minimal`, `low`, `medium`, `high` (default) or `xhigh` reasoning. Vertex supports `global` and `us`. |
 | Gemini and Vertex | `gemini-nano-banana-3` | `imageGenerationModel` supports text prompts and reference images. On Vertex use the global endpoint. Set `providerOptions.generationConfig.imageConfig.background` to `"TRANSPARENT"` for PNG output. |
 | [Vertex](../../packages/vertex/README.md) | `gemini-4-carbon` | Low, medium or high thinking. Omit sampling overrides and explicit cache references. |
-| [Qwen](../../packages/qwen/README.md) | `qwen4-35b-a3b`, `qwen-audio-3.1-understanding` | Qwen4 uses Chat or Responses. Audio Understanding uses the native international endpoint by default or an explicit workspace. |
+| [Qwen](../../packages/qwen/README.md) | `qwen4-35b-a3b`, `qwen-audio-3.1-understanding`, `qwen-image-3.5` | [Image 3.5](../providers/qwen/QWEN_CLOUD_MEDIA.md#qwen-image-35) supports generation, iterative editing and transparent output. Qwen4 uses Chat or Responses. Audio Understanding uses the native international endpoint by default or an explicit workspace. |
 | [Azure OpenAI](../../packages/azure-openai/README.md) | `gpt-6.2-astra` | Pass the deployment ID. For a custom deployment name specify the base model and API mode explicitly. |
 | [Bedrock](../../packages/bedrock/README.md) | `us.zai.glm-5.4`, `global.zai.glm-5.4` | Converse maps low, high or max effort to additional request fields. |
 | [Ollama](../../packages/ollama/README.md) | `qwen4`, `qwen4:35b-a3b`, `deepseek-v4.1-flash:cloud`, `deepseek-v4.1-flash:1214-cloud` | Use the exact local or cloud tag. Account access is required for cloud inference. |

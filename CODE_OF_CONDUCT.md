@@ -28,6 +28,6 @@ Project maintainers may remove, edit, or reject comments, commits, code, issues,
 
 ## Reporting
 
-If you experience or witness behavior that violates this Code of Conduct, report it privately to the maintainers through the contact path described in `SECURITY.md` or the repository contact details.
+Report conduct concerns privately to a [maintainer](./.github/CODEOWNERS) who is uninvolved in the incident. If you need a contact method, [request a private channel](https://github.com/Zhivex/zhivex-ai-sdk/issues) without naming the people involved or describing the incident. Share details only in private.
 
 All reports will be reviewed and handled as promptly and fairly as possible.

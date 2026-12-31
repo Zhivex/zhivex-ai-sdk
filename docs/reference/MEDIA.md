@@ -29,6 +29,10 @@ const result = await generateText({
 console.log(result.text);
 ```
 
+### Inline images
+
+For portable inline images, pass `{ type: "image", image: base64Bytes, mediaType: "image/png" }` using the actual MIME type. Qwen, OpenAI (including xAI), Azure OpenAI, Meta, and OpenRouter serialize this to a base64 data URL in both their applicable Chat and Responses routes. Existing HTTP(S) URLs and base64 image data URLs remain unchanged. Anthropic uses its native base64 source block; Gemini and Vertex retain inline base64. URL support remains provider-specific. The URL-based adapters require `mediaType` for bare base64 and reject empty/non-string images, non-image MIME types, MIME parameters, and malformed base64/data-URL syntax with `ValidationError`; they do not inspect image bytes or infer MIME types. Serialization does not mutate message history.
+
 ## Embeddings
 
 ```ts

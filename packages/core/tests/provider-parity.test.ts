@@ -172,7 +172,7 @@ const matrixEntries: ProviderSupportMatrixEntry[] = [
     provider: "Qwen",
     model: qwen("qwen-plus"),
     summary: {
-      structuredOutputSummary: "JSON object + schema prompt",
+      structuredOutputSummary: "model- and endpoint-dependent",
       reasoningSummary: "Responses effort / Chat budget",
       hostedToolSummary: "Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime",
       agentTierLabel: "Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate",
@@ -304,8 +304,8 @@ describe("provider parity documentation", () => {
         "| Vertex | yes | yes | yes | native | yes | yes | yes | yes | no | model-dependent | yes | native | Tier B | 2026-09-19 local only (expired) |"
       ],
       [
-        "| Qwen | yes | yes | yes | JSON object + schema prompt | yes | no | no | no | no | Responses effort / Chat budget | yes | Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime | Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate | " + textResult("Qwen") + " |",
-        "| Qwen | yes | yes | yes | JSON object + schema prompt | yes | model-dependent | yes | yes | no | Responses effort / Chat budget | yes | Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime | Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate | " + textResult("Qwen") + " |"
+        "| Qwen | yes | yes | yes | model- and endpoint-dependent | yes | no | no | no | no | Responses effort / Chat budget | yes | Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime | Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate | " + textResult("Qwen") + " |",
+        "| Qwen | yes | yes | yes | model- and endpoint-dependent | yes | model-dependent | yes | yes | no | Responses effort / Chat budget | yes | Responses hosted tools; Cloud files, batch, multimodal embeddings, rerank, ASR, TTS, image, video, realtime | Tier B text Responses and Omni 3.8 realtime / Tier C LiveTranslate | " + textResult("Qwen") + " |"
       ],
       [
         "| Kimi | yes | yes | yes | native | no | no | no | no | no | K3 `max`; K2.x model-dependent | no | Formula tools via Chat Completions | Tier C | not recorded |",

@@ -2,6 +2,8 @@
 
 Qwen and Alibaba Cloud Model Studio adapter for Zhivex AI SDK.
 
+[Configure](#configure) · [Qwen4](#qwen4-max) · [Tools and JSON](#text-tools-and-structured-output) · [Media](#speech-and-generative-media) · [Realtime](#realtime) · [Qwen Cloud](#qwen-cloud-specialized-models)
+
 ## Install
 
 ```bash
@@ -194,7 +196,7 @@ Use `providerOptions: { apiMode: "responses" }` or `{ apiMode: "chat" }` only wh
 
 `qwen3.5-omni-plus` and `qwen3.5-omni-flash` are streaming-only Chat Completions models. Use `streamText()` for them; the adapter rejects `generateText()`, Responses-only hosted tools, file inputs, and reasoning controls that those models do not support. Text output is selected by default with `modalities: ["text"]`, while an explicit compatible `modalities` option is preserved.
 
-Qwen Chat Completions supports JSON-object mode across the compatible families. `qwen3.8-flash` additionally receives the native `json_schema` request shape; other supported models use JSON mode plus a schema system prompt, and every result is validated locally:
+In native mode, Chat Completions sends strict `json_schema` for `qwen3.8-flash` and supported Qwen4 models. Other eligible models such as `qwen-plus` receive `json_object` and a schema system prompt. For Responses or Qwen 3.8 Omni Flash, use `mode: "prompted"`. The SDK validates the result locally in both modes.
 
 ```ts
 import { generateObject } from "@zhivex-ai/sdk";
@@ -304,9 +306,10 @@ const speech = await generateSpeech({
 });
 
 const image = await generateImage({
-  model: qwen.imageGenerationModel("qwen-image-2.0-pro"),
-  prompt: "A clean product icon",
-  size: "1024*1024"
+  model: qwen.imageGenerationModel("qwen-image-3.5"),
+  prompt: "A clean product icon on a transparent background",
+  size: "1024*1024",
+  providerOptions: { force_rgba: true, response_format: "b64_json" }
 });
 
 const video = await generateVideo({
@@ -315,6 +318,8 @@ const video = await generateVideo({
   providerOptions: { resolution: "720P", watermark: false }
 });
 ```
+
+[Qwen Image 3.5](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/providers/qwen/QWEN_CLOUD_MEDIA.md#qwen-image-35) returns a temporary URL in `images[0].uri` by default. The example requests bytes in `images[0].data`. For iterative editing, pass the previous RGB result in `images` with `consistent_edit: true`. Use `force_rgba` separately for transparency. The model also exposes `submit()` for asynchronous URL jobs. Import `QwenImage35Parameters`, `QwenImage35Options` and `QwenImage35Model` from `@zhivex-ai/qwen` for explicit types.
 
 Speech responses are bounded by `createQwen({ responseLimits })`. The default decoded speech limit is 16 MiB, base64 size is checked before decoding, and encoded audio is removed from `SpeechResult.rawResponse` after decoding to avoid retaining two copies.
 
@@ -367,7 +372,7 @@ Authenticated realtime connections use the package's Node/Bun `ws` transport by 
 
 ## Current catalog coverage
 
-The default catalog includes current text and multimodal Qwen families plus the specialized IDs wired above: `qwen3.8-flash` and `qwen3.8-max` for standard Model Studio production traffic, `qwen3.8-max-preview` as a retired Token Plan compatibility ID, `qwen3.7-plus`, `qwen3.7-max`, `qwen3.6-flash`, `qwen3.5-omni-plus`, `qwen3.5-omni-plus-realtime`, `qwen3.5-ocr`, `tongyi-embedding-vision-plus` for international/Singapore, `qwen3-vl-embedding` for Beijing, `qwen3-rerank`, `qwen3-asr-flash`, `qwen3-tts-flash`, `qwen-image-2.1-pro`, `qwen-image-2.1-turbo`, `qwen-image-2.0-pro`, and `wan2.7-t2v`. Image 2.1 accepts up to ten reference images on the synchronous multimodal endpoint and rejects `negative_prompt`. Per-image rates stay in [the media guide](../../docs/providers/qwen/QWEN_CLOUD_MEDIA.md) because the catalog prices tokens, not images. PixVerse V6 text, image, keyframe, and reference video ids are in that guide and in the catalog; they run only on the Singapore video host.
+The default catalog includes current text and multimodal Qwen families plus the specialized IDs wired above: `qwen3.8-flash` and `qwen3.8-max` for standard Model Studio production traffic, `qwen3.8-max-preview` as a retired Token Plan compatibility ID, `qwen3.7-plus`, `qwen3.7-max`, `qwen3.6-flash`, `qwen3.5-omni-plus`, `qwen3.5-omni-plus-realtime`, `qwen3.5-ocr`, `tongyi-embedding-vision-plus` for international/Singapore, `qwen3-vl-embedding` for Beijing, `qwen3-rerank`, `qwen3-asr-flash`, `qwen3-tts-flash`, `qwen-image-3.5`, `qwen-image-3.0-pro`, `qwen-image-3.0`, `qwen-image-2.1-pro`, `qwen-image-2.1-turbo`, `qwen-image-2.0-pro`, and `wan2.7-t2v`. Image 2.1 accepts up to ten reference images on the synchronous multimodal endpoint and rejects `negative_prompt`. Per-image rates stay in [the media guide](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/providers/qwen/QWEN_CLOUD_MEDIA.md) because the catalog prices tokens, not images. PixVerse V6 text, image, keyframe, and reference video ids are in that guide and in the catalog; they run only on the Singapore video host.
 
 Run opt-in live coverage with:
 
@@ -398,7 +403,7 @@ When the low-level model input sets `toolResultFormat: "envelope"`, callable too
 outputs use JSON `{ "output": value }` or `{ "error": { "message": "..." } }`,
 so error state survives the string-only tool output protocol. Direct SDK calls
 retain their existing raw output format by default. See the
-[gateway history contract](../gateway/README.md#continuing-canonical-tool-history)
+[gateway history contract](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/packages/gateway/README.md#continuing-canonical-tool-history)
 for routing, exclusions and the isolated-consumer verification command.
 
 Portable gateway replay defaults to non-thinking mode and rejects explicit thinking
@@ -647,9 +652,9 @@ Configure `baseURL: QWEN_CLOUD_BASE_URL` to use Qwen Cloud with standard credent
 
 The provider exposes `decisionModel().decide()`, `textEmbeddingModel().embedNative()`, `streamingASRModel()`, `fileTranscriptionModel()`, `imageTranslationModel()` and `worlds()` alongside the portable text, embedding, image, video, speech and realtime factories. Dedicated models reject accidental use through the chat factory. Cloud Audio TTS/streaming ASR use binary inference WebSockets; optional binary methods extend the existing connection factory contract.
 
-See the [support matrix, usage and validation boundaries](../../docs/providers/qwen/QWEN_CLOUD_SUPPORT.md), [Decision model with a small measured comparison](../../docs/providers/qwen/QWEN_CLOUD_DECISION.md), and [native ASR contract](../../docs/providers/qwen/QWEN_CLOUD_ASR.md). Public Cloud-specific types are exported from this package. Live tests are opt-in and favor tiny requests and Flash/Lite models.
+See the [support matrix, usage and validation boundaries](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/providers/qwen/QWEN_CLOUD_SUPPORT.md), [Decision model with a small measured comparison](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/providers/qwen/QWEN_CLOUD_DECISION.md), and [native ASR contract](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/providers/qwen/QWEN_CLOUD_ASR.md). Public Cloud-specific types are exported from this package. Live tests are opt-in and favor tiny requests and Flash/Lite models.
 
-Detailed contracts: [audio and realtime](../../docs/providers/qwen/QWEN_CLOUD_AUDIO.md), [embeddings](../../docs/providers/qwen/QWEN_CLOUD_EMBEDDINGS.md), and [media and worlds](../../docs/providers/qwen/QWEN_CLOUD_MEDIA.md). Use `qwen.temporaryKeys.create({ expiresInSeconds: 60 })` on your server to issue short-lived tokens for client SDKs; the returned token inherits the primary key permissions. `inferenceURL` explicitly overrides binary speech transport when using a custom gateway.
+Detailed contracts: [audio and realtime](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/providers/qwen/QWEN_CLOUD_AUDIO.md), [embeddings](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/providers/qwen/QWEN_CLOUD_EMBEDDINGS.md), and [media and worlds](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/providers/qwen/QWEN_CLOUD_MEDIA.md). Use `qwen.temporaryKeys.create({ expiresInSeconds: 60 })` on your server to issue short-lived tokens for client SDKs; the returned token inherits the primary key permissions. `inferenceURL` explicitly overrides binary speech transport when using a custom gateway.
 
 ### Responses argument and stream errors
 
@@ -745,7 +750,7 @@ Search-enabled streams start with an unknown nonterminal record; their terminal
 record replaces it. Identical terminal snapshots are not double-counted.
 IDs are bounded to 1024 characters. No raw queries or message payloads are added.
 They are not replayed into provider input. Follow the
-[shared metering contract](../../docs/OBSERVABILITY.md#hosted-search-metering)
+[shared metering contract](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/OBSERVABILITY.md#hosted-search-metering)
 for snapshot aggregation, retries, budgeting and UI filtering.
 
 `model.capabilities.hostedTools` describes Responses metering as `provider-counter`
@@ -763,7 +768,7 @@ Counter evidence: [Model Studio web search](https://www.alibabacloud.com/help/en
 `DecisionModel` contract. It maps predicate to native `noul`, preserves fractional
 scores and uses only the configured decision endpoint. Its text-only and string
 choice capabilities are explicit. Native `qwen.decisionModel()` is unchanged.
-See [portable Decisions](../../docs/DECISIONS.md).
+See [portable Decisions](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/DECISIONS.md).
 
 ## Qwen Audio TTS 3.1
 

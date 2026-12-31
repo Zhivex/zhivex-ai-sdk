@@ -1,9 +1,9 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { documentationTarget, skipDocumentationDirectory } from "./documentation-paths.js";
 import { checkReadmeContract } from "./readme-contract.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const ignoredDirectories = new Set([".git", "dist", "node_modules"]);
 const errors: string[] = [];
 
 const reportError = (message: string) => {
@@ -19,7 +19,7 @@ const listMarkdownFiles = async (directory: string): Promise<string[]> => {
   const files: string[] = [];
 
   for (const entry of entries) {
-    if (entry.isDirectory() && ignoredDirectories.has(entry.name)) {
+    if (entry.isDirectory() && skipDocumentationDirectory(entry.name, directory === repoRoot)) {
       continue;
     }
 
@@ -94,22 +94,24 @@ for (const filePath of markdownFiles) {
 }
 
 for (const [filePath, content] of markdownByPath) {
-  for (const match of content.matchAll(/!?\[[^\]]*]\(([^)]+)\)/g)) {
-    const destination = stripDestinationTitle(match[1]);
-    if (!destination || /^(https?:|mailto:)/.test(destination)) {
-      continue;
-    }
-
-    const [rawTarget, rawAnchor] = destination.split("#", 2);
-    let decodedTarget: string;
-    try {
-      decodedTarget = decodeURIComponent(rawTarget || "");
-    } catch {
-      reportError(`${toRepoPath(filePath)}:${lineNumberAt(content, match.index ?? 0)}: invalid URL encoding`);
-      continue;
-    }
-    const targetPath = decodedTarget ? path.resolve(path.dirname(filePath), decodedTarget) : filePath;
+  for (const match of content.matchAll(/!?\[[^\]]*]\(([^)]+)\)|<(https?:\/\/[^>\s]+)>/g)) {
+    const destination = stripDestinationTitle(match[1] ?? match[2]);
+    if (!destination) continue;
     const location = `${toRepoPath(filePath)}:${lineNumberAt(content, match.index ?? 0)}`;
+    let target;
+    try {
+      target = documentationTarget(repoRoot, filePath, destination);
+    } catch (error) {
+      const reason = error instanceof URIError ? "invalid URL encoding" : String(error);
+      reportError(`${location}: ${reason}`);
+      continue;
+    }
+    if (!target) continue;
+    if (target.outsidePackage) {
+      reportError(`${location}: use a public URL for links outside the npm package: "${destination}"`);
+      continue;
+    }
+    const { targetPath, anchor: rawAnchor } = target;
 
     try {
       const targetStats = await stat(targetPath);

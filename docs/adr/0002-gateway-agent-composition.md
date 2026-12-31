@@ -1,6 +1,6 @@
 # Gateway agent composition
 
-Decision for SDK-AGW-HU-12: extend the existing gateway facade with an optional configured `AgentDefinition`, and retain the existing routed LanguageModel within Core's run/stream loop.
+Extend the existing gateway facade with an optional configured `AgentDefinition`, and retain the existing routed LanguageModel within Core's run/stream loop.
 
 A second agent loop would duplicate checkpoints, approval handling and tool-effect boundaries. Exposing a standalone routed model would omit request/attempt metadata lifecycle and make durable route binding implicit. The facade preserves the definition, applies explicit invocation overrides, and validates route binding before loading a configured durable run.
 

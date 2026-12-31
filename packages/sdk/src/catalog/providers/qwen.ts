@@ -2,8 +2,8 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const qwenCatalogFragment = defineModelCatalogFragment({
   provider: "qwen",
-  revision: "2026-12-16",
-  verifiedAt: "2026-12-16",
+  revision: "2026-12-30",
+  verifiedAt: "2026-12-30",
   pricingEffectiveAt: "2026-11-04",
   sources: [
     "https://www.alibabacloud.com/help/en/model-studio/newly-released-models",
@@ -26,6 +26,7 @@ export const qwenCatalogFragment = defineModelCatalogFragment({
     "https://www.qwencloud.com/models/qwen3.8-omni-flash",
     "https://www.qwencloud.com/models/qwen3.8-flash",
     "https://docs.qwencloud.com/developer-guides/getting-started/text-generation-models",
+    "https://docs.qwencloud.com/api-reference/image-generation/qwen-image-editing",
     "https://www.alibabacloud.com/help/en/model-studio/qwen-image-generation-and-editing-api-reference",
     "https://www.alibabacloud.com/help/en/model-studio/qwen-image-2-1-turbo",
     "https://www.qwencloud.com/models/qwen-image-2.1-pro",
@@ -83,6 +84,7 @@ export const qwenCatalogFragment = defineModelCatalogFragment({
     { provider: "qwen", modelId: "qwen-audio-3.1-asr-flash-filetrans" },
     { provider: "qwen", modelId: "qwen-image-2.1-pro", recommendedFor: ["vision"] },
     { provider: "qwen", modelId: "qwen-image-2.1-turbo", recommendedFor: ["vision"] },
+    { provider: "qwen", modelId: "qwen-image-3.5", recommendedFor: ["vision"] },
     { provider: "qwen", modelId: "qwen-image-3.0-pro" },
     { provider: "qwen", modelId: "qwen-image-3.0" },
     { provider: "qwen", modelId: "qwen3.8-27b" },

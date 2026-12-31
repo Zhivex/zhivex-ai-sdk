@@ -4,6 +4,8 @@ Headless chat state, fetch/SSE transport, and accessible customizable React comp
 
 The browser package never runs providers or tools. Keep credentials, durable sessions, authorization, and tool execution in a server route.
 
+[Client](#client) · [Server route](#server-route) · [Approvals](#client-approval-decisions) · [Stream recovery](#recover-interrupted-streams) · [Uploads](#attachment-preparation-and-uploads) · [Voice](#realtime-voice)
+
 ## Install
 
 ```bash
@@ -31,7 +33,7 @@ parts at the transport boundary, rejects redirects, propagates abort, and
 applies bounded SSE parsing. Per-message UI metadata stays in the compatibility
 context/sidecar and is never added to provider-facing model parts. The supported
 versions and complete part matrix are documented in
-[AI SDK UI Compatibility](../../docs/AI_SDK_UI_COMPAT.md).
+[AI SDK UI Compatibility](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AI_SDK_UI_COMPAT.md).
 
 ## Client
 
@@ -429,7 +431,7 @@ The server-only `@zhivex-ai/react/replay` subpath provides
 GET and DELETE; never accept the owner from an untrusted request body.
 `ChatReplayError.status` maps missing/expired streams to 404, invalid cursors
 to 409, and capacity exhaustion to 503. See the executable
-[Next.js route](../../examples/next-runner/app/api/chat/stream/route.ts).
+[Next.js route](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/examples/next-runner/app/api/chat/stream/route.ts).
 
 The supplied store is **single-process and in-memory**, with defaults of 32
 retained streams, 10,000 payload events, 8 MiB of encoded characters per stream,
@@ -574,7 +576,7 @@ policy. Remote media remains opt-in. `composerProps.accept` can narrow selection
 
 For Qwen3.8-Omni-Flash use image/audio/video input and text output; PDF and audio output
 are not part of this model's supported SDK contract. See the runnable
-[Omni and realtime example](../../examples/react-omni/README.md).
+[Omni and realtime example](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/examples/react-omni/README.md).
 
 ## Agent execution views
 
@@ -658,11 +660,11 @@ The default stylesheet provides a framed composer with focus feedback, responsiv
 starter prompts, and agent status badges. Existing `--zhivex-*` tokens, `data-theme`,
 `data-density`, slots and renderer overrides remain available; no font or icon service
 is required. `ChatEmptyState.onStarterPrompt` can populate the draft and return keyboard
-focus to the composer. The [Omni example](../../examples/react-omni/README.md) demonstrates
+focus to the composer. The [Omni example](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/examples/react-omni/README.md) demonstrates
 this pattern alongside explicit microphone controls, action errors and typed voice input.
 Idle `interrupt()` clears local audio without asking Qwen to cancel a nonexistent response.
 
-See the [React/Qwen live certification](../../docs/providers/qwen/REACT_QWEN_LIVE.md) for the tested
+See the [React/Qwen live certification](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/providers/qwen/REACT_QWEN_LIVE.md) for the tested
 provider matrix, commands and limits; browser fixture results alone are not live evidence.
 
 ## Remote cancellation and local detachment
@@ -723,7 +725,7 @@ no conversion to `AgentApprovalRequest` is required. Include the owning session 
 `reviewId` so pending decisions and errors cannot bleed into a replacement review.
 The existing `ApprovalCard` remains the SDK approval adapter over the same card.
 
-See the [runnable offline example](../../examples/react-external-runtime/README.md).
+See the [runnable offline example](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/examples/react-external-runtime/README.md).
 Use `useZhivexChat` with `ChatTransport` when the SDK owns stream reduction, or
 `useExternalChat` when the host owns snapshots. Compose `ChatRoot` and `Message`
 directly if a full controller is unnecessary.

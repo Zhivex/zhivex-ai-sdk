@@ -2,6 +2,13 @@
 
 Dated notes on catalog and adapter changes. Package READMEs hold the full setup for each provider. Release notes for every version are on [GitHub Releases](https://github.com/Zhivex/zhivex-ai-sdk/releases).
 
+## December 30, 2026 · Qwen Image 3.5
+
+The `2026-12-30` SDK catalog adds `qwen-image-3.5`. Use
+[`qwen.imageGenerationModel("qwen-image-3.5")`](./providers/qwen/QWEN_CLOUD_MEDIA.md#qwen-image-35)
+for generation and editing. The catalog leaves token prices unset for this
+image model. Existing token rates are unchanged.
+
 ## December 21, 2026 · Claude Opus 5.6 and Sonnet 5.6
 
 Use `claude-opus-5-6` or `claude-sonnet-5-6` on [Anthropic](../packages/anthropic/README.md#claude-opus-56-and-sonnet-56)

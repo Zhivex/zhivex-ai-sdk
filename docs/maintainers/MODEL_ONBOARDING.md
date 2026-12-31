@@ -26,6 +26,11 @@ Include aliases for supported alternate names. Unknown models should use the
 provider's explicit capability policy; do not grant capabilities merely because
 an ID can be submitted to an API. Mocked tests do not establish live support.
 
+When the inventory changes, advance `snapshotVersion` in `packages/sdk/src/catalog.ts`
+and update the counts in the catalog tests and affected model guides. Use a UTC
+date at least as recent as the latest provider verification. Preserve each
+provider's own pricing dates unless its rates changed.
+
 When changing a CLI default, update `defaultModel` in
 `scripts/ci/provider-registry.ts`, then run `bun run provider:sync`. The coherence
 check accepts canonical catalog IDs and aliases for scaffold defaults.

@@ -4,14 +4,13 @@ Thanks for your interest in contributing to Zhivex AI SDK.
 
 ## Getting Started
 
-This repository is a Bun-based TypeScript monorepo with project references and Vitest.
+Use Bun 1.4.2+ and Node.js 22.12+ for repository development. Read the [code of conduct](./CODE_OF_CONDUCT.md) and [repository instructions](./AGENTS.md) before contributing. The following checks run without provider credentials.
 
 ```bash
-bun install
+bun install --frozen-lockfile --ignore-scripts
 bun run docs:check
 bun run typecheck
 bun run test
-bun run test:integration
 bun run build
 ```
 
@@ -27,8 +26,8 @@ bun run build
 
 - Changes in `packages/core` should include coverage in `packages/core/tests`.
 - Provider changes should validate message mapping, tools, structured output, streaming, and error handling when applicable.
-- Real provider integrations live in `*.integration.test.ts` and are opt-in.
-- Capability-first integration suites live under `packages/core/tests/*.integration.test.ts` and should stay aligned with the provider compatibility matrix in `docs/reference/PROVIDERS.md`.
+- Provider integrations are opt-in and can incur charges. Review the [scope and credentials](./docs/maintainers/PROVIDER_SMOKE.md#environment-variables) before running `bun run test:integration`.
+- Capability-first integration suites live under `packages/core/tests/*.integration.test.ts` and should stay aligned with the [provider compatibility matrix](./docs/reference/PROVIDERS.md#provider-compatibility).
 - `bun run test:integration` runs only integration suites.
 - `bun run test:integration:openai` requires `OPENAI_API_KEY` and optionally accepts `OPENAI_BASE_URL`, `OPENAI_INTEGRATION_MODEL`, and `OPENAI_INTEGRATION_EMBEDDING_MODEL`.
 - `bun run test:integration:anthropic` requires `ANTHROPIC_API_KEY` and optionally accepts `ANTHROPIC_BASE_URL`, `ANTHROPIC_VERSION`, and `ANTHROPIC_INTEGRATION_MODEL`.
@@ -38,6 +37,7 @@ bun run build
 - `bun run test:integration:vertex` requires `VERTEX_ACCESS_TOKEN` or `GOOGLE_ACCESS_TOKEN`, plus `GOOGLE_CLOUD_PROJECT` or `GCLOUD_PROJECT` unless `VERTEX_BASE_URL` is set. It optionally accepts `VERTEX_LOCATION`, `VERTEX_INTEGRATION_MODEL`, and `VERTEX_INTEGRATION_EMBEDDING_MODEL`.
 - `bun run test:integration:deepseek`, `bun run test:integration:zai`, and `bun run test:integration:qwen` filter the shared capability suites to the named provider, even when other provider credentials are present. Z.ai defaults to GLM-5.2 on the general endpoint; use `ZAI_ENDPOINT=coding ZAI_INTEGRATION_MODEL=glm-5.3` for deliberate GLM-5.3 Coding Plan validation.
 - If a documented behavior changes, update `docs/reference/PROVIDERS.md`, especially the provider compatibility matrix, and the root README when the adoption summary changes.
+- In package READMEs, use public URLs for files outside the package. The documentation check resolves GitHub links under `Zhivex/zhivex-ai-sdk/blob/main/` against your checkout.
 - Run `bun run docs:check` when package inventories, package README installation commands, local documentation links, or repository layout change.
 
 ## Pull Requests
@@ -47,6 +47,7 @@ bun run build
 - Make sure `bun run docs:check`, `bun run typecheck`, `bun run test`, and `bun run build` pass before opening a PR.
 - If you change public capability behavior, run `bun run test:integration` with any provider credentials you have available and keep the capability-first suites in sync.
 - Include a changeset when the change affects published packages.
+- See [package previews](./docs/maintainers/PR_PREVIEWS.md) for eligibility and how to test a PR tarball.
 
 ## Release Notes
 
@@ -63,4 +64,4 @@ Changesets generates per-package changelogs during `bun run version-packages`. D
 ## Reporting Issues
 
 - Use GitHub Issues for bugs, regressions, and feature requests.
-- For security issues, please follow the process in `SECURITY.md`.
+- For security issues, please follow the [private reporting procedure](./SECURITY.md).

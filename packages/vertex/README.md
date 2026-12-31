@@ -12,6 +12,8 @@ use the `vertex` provider, Google Cloud authentication and Google billing.
 Implemented capabilities do not imply that every model is enabled in your project.
 See [verification and remaining limits](#verification-and-remaining-limits).
 
+[Install](#install) · [Claude](#claude-on-vertex) · [Native resources](#native-vertex-resources) · [Partner endpoints](#partner-chat-and-deployed-chat-endpoints) · [Live](#vertex-live-transport) · [Verification](#verification-and-remaining-limits)
+
 ## Install
 
 For HTTP operations, request deadlines and abort signals also bound waiting for
@@ -186,9 +188,9 @@ Schema metadata and `additionalProperties`, including nested schemas.
 
 ## Claude on Vertex
 
-Use `vertex("claude-opus-5-6")` or `vertex("claude-sonnet-5-6")` for [Claude 5.6](../anthropic/README.md#claude-opus-56-and-sonnet-56). Both require adaptive thinking and support computer and browser toolsets. For Opus 5.6 only, set `providerOptions.speed` to `"fast"` for [premium fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode). The Google request carries thinking beta flags in `anthropic_beta`.
+Use `vertex("claude-opus-5-6")` or `vertex("claude-sonnet-5-6")` for [Claude 5.6](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/packages/anthropic/README.md#claude-opus-56-and-sonnet-56). Both require adaptive thinking and support computer and browser toolsets. For Opus 5.6 only, set `providerOptions.speed` to `"fast"` for [premium fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode). The Google request carries thinking beta flags in `anthropic_beta`.
 
-`vertex("claude-sonnet-5-5")` shares the Sonnet 5.5 thinking and forced-tool validation with the Anthropic adapter. Shared effort `none` sends `between_tools`; adaptive thinking accepts progress and binding controls, whose beta flags are placed in `anthropic_beta` in the Google request body. The model supports the `computer_toolset_20260801` and browser toolsets through this adapter; old computer tools fail locally. Automatic context compaction remains available. Direct-API server fallbacks, advisor tools, on-demand compaction, and mid-conversation tool-change options remain outside this host adapter's exposed contract. See the [Sonnet migration notes](../anthropic/README.md#claude-sonnet-55) and [Google's model page](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/sonnet-5-5). Contract coverage does not certify live access to Google Cloud.
+`vertex("claude-sonnet-5-5")` shares the Sonnet 5.5 thinking and forced-tool validation with the Anthropic adapter. Shared effort `none` sends `between_tools`; adaptive thinking accepts progress and binding controls, whose beta flags are placed in `anthropic_beta` in the Google request body. The model supports the `computer_toolset_20260801` and browser toolsets through this adapter; old computer tools fail locally. Automatic context compaction remains available. Direct-API server fallbacks, advisor tools, on-demand compaction, and mid-conversation tool-change options remain outside this host adapter's exposed contract. See the [Sonnet migration notes](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/packages/anthropic/README.md#claude-sonnet-55) and [Google's model page](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/sonnet-5-5). Contract coverage does not certify live access to Google Cloud.
 
 The package, factory, and provider identity remain `@zhivex-ai/vertex`, `createVertex()`, and `vertex`. Claude uses Google's bearer authentication and billing, with the Anthropic Messages protocol at `publishers/anthropic`; no Anthropic API key is needed. Requests set `anthropic_version` to `vertex-2023-10-16`. They are not opted into Messages API version `2026-10-21`, so that version's sampling and document/citation rules are not applied here.
 
@@ -1118,7 +1120,7 @@ final hello-world transcript, without generated audio. Run
 ## Verification and remaining limits
 
 Live results are scoped to the tested model, location and project. The
-[verification guide](../../docs/maintainers/VERTEX_READINESS.md) contains reproduction
+[verification guide](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/maintainers/VERTEX_READINESS.md) contains reproduction
 commands and links to the historical internal follow-up. Public limitations are listed below.
 
 | Area | Verification evidence | Remaining limitations |
@@ -1187,7 +1189,7 @@ The SDK-owned catalog now includes partner and specialized model IDs. Optional
 snapshot metadata, not a live availability check or proof of account access;
 the frozen legacy core catalog remains unchanged.
 
-The generated [catalog and adapter matrix](../../docs/maintainers/VERTEX_CATALOG_MATRIX.md)
+The generated [catalog and adapter matrix](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/maintainers/VERTEX_CATALOG_MATRIX.md)
 lists every inventory entry with its selected factory, lifecycle and declared
 capabilities. It is an offline contract audit; use the live evidence table above
 to assess validation of a specific route. `deepseek-ai/deepseek-v4.1-flash-maas`
@@ -1205,7 +1207,7 @@ Repository: <https://github.com/Zhivex/zhivex-ai-sdk>
 
 ### Google hosted-tool ownership
 
-Import Google hosted-tool helpers from this package for new code; Core/SDK imports remain compatible. See [ownership and support boundaries](../../docs/ARCHITECTURE.md#provider-implementation-boundaries).
+Import Google hosted-tool helpers from this package for new code; Core/SDK imports remain compatible. See [ownership and support boundaries](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/ARCHITECTURE.md#provider-implementation-boundaries).
 
 ### Gemini Helium
 

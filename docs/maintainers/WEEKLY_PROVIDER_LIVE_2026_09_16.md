@@ -33,4 +33,4 @@ OpenAI uses `gpt-6-astra` with `environment.type: "none"`; no hosted sandbox or 
 
 On September 16, 2026, the consolidated local installed-tarball run passed **11/11 cases** with no cleanup errors. This is historical evidence, not current certification, npm publication or a stability promotion.
 
-The narrative findings, attempt history, and raw historical JSON artifacts are archived in the [internal historical archive in Notion](https://www.notion.so/418777b104f681a089c1c27e90679725). The reproduction procedure remains in this repository.
+For a new release, review the [certification scope and renewal procedure](./PROVIDER_SMOKE.md#certification-scope-and-renewal).

@@ -1,33 +1,5 @@
 # @zhivex-ai/gateway
 
-## Vertex partner routing
-
-Register one Vertex adapter with Google Cloud credentials. The publisher stays
-inside `modelId`; the gateway provider remains `vertex` for Google-hosted models.
-
-```ts
-import { createGateway } from "@zhivex-ai/gateway";
-import { createVertex } from "@zhivex-ai/vertex";
-
-const gateway = createGateway({
-  adapters: { vertex: createVertex({
-    projectId: process.env.GOOGLE_CLOUD_PROJECT,
-    location: "global"
-  }) },
-  maxRetries: 0
-});
-
-const result = await gateway.generate({
-  primary: { provider: "vertex", modelId: "openai/gpt-oss-120b-maas" },
-  fallbacks: [{ provider: "vertex", modelId: "gemini-3.7-flash" }],
-  messages: [{ role: "user", content: "Explain a binary search." }]
-});
-```
-
-This requires working ADC or another bearer credential resolved by Vertex.
-Model permissions, regional availability and quotas apply separately to each
-target. See the [Vertex provider](../vertex/README.md) for route-specific limits.
-
 Routing and fallback package for Zhivex AI SDK.
 
 The gateway now supports:
@@ -91,6 +63,34 @@ console.log(result.attempts);
 ```
 
 The gateway also supports `streamText()`, `generateObject()`, and `streamObject()` through one Core generation loop. A provider is fixed once its stream emits, while a later model step in the same tool loop can still fail over before emitting provider output. Object routes skip incompatible targets before making a provider call: native mode requires `structuredOutput`, prompted mode requires `jsonMode`, and auto mode accepts either capability. In auto mode, the gateway prepares native output or a schema prompt for each destination independently, and `objectMode` reports the mode used by the final provider.
+
+## Vertex partner routing
+
+Register one Vertex adapter with Google Cloud credentials. The publisher stays
+inside `modelId`; the gateway provider remains `vertex` for Google-hosted models.
+
+```ts
+import { createGateway } from "@zhivex-ai/gateway";
+import { createVertex } from "@zhivex-ai/vertex";
+
+const gateway = createGateway({
+  adapters: { vertex: createVertex({
+    projectId: process.env.GOOGLE_CLOUD_PROJECT,
+    location: "global"
+  }) },
+  maxRetries: 0
+});
+
+const result = await gateway.generate({
+  primary: { provider: "vertex", modelId: "openai/gpt-oss-120b-maas" },
+  fallbacks: [{ provider: "vertex", modelId: "gemini-3.7-flash" }],
+  messages: [{ role: "user", content: "Explain a binary search." }]
+});
+```
+
+This requires working ADC or another bearer credential resolved by Vertex.
+Model permissions, regional availability and quotas apply separately to each
+target. See the [Vertex provider](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/packages/vertex/README.md) for route-specific limits.
 
 ## Routing guarantees
 
@@ -539,5 +539,5 @@ Register `decisions` separately from chat adapters, then call `gateway.decide()`
 with an explicit primary and alternatives. One attempt and no fallback are the
 defaults. Capability/restriction preflight, per-question refusal preservation,
 whole-operation deadlines and request-local cost reservations are documented in
-[portable Decisions](../../docs/DECISIONS.md). Chat budgets, caches, admission and
+[portable Decisions](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/DECISIONS.md). Chat budgets, caches, admission and
 adaptive routing do not apply to this separate experimental operation.
