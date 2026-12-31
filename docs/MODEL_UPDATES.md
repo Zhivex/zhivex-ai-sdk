@@ -2,6 +2,12 @@
 
 Dated notes on catalog and adapter changes. Package READMEs hold the full setup for each provider. Release notes for every version are on [GitHub Releases](https://github.com/Zhivex/zhivex-ai-sdk/releases).
 
+## December 31, 2026 · Qwen Audio 4
+
+The SDK catalog adds [Qwen Audio 4](./providers/qwen/QWEN_CLOUD_AUDIO.md#qwen-audio-4)
+for speech synthesis, recorded and streaming transcription, and Live conversations.
+These models are priced by character or duration. Existing token rates are unchanged.
+
 ## December 30, 2026 · Qwen Image 3.5
 
 The `2026-12-30` SDK catalog adds `qwen-image-3.5`. Use

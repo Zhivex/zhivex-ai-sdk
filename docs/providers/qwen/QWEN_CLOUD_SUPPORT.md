@@ -23,6 +23,7 @@ HTTP task and WebSocket hosts follow the configured base host. A custom `realtim
 | Decision | `qwen.decisionModel().decide()` | Typed `choice`, `noul`, `score`; exact probability/confidence validation; explicit preview endpoint |
 | Dense embeddings | `qwen.embeddingModel!(id).embed()` | Dimensions, ordered results and model batch limits |
 | Native embeddings | `qwen.textEmbeddingModel(id).embedNative()` | Query/document instructions and dense/sparse outputs |
+| [Audio 4](./QWEN_CLOUD_AUDIO.md#qwen-audio-4) | `speechModel`, `transcriptionModel`, `streamingASRModel`, `realtimeModel` | Binary TTS and streaming ASR, native HTTP ASR, full-duplex Live WebSocket |
 | Speech synthesis | `qwen.speechModel!(id).generateSpeech()` | Cloud Audio TTS uses JSON control and binary audio over inference WebSocket |
 | Streaming ASR | `qwen.streamingASRModel(id)` | Binary input, partial/final transcripts; also available through `transcriptionModel` for bounded complete input |
 | Synchronous ASR | `qwen.transcriptionModel!("qwen-audio-3.0-asr-flash")` | Native multimodal HTTP route |

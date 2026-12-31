@@ -103,17 +103,31 @@ export function createQwenFileTranscriptionModel(modelId: string, options: QwenN
   };
 }
 export function createQwenNativeTranscriptionModel(modelId: string, options: QwenNativeASROptions): TranscriptionModel {
-  if (modelId !== "qwen-audio-3.0-asr-flash") throw new ConfigurationError("Unsupported Qwen synchronous native ASR model.");
+  const audio4 = modelId === "qwen-audio-4-asr";
+  if (!audio4 && modelId !== "qwen-audio-3.0-asr-flash") throw new ConfigurationError("Unsupported Qwen synchronous native ASR model.");
   const request = client(options);
-  return { provider: "qwen", modelId, capabilities: transcriptionCapabilities,
+  return { provider: "qwen", modelId, capabilities: audio4 ? { ...transcriptionCapabilities, embeddings: false } : transcriptionCapabilities,
     async transcribe(input) {
       const params = { ...(input.providerOptions ?? {}) };
-      if (!Object.keys(params).every(k => ["format", "sample_rate", "language", "vocabulary", "context"].includes(k))) return invalid("unsupported synchronous ASR option.");
+      const allowed = ["format", "sample_rate", "vocabulary", "context", ...(audio4
+        ? ["acoustic_scene", "diarization_enabled", "language_hints", "keep_dialect", "vocabulary_id"]
+        : ["language"])];
+      if (!Object.keys(params).every(k => allowed.includes(k))) return invalid("unsupported synchronous ASR option.");
+      if (audio4) {
+        if (params.acoustic_scene !== undefined && params.acoustic_scene !== "far_field" && params.acoustic_scene !== "near_field") return invalid("invalid acoustic_scene.");
+        for (const key of ["diarization_enabled", "keep_dialect"]) {
+          if (params[key] !== undefined && typeof params[key] !== "boolean") return invalid(key + " must be boolean.");
+        }
+        if (input.language && params.language_hints !== undefined) return invalid("use language or language_hints.");
+        if (input.language) params.language_hints = [input.language];
+        const hints = params.language_hints;
+        if (hints !== undefined && (!Array.isArray(hints) || !hints.length || hints.length > 4 || !hints.every(nonempty))) return invalid("provide 1–4 language hints.");
+      }
       if (input.maxRetries && input.maxRetries > 0) return invalid("native ASR does not automatically retry billable requests.");
       if (params.sample_rate !== undefined && !/^(8000|16000|22050|24000|32000|44100|48000)$/.test(String(params.sample_rate))) return invalid("unsupported sample rate.");
       if (params.context !== undefined && !Array.isArray(params.context)) return invalid("context must be an array.");
       if (!/^audio\/[\w.+-]+$/.test(input.audio.mediaType)) return invalid("audio mediaType is required.");
-      const format = params.format ?? input.audio.mediaType.split("/")[1]?.replace("x-wav", "wav");
+      const format = params.format ?? (audio4 && input.audio.mediaType === "audio/mpeg" ? "mp3" : input.audio.mediaType.split("/")[1]?.replace("x-wav", "wav"));
       if (!nonempty(format)) return invalid("audio format is required.");
       let data: string;
       if (typeof input.audio.data === "string") {
@@ -132,7 +146,12 @@ export function createQwenNativeTranscriptionModel(modelId: string, options: Qwe
       if (data.length > 28 * 1024 * 1024) return invalid("audio exceeds request limit.");
       const { context, ...parameters } = params;
       const messages = [...(Array.isArray(context) ? context : []), ...(input.prompt ? [{ role: "user", content: [{ type: "input_text", text: input.prompt }] }] : []), { role: "user", content: [{ type: "input_audio", input_audio: { data } }] }];
-      const json = await request("/services/aigc/multimodal-generation/generation", { model: modelId, input: { messages }, parameters: { ...parameters, format, ...(input.language ? { language: input.language } : {}) } }, input);
+      const json = await request("/services/aigc/multimodal-generation/generation", { model: modelId, input: { messages }, parameters: { ...parameters, format, ...(!audio4 && input.language ? { language: input.language } : {}) } }, input);
+      if (audio4) {
+        // Audio 4 returns the accumulated transcript and speaker segments at the root.
+        if (typeof json.text !== "string") return invalid("missing transcription text.");
+        return { text: json.text, rawResponse: json };
+      }
       const content = json.output?.choices?.[0]?.message?.content;
       const text = typeof content === "string" ? content : Array.isArray(content) ? content.filter((p: any) => p && typeof p.text === "string").map((p: any) => p.text).join("") : typeof json.output?.text === "string" ? json.output.text : undefined;
       if (text === undefined) return invalid("missing transcription text.");

@@ -1,3 +1,4 @@
+import { AUDIO4_LIVE, audio4LiveCallbacks } from "./audio4-live.js";
 import { parseImage35, validateImage35, validateImage35Reference, type QwenImage35Model } from "./image-35.js";
 export type { QwenImage35Model, QwenImage35Options, QwenImage35Parameters } from "./image-35.js";
 import { isQwen4, isQwen4Max, isQwen4Preview, validateQwen4, qwen4PartOptions, encryptedReasoningFromMessage } from "./qwen4.js";
@@ -3375,6 +3376,10 @@ const encodeRealtimeData = (data: string | Uint8Array | ArrayBuffer) => {
 class QwenRealtimeModel implements RealtimeModel {
   readonly provider = "qwen";
   get capabilities(): ModelCapabilities {
+    if (this.modelId === AUDIO4_LIVE) return {
+      ...realtimeCapabilities, vision: false,
+      realtime: { ...realtimeCapabilities.realtime!, imageInput: false }
+    };
     if (isQwenCloudRealtime(this.modelId)) return {
       ...realtimeCapabilities, vision: !isQwenAudioRealtime(this.modelId), webSearch: true,
       agentCapabilities: {
@@ -3413,6 +3418,23 @@ class QwenRealtimeModel implements RealtimeModel {
   ) {}
 
   async connect(config: RealtimeSessionConfig = {}, options?: RealtimeConnectOptions) {
+    if (this.modelId === AUDIO4_LIVE) {
+      assertQwenRealtimeConfig(this.modelId, config);
+      const tools = (mapRealtimeTools(config) ?? []).map(tool => tool.function);
+      const callbacks = audio4LiveCallbacks(config, tools, encodeRealtimeData);
+      const endpoint = new URL(this.realtimeURL);
+      endpoint.pathname = endpoint.pathname.replace(/\/realtime\/?$/, "/live");
+      endpoint.searchParams.set("model", this.modelId);
+      const connection = await (this.connectionFactory ?? openWebSocketConnection)(
+        endpoint.toString(), { authorization: `Bearer ${this.apiKey}` }, options
+      );
+      const session = new CallbackRealtimeSession({
+        provider: this.provider, modelId: this.modelId, capabilities: this.capabilities,
+        config, connection, callbacks, initializationTimeoutMs: options?.timeoutMs ?? 15000
+      });
+      await session.initialize();
+      return extendQwenCloudRealtimeSession(session, connection);
+    }
     const liveTranslate = isLiveTranslate38(this.modelId);
     const cloudRealtime = isQwenCloudRealtime(this.modelId);
     const mapSession = liveTranslate ? liveTranslateSession : (value: RealtimeSessionConfig) => {
@@ -3603,6 +3625,9 @@ export const createQwen = (
         }
         return audioUnderstandingModel(apiKey, taskBaseURL, fetcher);
       }
+      if (/^qwen-audio-4-(tts|asr|asr-streaming|live)$/.test(modelId)) {
+        throw new UnsupportedFeatureError("Use speechModel(), transcriptionModel() or realtimeModel() for Qwen Audio 4.");
+      }
       assertQwenLanguageModel(modelId);
       if (isLiveTranslate38(modelId)) throw new UnsupportedFeatureError("Qwen 3.8 LiveTranslate requires realtimeModel(), not languageModel().");
       return new QwenLanguageModel(modelId, apiKey, baseURL, fetcher);
@@ -3613,7 +3638,7 @@ export const createQwen = (
     fileTranscriptionModel: (modelId: string) => createQwenFileTranscriptionModel(modelId, { apiKey, taskBaseURL, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints }),
     transcriptionModel: (modelId) => {
       if (/filetrans/.test(modelId)) throw new UnsupportedFeatureError("Use fileTranscriptionModel() for asynchronous file transcription.");
-      if (modelId === "qwen-audio-3.0-asr-flash") return createQwenNativeTranscriptionModel(modelId, { apiKey, taskBaseURL, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints });
+      if (modelId === "qwen-audio-3.0-asr-flash" || modelId === "qwen-audio-4-asr") return createQwenNativeTranscriptionModel(modelId, { apiKey, taskBaseURL, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints });
       return isQwenCloudStreamingASR(modelId)
         ? new QwenCloudStreamingASRModel(modelId, apiKey, inferenceURL, options.realtimeConnectionFactory)
         : new QwenTranscriptionModel(modelId, apiKey, baseURL, fetcher, responseLimits);
