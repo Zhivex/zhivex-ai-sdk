@@ -160,7 +160,7 @@
     },
     "packages/qwen": {
       "name": "@zhivex-ai/qwen",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "dependencies": {
         "@zhivex-ai/core": "^1.41.4",
         "zod": "^4.6.7",
@@ -199,7 +199,7 @@
     },
     "packages/sdk": {
       "name": "@zhivex-ai/sdk",
-      "version": "1.47.0",
+      "version": "1.48.0",
       "bin": {
         "zhivex-ai": "dist/cli.js",
       },
