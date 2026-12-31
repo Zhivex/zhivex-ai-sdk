@@ -45,6 +45,21 @@ describe("Qwen Cloud inference audio", () => {
     expect(result.audio.length).toBe(4);
     expect(f.sent[0].payload.parameters).toMatchObject({ voice: "longanhuan_v4", duration: 1, language_hints: ["es"] });
   });
+  it("finalizes only the collected Audio 4 PCM WAV, leaving stream bytes untouched", async () => {
+    const model = new QwenCloudSpeechModel("qwen-audio-4-tts", "fake", "wss://example.test");
+    const source = Buffer.from("52494646bfffff7f57415645666d74201000000001000100803e0000007d000002001000646174619bffff7f0102", "hex");
+    vi.spyOn(model, "streamSpeech").mockImplementation(async () => (async function* () {
+      yield { audio: source.subarray(0, 12), mediaType: "audio/wav" };
+      yield { audio: source.subarray(12), mediaType: "audio/wav" };
+    })());
+    const result = Buffer.from((await model.generateSpeech({ input: "Hola" })).audio);
+    expect(result.readUInt32LE(4)).toBe(result.length - 8);
+    expect(result.readUInt32LE(40)).toBe(2);
+    expect(result.subarray(44)).toEqual(source.subarray(44));
+    expect(source.readUInt32LE(40)).toBe(0x7fffff9b);
+    source.write("JUNK", 36);
+    expect(Buffer.from((await model.generateSpeech({ input: "Hola" })).audio)).toEqual(source);
+  });
   it("ignores heartbeats and surfaces optional speaker labels through transcriptionModel", async () => {
     const f = inference("asr");
     const model = createQwen({ apiKey: "test", realtimeConnectionFactory: f.factory }).transcriptionModel!("qwen-audio-4-asr-streaming");

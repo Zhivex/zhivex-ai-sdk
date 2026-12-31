@@ -96,6 +96,18 @@ const waitWithSignal = async <T>(pending: Promise<T>, signal: AbortSignal): Prom
 
 const receive = (connection: RealtimeConnection, signal: AbortSignal) => waitWithSignal(connection.recvFrame!(), signal);
 
+// Audio 4 streams a 44-byte PCM WAV header with provisional RIFF and data sizes.
+// Patch only this layout on the owned, complete buffer after task-finished.
+function finalizeAudio4Wav(audio: Uint8Array) {
+  if (audio.length < 44) return;
+  const view = Buffer.from(audio.buffer, audio.byteOffset, audio.byteLength);
+  if (view.toString("latin1", 0, 4) !== "RIFF" || view.toString("latin1", 8, 16) !== "WAVEfmt " ||
+      view.readUInt32LE(16) !== 16 || view.readUInt16LE(20) !== 1 || view.toString("latin1", 36, 40) !== "data" ||
+      view.readUInt32LE(4) !== 0x7fffffbf || view.readUInt32LE(40) !== 0x7fffff9b) return;
+  view.writeUInt32LE(audio.length - 8, 4);
+  view.writeUInt32LE(audio.length - 44, 40);
+}
+
 /** DashScope duplex inference transport. Generates MP3 by default; no paid-task retries. */
 export class QwenCloudSpeechModel implements SpeechModel<QwenCloudSpeechOptions> {
   readonly provider = "qwen";
@@ -164,6 +176,7 @@ export class QwenCloudSpeechModel implements SpeechModel<QwenCloudSpeechOptions>
     const audio = new Uint8Array(chunks.reduce((n, chunk) => n + chunk.length, 0));
     let offset = 0;
     for (const chunk of chunks) { audio.set(chunk, offset); offset += chunk.length; }
+    if (this.modelId === "qwen-audio-4-tts" && mediaType === "audio/wav") finalizeAudio4Wav(audio);
     return { audio, mediaType, rawResponse };
   }
 }

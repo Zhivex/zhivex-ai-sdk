@@ -4,7 +4,7 @@
 
 ### Minor Changes
 
-- a061733: Support Qwen Audio 4 speech synthesis, recorded and streaming transcription, and full-duplex Live conversations on QwenCloud. Include all four model IDs in the SDK catalog.
+- a061733: Support Qwen Audio 4 speech synthesis, recorded and streaming transcription, and full-duplex Live conversations on QwenCloud. Include all four model IDs in the SDK catalog. Finalize the WAV length fields when collecting Audio 4 speech.
 
 ### Patch Changes
 

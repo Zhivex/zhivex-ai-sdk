@@ -15,10 +15,12 @@ it.skipIf(process.env.QWEN_AUDIO4_INTEGRATION !== "1")("transcribes and answers 
   });
   const wav = Buffer.from(speech.audio);
   expect(wav.toString("ascii", 0, 4)).toBe("RIFF");
+  expect(wav.readUInt32LE(4)).toBe(wav.length - 8);
   expect(wav.readUInt32LE(24)).toBe(16000);
   const offset = wav.indexOf("data");
   expect(offset).toBeGreaterThan(0);
   const pcm = wav.subarray(offset + 8);
+  expect(wav.readUInt32LE(offset + 4)).toBe(pcm.length);
   expect(pcm.length).toBeGreaterThan(3200);
   expect(pcm.length).toBeLessThan(320000);
 
