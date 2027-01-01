@@ -2,7 +2,6 @@ import {
   GEMINI_HELIUM, generateNeonContent, mapNeonMessages, NEON_SEGMENT_TOKENS, requiresImplicitCaching,
   streamNeonContent, usesGeminiLongDecode, validateNeonOutputLimit
 } from "@zhivex-ai/gemini/neon";
-import { withManualRedirect } from "./manual-redirect.js";
 import { streamVertexGenerateContent, validateVertexGenerateContent } from "./generate-content-stream.js";
 import { normalizeVertexTranscriptionConfig, transcriptionRequest, transcriptionResponse, type VertexTranscriptionResult, type VertexTranscriptionModel as VertexTranscriptionModelContract } from "./transcription.js";
 export type { VertexAudioTranscriptionConfig, VertexAudioTranscription, VertexTranscriptionOptions, VertexTranscriptionResult, VertexTranscriptionModel } from "./transcription.js";
@@ -50,7 +49,6 @@ import {
 import {
   CallbackRealtimeSession,
   ConfigurationError,
-  ProviderHTTPError,
   UnsupportedFeatureError,
   assertTrustedEndpoint,
   createMcpToolSet,
@@ -63,13 +61,13 @@ import {
   isHostedToolDefinition,
   normalizeFinishReason,
   openWebSocketConnection,
-  readErrorBodyWithLimit,
   readJsonWithLimit,
   streamSSE,
   toToolSet,
   toolResultPayload,
   unsupportedBrowserToken,
-  withRetry,
+  withManualRedirect,
+  withResponseRetry,
   withTimeoutSignal,
   type AudioInput,
   type BatchCancelInput,
@@ -111,6 +109,7 @@ import {
   type RealtimeEvent,
   type RealtimeModel,
   type RealtimeSessionConfig,
+  type RetryOptions,
   type SpeechModel,
   type SpeechResult,
   type StreamEvent,
@@ -185,7 +184,6 @@ export interface VertexLanguageModelOptions {
 const MIB = 1024 * 1024;
 const MAX_JSON_RESPONSE_BYTES = 128 * MIB;
 const MAX_MEDIA_RESPONSE_BYTES = 64 * MIB;
-const MAX_ERROR_RESPONSE_BYTES = 64 * 1024;
 
 const diagnosticEndpoint = (response: Response): string | undefined => {
   if (!response.url) {
@@ -203,14 +201,13 @@ const diagnosticEndpoint = (response: Response): string | undefined => {
   }
 };
 
-const parseJson = async (response: Response): Promise<any> => {
-  if (!response.ok) {
-    const body = await readErrorBodyWithLimit(response, MAX_ERROR_RESPONSE_BYTES);
-    throw new ProviderHTTPError(`Vertex request failed with status ${response.status}.`, response.status, {
-      responseBody: body
-    });
-  }
+const fetchWithRetry = (operation: () => Promise<Response>, options: RetryOptions) =>
+  withResponseRetry(operation, options, "Vertex");
 
+const fetchJsonWithRetry = async (operation: () => Promise<Response>, options: RetryOptions): Promise<any> =>
+  parseJson(await fetchWithRetry(operation, options));
+
+const parseJson = async (response: Response): Promise<any> => {
   return readJsonWithLimit(response, {
     maxBytes: MAX_JSON_RESPONSE_BYTES,
     provider: "vertex",
@@ -1471,7 +1468,7 @@ class VertexContextCachesClient implements ContextCachesClient {
     }
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(`${this.baseURL}/cachedContents`, {
             method: "POST",
@@ -1489,7 +1486,7 @@ class VertexContextCachesClient implements ContextCachesClient {
               ...(input.expireTime ? { expireTime: input.expireTime } : {}),
               ...nativeOptions
             })
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
       return normalizeCachedContent(json);
@@ -1501,7 +1498,7 @@ class VertexContextCachesClient implements ContextCachesClient {
   async get(input: ContextCacheGetInput): Promise<CachedContent> {
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const json = await withRetry(() => this.fetcher(vertexResourceURL(this.baseURL, input.name), { method: "GET", headers: this.headers(), signal }).then(parseJson), { ...input, abortSignal: signal });
+      const json = await fetchJsonWithRetry(() => this.fetcher(vertexResourceURL(this.baseURL, input.name), { method: "GET", headers: this.headers(), signal }), { ...input, abortSignal: signal });
       return normalizeCachedContent(json);
     } finally {
       cleanup();
@@ -1521,10 +1518,10 @@ class VertexContextCachesClient implements ContextCachesClient {
     const field = input.ttl !== undefined ? "ttl" : "expireTime";
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const json = await withRetry(() => this.fetcher(
+      const json = await fetchJsonWithRetry(() => this.fetcher(
         appendQuery(vertexResourceURL(this.baseURL, input.name), { updateMask: field }),
         { method: "PATCH", headers: this.headers(), redirect: "error", signal, body: JSON.stringify({ [field]: input[field] }) }
-      ).then(parseJson), { ...input, abortSignal: signal });
+      ), { ...input, abortSignal: signal });
       return normalizeCachedContent(json);
     } finally {
       cleanup();
@@ -1534,13 +1531,13 @@ class VertexContextCachesClient implements ContextCachesClient {
   async list(input: ContextCacheListInput = {}) {
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(appendQuery(`${this.baseURL}/cachedContents`, { pageSize: input.pageSize, pageToken: input.pageToken }), {
             method: "GET",
             headers: this.headers(),
             signal
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
       return {
@@ -1556,10 +1553,8 @@ class VertexContextCachesClient implements ContextCachesClient {
   async delete(input: ContextCacheDeleteInput) {
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const json = await withRetry(async () => {
-        const response = await this.fetcher(vertexResourceURL(this.baseURL, input.name), { method: "DELETE", headers: this.headers(), signal });
-        return response.status === 204 ? {} : await parseJson(response);
-      }, { ...input, abortSignal: signal });
+      const response = await fetchWithRetry(() => this.fetcher(vertexResourceURL(this.baseURL, input.name), { method: "DELETE", headers: this.headers(), signal }), { ...input, abortSignal: signal });
+      const json = response.status === 204 ? {} : await parseJson(response);
       return { name: input.name, rawResponse: json };
     } finally {
       cleanup();
@@ -1578,14 +1573,10 @@ class VertexBatchesClient implements BatchesClient {
     this.assertAccess();
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const response = await withRetry(async () => {
-        const result = await this.fetcher(path, {
-          method, headers: { "content-type": "application/json" }, redirect: "error", signal,
-          ...(body === undefined ? {} : { body: JSON.stringify(body) })
-        });
-        if (!result.ok) await parseJson(result);
-        return result;
-      }, { ...input, abortSignal: signal });
+      const response = await fetchWithRetry(() => this.fetcher(path, {
+        method, headers: { "content-type": "application/json" }, redirect: "error", signal,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) })
+      }), { ...input, abortSignal: signal });
       // Cancel returns Empty; delete returns a long-running operation.
       if (response.status === 204) return {};
       return await parseJson(response);
@@ -1716,7 +1707,7 @@ class VertexPredictionModel implements PredictionModel {
     const action = typeof input.providerOptions?.action === "string" ? input.providerOptions.action : "predict";
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(this.url(action), {
             method: "POST",
@@ -1724,7 +1715,7 @@ class VertexPredictionModel implements PredictionModel {
             headers: this.headers(),
             signal,
             body: JSON.stringify(this.body(input))
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
       return normalizePredictionResult(json);
@@ -1736,7 +1727,7 @@ class VertexPredictionModel implements PredictionModel {
   async rawPredict(input: PredictionModelInput): Promise<PredictionResult> {
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(this.url("rawPredict"), {
             method: "POST",
@@ -1744,7 +1735,7 @@ class VertexPredictionModel implements PredictionModel {
             headers: this.headers(),
             signal,
             body: JSON.stringify(this.body(input))
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
       return normalizePredictionResult(json);
@@ -1756,7 +1747,7 @@ class VertexPredictionModel implements PredictionModel {
   async invoke(input: PredictionModelInput): Promise<PredictionResult> {
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(this.url("invoke"), {
             method: "POST",
@@ -1764,7 +1755,7 @@ class VertexPredictionModel implements PredictionModel {
             headers: this.headers(),
             signal,
             body: JSON.stringify(this.body(input))
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
       return normalizePredictionResult(json);
@@ -1776,7 +1767,7 @@ class VertexPredictionModel implements PredictionModel {
   async predictLongRunning(input: PredictionModelInput): Promise<PredictionOperation> {
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(this.url("predictLongRunning"), {
             method: "POST",
@@ -1784,7 +1775,7 @@ class VertexPredictionModel implements PredictionModel {
             headers: this.headers(),
             signal,
             body: JSON.stringify(this.body(input))
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
       return normalizeOperation(json);
@@ -1799,7 +1790,7 @@ class VertexPredictionModel implements PredictionModel {
     }
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(this.url("fetchPredictOperation"), {
             method: "POST",
@@ -1810,7 +1801,7 @@ class VertexPredictionModel implements PredictionModel {
               operationName: input.name,
               ...(input.providerOptions ?? {})
             })
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
       return normalizeOperation(json);
@@ -1873,8 +1864,8 @@ class VertexLanguageModel implements LanguageModel<VertexLanguageModelOptions> {
     const { signal, cleanup } = withTimeoutSignal(input);
 
     try {
-      const send = (token?: string) => withRetry(
-        () => this.request(input, "generateContent", signal, token).then(parseJson),
+      const send = (token?: string) => fetchJsonWithRetry(
+        () => this.request(input, "generateContent", signal, token),
         { ...input, abortSignal: signal }
       );
       const { json, segments } = usesGeminiLongDecode(this.modelId)
@@ -1909,12 +1900,8 @@ class VertexLanguageModel implements LanguageModel<VertexLanguageModelOptions> {
   async stream(input: ModelGenerateInput<VertexLanguageModelOptions>): Promise<AsyncIterable<StreamEvent>> {
     assertCurrentGeminiGenerateInput("vertex", this.modelId, input);
     const { signal, cleanup } = withTimeoutSignal(input);
-    const send = (token?: string) => withRetry(
-      async () => {
-        const response = await this.request(input, "streamGenerateContent?alt=sse", signal, token);
-        if (!response.ok) await parseJson(response);
-        return response;
-      },
+    const send = (token?: string) => fetchWithRetry(
+      () => this.request(input, "streamGenerateContent?alt=sse", signal, token),
       { ...input, abortSignal: signal }
     );
     const response = await send().catch((error) => { cleanup(); throw error; });
@@ -1965,14 +1952,14 @@ class VertexTranscriptionModel implements VertexTranscriptionModelContract {
     const { signal, cleanup } = withTimeoutSignal(input);
 
     try {
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(this.url(), {
             method: "POST",
             headers: this.headers(),
             signal,
             body: JSON.stringify(body)
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
       return transcriptionResponse(json);
@@ -2016,7 +2003,7 @@ class VertexSpeechModel implements SpeechModel {
     const { signal, cleanup } = withTimeoutSignal(input);
 
     try {
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(this.url(), {
             method: "POST",
@@ -2036,7 +2023,7 @@ class VertexSpeechModel implements SpeechModel {
               },
               ...input.providerOptions
             })
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
       const audioPart = json.candidates?.[0]?.content?.parts?.find((part: any) => part.inlineData?.data);
@@ -2061,7 +2048,7 @@ class VertexSpeechModel implements SpeechModel {
   }): Promise<AsyncIterable<SpeechResult>> {
     rejectObjectVoice(input.voice);
     const { signal, cleanup } = withTimeoutSignal(input);
-    const response = await withRetry(
+    const response = await fetchWithRetry(
       () =>
         this.fetcher(`${this.url("streamGenerateContent")}?alt=sse`, {
           method: "POST",
@@ -2081,9 +2068,6 @@ class VertexSpeechModel implements SpeechModel {
             },
             ...input.providerOptions
           })
-        }).then(async response => {
-          if (!response.ok) await parseJson(response);
-          return response;
         }),
       { ...input, abortSignal: signal }
     ).catch(error => { cleanup(); throw error; });
@@ -2158,7 +2142,7 @@ class VertexImageGenerationModel implements ImageGenerationModel {
         const nativeOutputOptions = outputOptions as Record<string, unknown> | undefined;
         if (input.outputMimeType !== undefined && nativeOutputOptions?.mimeType !== undefined &&
           nativeOutputOptions.mimeType !== input.outputMimeType) throw new ConfigurationError("Conflicting Imagen output MIME types.");
-        const json = await withRetry(
+        const json = await fetchJsonWithRetry(
           () =>
             this.fetcher(`${this.baseURL}/publishers/google/models/${encodeVertexPathSegment(this.modelId, "Vertex model ID")}:predict`, {
               method: "POST",
@@ -2179,7 +2163,7 @@ class VertexImageGenerationModel implements ImageGenerationModel {
                   ...(input.outputMimeType ? { outputOptions: { ...nativeOutputOptions, mimeType: input.outputMimeType } } : {})
                 }
               })
-            }).then(parseJson),
+            }),
           { ...input, abortSignal: signal }
         );
 
@@ -2203,7 +2187,7 @@ class VertexImageGenerationModel implements ImageGenerationModel {
       }
 
       const { generationConfig, providerOptions } = splitGenerationConfig(input.providerOptions);
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(`${this.baseURL}/publishers/google/models/${encodeVertexPathSegment(this.modelId, "Vertex model ID")}:generateContent`, {
             method: "POST",
@@ -2222,7 +2206,7 @@ class VertexImageGenerationModel implements ImageGenerationModel {
               ...providerOptions,
               generationConfig: geminiImageGenerationConfig(this.modelId, input, generationConfig, "vertex")
             })
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
 
@@ -2289,7 +2273,7 @@ class VertexMusicGenerationModel implements MusicGenerationModel {
 
     try {
       if (this.modelId === "lyria-002") {
-        const json = await withRetry(
+        const json = await fetchJsonWithRetry(
           () =>
             this.fetcher(`${this.baseURL}/publishers/google/models/${encodeVertexPathSegment(this.modelId, "Vertex model ID")}:predict`, {
               method: "POST",
@@ -2306,7 +2290,7 @@ class VertexMusicGenerationModel implements MusicGenerationModel {
                   ...input.providerOptions
                 }
               })
-            }).then(parseJson),
+            }),
           { ...input, abortSignal: signal }
         );
 
@@ -2321,7 +2305,7 @@ class VertexMusicGenerationModel implements MusicGenerationModel {
       }
 
       const { generationConfig, providerOptions } = splitGenerationConfig(input.providerOptions);
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(`${this.baseURL}/publishers/google/models/${encodeVertexPathSegment(this.modelId, "Vertex model ID")}:generateContent`, {
             method: "POST",
@@ -2344,7 +2328,7 @@ class VertexMusicGenerationModel implements MusicGenerationModel {
                 ...generationConfig
               }
             })
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
 
@@ -2433,7 +2417,7 @@ class VertexVideoGenerationModel implements VideoGenerationModel {
     const startedAt = Date.now();
 
     try {
-      const json = await withRetry(
+      const json = await fetchJsonWithRetry(
         () =>
           this.fetcher(`${this.baseURL}/publishers/google/models/${encodeVertexPathSegment(this.modelId, "Vertex model ID")}:predictLongRunning`, {
             method: "POST",
@@ -2455,7 +2439,7 @@ class VertexVideoGenerationModel implements VideoGenerationModel {
                 ...input.providerOptions
               }
             })
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
 
@@ -2468,7 +2452,7 @@ class VertexVideoGenerationModel implements VideoGenerationModel {
           throw new Error(`Vertex video generation timed out after ${timeoutMs}ms.`);
         }
         await sleep(pollIntervalMs, signal);
-        const pollResult = await withRetry(
+        const pollResult = await fetchJsonWithRetry(
           () =>
             this.fetcher(`${this.baseURL}/publishers/google/models/${encodeVertexPathSegment(this.modelId, "Vertex model ID")}:fetchPredictOperation`, {
               method: "POST",
@@ -2477,7 +2461,7 @@ class VertexVideoGenerationModel implements VideoGenerationModel {
               body: JSON.stringify({
                 operationName
               })
-            }).then(parseJson),
+            }),
           { ...input, abortSignal: signal }
         );
         operation = pollResult;
@@ -2533,7 +2517,7 @@ class VertexGroundedLanguageModel implements GroundedLanguageModel {
     const { signal, cleanup } = withTimeoutSignal(input);
 
     try {
-      const send = (continuationToken?: string) => withRetry(
+      const send = (continuationToken?: string) => fetchJsonWithRetry(
         () =>
           this.fetcher(this.url(), {
             method: "POST",
@@ -2552,7 +2536,7 @@ class VertexGroundedLanguageModel implements GroundedLanguageModel {
                 reasoning: input.reasoning
               } as ModelGenerateInput)
             })
-          }).then(parseJson),
+          }),
         { ...input, abortSignal: signal }
       );
 
@@ -2865,7 +2849,7 @@ export const createVertex = (
       return `${vertexResourceURL(baseURL, endpoint)}:${action}`;
     }, () => {
       if (auth.type !== "bearer") throw new ConfigurationError("Vertex deployed endpoints require Google Cloud bearer credentials.");
-    }, parseJson), ...createVertexGrpcClient(baseURL, (endpoint, allowPublisher) => {
+    }), ...createVertexGrpcClient(baseURL, (endpoint, allowPublisher) => {
       const deployed = /^(?:projects\/[^/]+\/locations\/[^/]+\/)?endpoints\/[^/]+$/;
       const publisher = /^(?:projects\/[^/]+\/locations\/[^/]+\/)?publishers\/[^/]+\/models\/[^/]+$/;
       if (!deployed.test(endpoint) && !(allowPublisher && publisher.test(endpoint))) throw new ConfigurationError(allowPublisher
@@ -2907,9 +2891,9 @@ export const createVertex = (
           generationConfig: input.generationConfig });
         const { signal, cleanup } = withTimeoutSignal(input);
         try {
-          const json = await withRetry(() => fetcher(`${baseURL}/publishers/google/models/${encodeVertexPathSegment(modelId, "Vertex model ID")}:countTokens`, {
+          const json = await fetchJsonWithRetry(() => fetcher(`${baseURL}/publishers/google/models/${encodeVertexPathSegment(modelId, "Vertex model ID")}:countTokens`, {
             method: "POST", headers: { "content-type": "application/json" }, body, signal, redirect: "error"
-          }).then(parseJson), { ...input, abortSignal: signal });
+          }), { ...input, abortSignal: signal });
           if (!Number.isSafeInteger(json.totalTokens) || json.totalTokens < 0) throw new ConfigurationError("Vertex returned invalid token count.");
           if (json.totalBillableCharacters !== undefined && (!Number.isSafeInteger(json.totalBillableCharacters) || json.totalBillableCharacters < 0)) throw new ConfigurationError("Vertex returned invalid billable character count.");
           return { inputTokens: json.totalTokens, ...(json.totalBillableCharacters !== undefined ? { totalBillableCharacters: json.totalBillableCharacters } : {}), rawResponse: json };

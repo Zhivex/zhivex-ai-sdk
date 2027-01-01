@@ -1,10 +1,11 @@
 import {
-  ConfigurationError, ProviderHTTPError, UnsupportedFeatureError,
-  createChatCompletionsModel, encodeMediaFrame, readErrorBodyWithLimit, readJsonWithLimit,
-  withRetry, withTimeoutSignal,
+  ConfigurationError, UnsupportedFeatureError,
+  createChatCompletionsModel, encodeMediaFrame, readJsonWithLimit,
+  withTimeoutSignal,
   type DocumentExtractionInput, type DocumentExtractionPage, type DocumentExtractionResult,
   type TextCompletionInput, type GenerateResult, type StreamEvent
 } from "@zhivex-ai/core/provider";
+import { withVertexChatErrors, withVertexResponseRetry } from "./http-retry.js";
 import { createVertexChatModel } from "./chat.js";
 
 export interface VertexOCRClient {
@@ -42,7 +43,7 @@ export const createVertexSpecializedClients = (baseURL: string, fetcher: typeof 
     if (input.stop !== undefined && (typeof input.stop !== "string" && (!Array.isArray(input.stop) || input.stop.some((value) => typeof value !== "string")))) throw new ConfigurationError("Vertex FIM stop must be text or an array of text values.");
     return createChatCompletionsModel({ provider: "vertex", modelId,
       capabilities: { streaming: true, tools: false, structuredOutput: false, jsonMode: false, toolChoice: false, parallelToolCalls: false, vision: false, files: false, audioInput: false, audioOutput: false, embeddings: false, reasoning: false, webSearch: false },
-      send: (body, signal) => fetcher(url(modelId, body.stream === true), {
+      send: (body, signal) => withVertexChatErrors(fetcher(url(modelId, body.stream === true), {
         method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal,
         body: JSON.stringify({ ...input.providerOptions, model: modelId.split("@")[0], prompt: input.prompt,
           ...(input.suffix !== undefined ? { suffix: input.suffix } : {}),
@@ -50,7 +51,7 @@ export const createVertexSpecializedClients = (baseURL: string, fetcher: typeof 
           ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
           ...(input.topP !== undefined ? { top_p: input.topP } : {}),
           ...(input.stop !== undefined ? { stop: input.stop } : {}), stream: body.stream })
-      })
+      }))
     });
   };
   return {
@@ -91,11 +92,7 @@ export const createVertexSpecializedClients = (baseURL: string, fetcher: typeof 
           ...(input.pages ? { pages: input.pages } : {}), ...(input.includeImages !== undefined ? { include_image_base64: input.includeImages } : {}) };
         const { signal, cleanup } = withTimeoutSignal(input);
         try {
-          const response = await withRetry(async () => {
-            const result = await fetcher(url(model), { method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal, body: JSON.stringify(body) });
-            if (!result.ok) throw new ProviderHTTPError(`Vertex OCR failed with status ${result.status}.`, result.status, { responseBody: await readErrorBodyWithLimit(result) });
-            return result;
-          }, { ...input, abortSignal: signal });
+          const response = await withVertexResponseRetry(() => fetcher(url(model), { method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal, body: JSON.stringify(body) }), { ...input, abortSignal: signal }, "Vertex OCR");
           const json: any = await readJsonWithLimit(response, { maxBytes: 128 * 1024 * 1024 });
           if (!Array.isArray(json.pages)) throw new ConfigurationError("Vertex OCR returned no pages array.");
           const indices = new Set<number>();

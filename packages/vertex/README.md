@@ -940,6 +940,9 @@ Gemini generation and stream setup honor `maxRetries` for retryable HTTP errors.
 `timeoutMs` bounds the request including retry backoff. Once a stream starts
 delivering output, subsequent stream errors propagate without automatic replay.
 
+HTTP errors record `Retry-After` as `ProviderHTTPError.retryAfterMs`, and retry
+waits honor it up to 60 seconds.
+
 Google Maps coordinates must be finite, with latitude within [-90, 90] and longitude
 within [-180, 180]; `enableWidget` must be boolean. Invalid configurations fail
 before sending a request. `bun scripts/smoke/vertex/vertex-maps-live-smoke.ts` checks place

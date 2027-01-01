@@ -1,5 +1,4 @@
 import { routerMedia } from "./media.js";
-import { withManualRedirect } from "./manual-redirect.js";
 import { resolveOpenRouterCapabilities } from "./model-profiles.js";
 
 import {
@@ -17,6 +16,7 @@ import {
   readErrorBodyWithLimit,
   readJsonWithLimit,
   streamChatCompletions,
+  withManualRedirect,
   withResponseRetry,
   withTimeoutSignal,
   type CallableProviderAdapter,

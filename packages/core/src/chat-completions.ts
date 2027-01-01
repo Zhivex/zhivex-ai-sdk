@@ -1,4 +1,5 @@
 import { ConfigurationError, ProviderHTTPError, UnsupportedFeatureError } from "./errors.js";
+import { retryDelayMs } from "./http-retry.js";
 import { toolInputJsonSchema } from "./json-schema.js";
 import { imageInputToDataUrl } from "./image-input.js";
 import { normalizeFinishReason } from "./messages.js";
@@ -80,7 +81,7 @@ export const createChatCompletionsModel = (options: ChatCompletionsTransportOpti
   };
   const send = async (body: Record<string, unknown>, input: ModelGenerateInput, signal?: AbortSignal) => withRetry(async () => {
     const response = await options.send(body, signal);
-    if (!response.ok) throw new ProviderHTTPError(`${options.provider} Chat Completions failed with status ${response.status}.`, response.status, { responseBody: await readErrorBodyWithLimit(response) });
+    if (!response.ok) throw new ProviderHTTPError(`${options.provider} Chat Completions failed with status ${response.status}.`, response.status, { responseBody: await readErrorBodyWithLimit(response), retryAfterMs: retryDelayMs(response) });
     return response;
   }, { ...input, abortSignal: signal });
   return {

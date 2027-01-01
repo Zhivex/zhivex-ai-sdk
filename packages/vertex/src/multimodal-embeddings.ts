@@ -1,8 +1,9 @@
 import {
-  ConfigurationError, ProviderHTTPError, UnsupportedFeatureError, encodeMediaFrame,
-  readErrorBodyWithLimit, readJsonWithLimit, withRetry, withTimeoutSignal,
+  ConfigurationError, UnsupportedFeatureError, encodeMediaFrame,
+  readJsonWithLimit, withTimeoutSignal,
   type EmbeddingModel, type EmbedInput, type EmbedResult, type MediaInput, type RetryOptions
 } from "@zhivex-ai/core/provider";
+import { withVertexResponseRetry } from "./http-retry.js";
 
 export interface VertexVideoSegmentConfig {
   startOffsetSec?: number;
@@ -77,13 +78,9 @@ export class VertexLegacyMultimodalEmbeddingModel implements EmbeddingModel {
     const body = prepare(input);
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const response = await withRetry(async () => {
-        const response = await this.fetcher(`${this.baseURL}/publishers/google/models/multimodalembedding@001:predict`, {
-          method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal, body: JSON.stringify(body)
-        });
-        if (!response.ok) throw new ProviderHTTPError(`Vertex multimodal embeddings failed with status ${response.status}.`, response.status, { responseBody: await readErrorBodyWithLimit(response) });
-        return response;
-      }, { ...input, abortSignal: signal });
+      const response = await withVertexResponseRetry(() => this.fetcher(`${this.baseURL}/publishers/google/models/multimodalembedding@001:predict`, {
+        method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal, body: JSON.stringify(body)
+      }), { ...input, abortSignal: signal }, "Vertex multimodal embeddings");
       const raw: any = await readJsonWithLimit(response, { maxBytes: 128 * 1024 * 1024 });
       if (!Array.isArray(raw?.predictions) || raw.predictions.length !== 1 || !raw.predictions[0]) throw new ConfigurationError("Vertex multimodal embeddings require exactly one prediction.");
       const prediction = raw.predictions[0];

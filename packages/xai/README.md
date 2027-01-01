@@ -74,6 +74,8 @@ Use `providerOptions: { apiMode: "chat" }` only when Chat Completions compatibil
 
 `createXAI({ region: "us" })` calls `https://us.api.x.ai/v1`. xAI currently documents that regional host for `grok-4.7` and `grok-4.6`, with a 10% token premium. Do not pass `region` and `baseURL` together.
 
+Language-model HTTP errors record `Retry-After` as `ProviderHTTPError.retryAfterMs`, and retry waits honor it up to 60 seconds.
+
 ## Imagine and voice
 
 ```ts

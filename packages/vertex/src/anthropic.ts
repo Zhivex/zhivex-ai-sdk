@@ -1,12 +1,11 @@
 import { createAnthropicMessagesModel, type AnthropicLanguageModelOptions } from "@zhivex-ai/anthropic";
 import {
-  ProviderHTTPError,
   ConfigurationError,
   UnsupportedFeatureError,
   isCallableToolDefinition,
-  readErrorBodyWithLimit,
   type ModelGenerateInput
 } from "@zhivex-ai/core/provider";
+import { withVertexResponseRetry } from "./http-retry.js";
 
 export interface VertexClaudeOptions extends AnthropicLanguageModelOptions {
   /** Global-endpoint routing affinity for prompt cache reuse. */
@@ -132,12 +131,8 @@ export const createVertexClaudeModel = (modelId: string, endpoint: string, fetch
           signal,
           body: payload
         });
-        if (!response.ok) {
-          throw new ProviderHTTPError(`Vertex Claude request failed with status ${response.status}.`, response.status, {
-            responseBody: await readErrorBodyWithLimit(response)
-          });
-        }
-        return response;
+        // The Anthropic transport owns retries and reads retryAfterMs from this error.
+        return withVertexResponseRetry(async () => response, {}, "Vertex Claude request");
       }
     }
   });

@@ -13,7 +13,7 @@ const numericHeader = (value: string | null) => {
  * Millisecond hints get a small additive jitter so synchronized clients do not retry together.
  * Classic `retry-after` stays exact: it is already a server minimum, and callers assert that bound.
  */
-const retryDelayMs = (response: Response) => {
+export const retryDelayMs = (response: Response) => {
   const milliseconds = numericHeader(response.headers.get("retry-after-ms"))
     ?? numericHeader(response.headers.get("x-ms-retry-after-ms"));
   if (milliseconds !== undefined) {

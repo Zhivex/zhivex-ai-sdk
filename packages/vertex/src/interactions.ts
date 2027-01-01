@@ -5,11 +5,12 @@ import {
 import { vertexGeminiProfile } from "./capabilities.js";
 import {
   ConfigurationError, ProviderHTTPError, UnsupportedFeatureError,
-  isCallableToolDefinition, toolInputJsonSchema, toToolSet, readJsonWithLimit, readErrorBodyWithLimit,
-  streamSSE, withRetry, withTimeoutSignal,
+  isCallableToolDefinition, toolInputJsonSchema, toToolSet, readJsonWithLimit,
+  streamSSE, withTimeoutSignal,
   type Interaction, type InteractionCreateInput, type InteractionContent,
   type InteractionResumeInput, type InteractionsClient, type RetryOptions, type StreamEvent, type JsonValue
 } from "@zhivex-ai/core/provider";
+import { withVertexResponseRetry } from "./http-retry.js";
 
 export interface VertexInteractionResumeInput extends InteractionResumeInput {
   /** Ordered native events already consumed, through lastEventId. Used locally only. */
@@ -154,12 +155,8 @@ export const createVertexInteractionsClient = (
   };
   const request = async (url: string, init: RequestInit, signal: AbortSignal | undefined, input: RetryOptions) => {
     assertAccess();
-    return withRetry(async () => {
-      const response = await fetcher(url, { ...init, redirect: "error", signal,
-        headers: { "content-type": "application/json", "Api-Revision": "2026-05-20", ...init.headers } });
-      if (!response.ok) throw new ProviderHTTPError(`Vertex Interactions failed with status ${response.status}.`, response.status, { responseBody: await readErrorBodyWithLimit(response) });
-      return response;
-    }, { ...input, abortSignal: signal });
+    return withVertexResponseRetry(() => fetcher(url, { ...init, redirect: "error", signal,
+      headers: { "content-type": "application/json", "Api-Revision": "2026-05-20", ...init.headers } }), { ...input, abortSignal: signal }, "Vertex Interactions");
   };
   const json = async (url: string, init: RequestInit, input: RetryOptions) => {
     const { signal, cleanup } = withTimeoutSignal(input);

@@ -98,7 +98,7 @@ and delegation commands. See the [protocol and lifecycle guide](./OPENAI_LIVE.md
 
 ## Public API surface
 
-Object generation preserves tool approval policies and lifecycle hooks. Provider stream error events terminate the operation and reject `collect()` before pending tools execute. OpenAI, Anthropic, Gemini and Qwen language-model routes validate HTTP status inside their retry boundary; DeepSeek also cancels retry waits when its timeout expires.
+Object generation preserves tool approval policies and lifecycle hooks. Provider stream error events terminate the operation and reject `collect()` before pending tools execute. OpenAI, Anthropic, Gemini and Qwen language-model routes validate HTTP status inside their retry boundary; DeepSeek also cancels retry waits when its timeout expires. DeepSeek, Meta, Vertex and the shared Chat Completions transport record `Retry-After` as `ProviderHTTPError.retryAfterMs`, and the xAI and Vertex Responses wrappers keep that value when they relabel errors. Gateway reads it for backoff because it owns retries for routed calls. Adapters that reject redirects on credentialed fetches share Core's `withManualRedirect`.
 
 `ProviderToolCallError.usage` optionally carries validated terminal token counts when a rejected OpenAI Responses tool call still has terminal accounting. Incomplete calls remain rejected and are never emitted for execution. Missing or invalid terminal usage stays absent; applications must not estimate billed usage or assume retry safety from the presence of counters. The numeric record is copied, frozen, and excludes provider payloads.
 

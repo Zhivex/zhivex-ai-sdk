@@ -4,7 +4,6 @@ import {
   shouldContinueNeonInteraction, streamNeonContent, streamNeonInteraction
 } from "./neon.js";
 import { createGeminiDecisionModel } from "./decision.js";
-import { withManualRedirect } from "./manual-redirect.js";
 import { toBase64 } from "./encoding.js";
 import { normalizeInteractionUsage, normalizeGenerateContentUsage } from "./usage.js";
 import { systemInstruction, mapMessages, mapNeonContent, toGeminiSchema, mapTools } from "./messages.js";
@@ -49,6 +48,7 @@ import {
   toToolSet,
   toolResultPayload,
   unsupportedBrowserToken,
+  withManualRedirect,
   withRetry,
   withResponseRetry,
   withTimeoutSignal,

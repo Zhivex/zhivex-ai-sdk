@@ -172,7 +172,7 @@ Portable gateway replay defaults to non-thinking mode and rejects explicit think
 requests, because the accepted history has no provider-specific reasoning state.
 Thinking-only models are excluded from the gateway history capability.
 
-Generation and streaming startup share the combined timeout/caller signal with retry backoff, so expiration cancels pending waits before another provider request.
+Generation and streaming startup share the combined timeout/caller signal with retry backoff, so expiration cancels pending waits before another provider request. Chat, FIM and client requests record `Retry-After` as `ProviderHTTPError.retryAfterMs` and honor it, up to 60 seconds, in retry waits.
 
 ## Search and Fetch
 

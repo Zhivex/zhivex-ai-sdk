@@ -1,8 +1,9 @@
 import {
-  ConfigurationError, ProviderHTTPError, UnsupportedFeatureError,
-  encodeMediaFrame, readErrorBodyWithLimit, readJsonWithLimit, withRetry, withTimeoutSignal,
+  ConfigurationError, UnsupportedFeatureError,
+  encodeMediaFrame, readJsonWithLimit, withTimeoutSignal,
   type EmbeddingModel, type EmbedInput, type EmbedResult, type ModelCapabilities, type RetryOptions
 } from "@zhivex-ai/core/provider";
+import { withVertexResponseRetry } from "./http-retry.js";
 
 export interface VertexEmbeddingOptions {
   outputDimensionality?: number;
@@ -32,14 +33,10 @@ export class VertexOpenEmbeddingModel implements EmbeddingModel {
     if (!input.values.length) return { embeddings: [], rawResponse: [] };
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const response = await withRetry(async () => {
-        const result = await this.fetcher(`${this.baseURL}/endpoints/openapi/embeddings`, {
-          method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal,
-          body: JSON.stringify({ model: this.modelId, input: input.values, encoding_format: "float" })
-        });
-        if (!result.ok) throw new ProviderHTTPError(`Vertex E5 embeddings failed with status ${result.status}.`, result.status, { responseBody: await readErrorBodyWithLimit(result) });
-        return result;
-      }, { ...input, abortSignal: signal });
+      const response = await withVertexResponseRetry(() => this.fetcher(`${this.baseURL}/endpoints/openapi/embeddings`, {
+        method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal,
+        body: JSON.stringify({ model: this.modelId, input: input.values, encoding_format: "float" })
+      }), { ...input, abortSignal: signal }, "Vertex E5 embeddings");
       const json: any = await readJsonWithLimit(response, { maxBytes: 128 * 1024 * 1024 });
       if (!Array.isArray(json.data) || json.data.length !== input.values.length) throw new ConfigurationError("Vertex E5 returned a different number of embedding vectors than input values.");
       const indexed = new Map<number, number[]>();
@@ -107,13 +104,9 @@ export class VertexEmbeddingModel implements EmbeddingModel {
         const parameters = { ...(config.outputDimensionality !== undefined ? { outputDimensionality: config.outputDimensionality } : {}), ...(config.autoTruncate !== undefined ? { autoTruncate: config.autoTruncate } : {}) };
         const body = multimodal ? { content: { parts: chunk }, ...(Object.keys(config).length ? { embedContentConfig: config } : {}) }
           : { instances: chunk, ...(Object.keys(parameters).length ? { parameters } : {}) };
-        const response = await withRetry(async () => {
-          const result = await this.fetcher(`${this.baseURL}/publishers/google/models/${encodeURIComponent(this.modelId)}:${multimodal ? "embedContent" : "predict"}`, {
-            method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal, body: JSON.stringify(body)
-          });
-          if (!result.ok) throw new ProviderHTTPError(`Vertex embeddings failed with status ${result.status}.`, result.status, { responseBody: await readErrorBodyWithLimit(result) });
-          return result;
-        }, { ...input, abortSignal: signal });
+        const response = await withVertexResponseRetry(() => this.fetcher(`${this.baseURL}/publishers/google/models/${encodeURIComponent(this.modelId)}:${multimodal ? "embedContent" : "predict"}`, {
+          method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal, body: JSON.stringify(body)
+        }), { ...input, abortSignal: signal }, "Vertex embeddings");
         const json: any = await readJsonWithLimit(response, { maxBytes: 128 * 1024 * 1024 });
         const readVector = (value: unknown) => {
           const embedding = vector(value, dimensions);
