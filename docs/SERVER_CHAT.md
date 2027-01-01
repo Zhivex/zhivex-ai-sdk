@@ -53,7 +53,7 @@ The handler accepts `POST` requests with an `application/json` body:
 | `resolveMediaPart` | Validates or rewrites each media part, for example an owned upload reference. |
 | `authorizeApproval` | Decides whether the caller may answer a pending approval. By default the session owner may. |
 | `prepareRun` | Returns trusted run options such as `scope`, `context`, `system`, or `eventMetadata`. Client `metadata` reaches the run only through this hook. |
-| `respond` | Replaces the default SSE response. Call `start(signal)` once before returning. |
+| `respond` | Replaces the default SSE response. Call `start(signal)` once to run the request. |
 | `projection` | Output projection. Defaults to `"public"`. |
 | `onError` | Receives the original failure for server-side logging. |
 

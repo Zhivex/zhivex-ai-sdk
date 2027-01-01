@@ -8,7 +8,7 @@ import {
   createRunner,
   getAgentApprovalQueueErrorCode,
   getApiStability,
-  normalizeAgentApprovalQueueItem,
+  createAgentControlPlane,
   parseChatRequest,
   toUIMessages,
   type ChatRequest,
@@ -36,7 +36,7 @@ it("serves chat through the SDK root", async () => {
   expect(ui.parseChatRequest).toBe(parseChatRequest);
   expect(getApiStability("createChatHandler")?.stability).toBe("stable");
   expect(toUIMessages([{ role: "system", parts: [] }], { projection: "public" })).toEqual([]);
-  let failure: unknown;
-  try { normalizeAgentApprovalQueueItem(null); } catch (error) { failure = error; }
+  const plane = createAgentControlPlane({ agent: createAgent({ model }) });
+  const failure = await plane.resumeApproval({ queueItem: null as never, approvalToken: "t", approve: true }).catch((error) => error);
   expect(getAgentApprovalQueueErrorCode(failure)).toBe("APPROVAL_QUEUE_ITEM_INVALID");
 });

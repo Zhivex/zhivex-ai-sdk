@@ -49,8 +49,9 @@ export type ChatHandlerRunOptions<TModel extends LanguageModel = LanguageModel> 
 
 export interface ChatHandlerResponseContext extends ChatHandlerContext {
   /**
-   * Starts the run once and returns its UI chunks. The session is persisted
-   * even if the consumer stops reading. Abort `signal` to stop the run.
+   * Starts the run once and returns its UI chunks. Nothing runs until it is
+   * called. The session is persisted even if the consumer stops reading.
+   * Abort `signal` to stop the run.
    */
   start(signal?: AbortSignal): AsyncIterable<UIMessageChunk>;
 }
@@ -257,6 +258,7 @@ export const createChatHandler = <TModel extends LanguageModel = LanguageModel>(
 
   return async (request) => {
     let release = () => {};
+    let running = false;
     try {
       if (request.method !== "POST") throw new ChatRequestError("Method not allowed.", "METHOD_NOT_ALLOWED");
       const userId = await options.authenticate(request);
@@ -269,10 +271,11 @@ export const createChatHandler = <TModel extends LanguageModel = LanguageModel>(
       if (activeSessions.has(lockKey)) throw new ChatRequestError("Another request is active for this session.", "SESSION_BUSY");
       activeSessions.add(lockKey);
       let held = true;
-      release = () => {
+      const unlock = () => {
         if (held) activeSessions.delete(lockKey);
         held = false;
       };
+      release = unlock;
 
       const session = body.sessionId ? await runner.loadSession({ userId, sessionId }) : undefined;
       if (body.sessionId && !session && !options.allowClientSessionIds) {
@@ -301,21 +304,31 @@ export const createChatHandler = <TModel extends LanguageModel = LanguageModel>(
         void stream.session.catch(() => undefined);
         // collect() persists the outcome, so it runs once regardless of the consumer.
         const collected = stream.collect();
+        running = true;
         void collected.catch(() => undefined).finally(() => {
           abort.cleanup();
-          release();
+          unlock();
         });
         return { stream, chunks: toChunks(stream, collected, approvals ?? [], request) };
       };
 
       if (options.respond) {
-        try {
-          return await options.respond({ ...context, start: (signal) => begin(signal).chunks });
-        } finally {
-          if (!started) {
-            started = true;
-            release();
+        const start = (signal?: AbortSignal) => {
+          if (!started && !held) {
+            // A lazy consumer claims the session again when it starts reading.
+            if (activeSessions.has(lockKey)) throw new ChatRequestError("Another request is active for this session.", "SESSION_BUSY");
+            activeSessions.add(lockKey);
+            held = true;
           }
+          return begin(signal).chunks;
+        };
+        try {
+          return await options.respond({ ...context, start });
+        } catch (error) {
+          started = true;
+          throw error;
+        } finally {
+          if (!started) release();
         }
       }
 
@@ -328,7 +341,7 @@ export const createChatHandler = <TModel extends LanguageModel = LanguageModel>(
         onCancel: (reason) => controller.abort(reason)
       });
     } catch (error) {
-      release();
+      if (!running) release();
       return errorResponse(error, request);
     }
   };
