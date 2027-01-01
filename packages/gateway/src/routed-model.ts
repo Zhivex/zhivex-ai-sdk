@@ -1,5 +1,6 @@
+import { isProviderToolCallError } from "./core-errors.js";
 import {
-  ProviderToolCallError, createStructuredOutputPrompt, createTextMessage, validateMessageParts,
+  createStructuredOutputPrompt, createTextMessage, validateMessageParts,
   type GenerateResult, type LanguageModel, type ModelGenerateInput, type StreamEvent, type TokenUsage
 } from "@zhivex-ai/core/generation";
 import { GatewayAdmissionError } from "./admission.js";
@@ -110,7 +111,7 @@ export const createRoutedLanguageModel = (
   };
   const dispositionFor = (error: unknown): ErrorDisposition => {
     const disposition = normalizeError(error);
-    if (context.toolHistory && !(disposition.error instanceof ProviderToolCallError) && !isEgressDeniedError(disposition.error)) {
+    if (context.toolHistory && !(isProviderToolCallError(disposition.error)) && !isEgressDeniedError(disposition.error)) {
       disposition.error = new GatewayError(
         "Gateway provider failed while continuing tool history.",
         disposition.error.retryable
@@ -149,7 +150,7 @@ export const createRoutedLanguageModel = (
   };
 
   const throwFinalError = (lastAttemptError?: ErrorDisposition["error"]): never => {
-    if (lastAttemptError instanceof ProviderToolCallError) throw lastAttemptError;
+    if (isProviderToolCallError(lastAttemptError)) throw lastAttemptError;
     if (isEgressDeniedError(lastAttemptError)) throw lastAttemptError;
     if (context.attempts.at(-1)?.reasonCode === "circuit-open") throw new GatewayCircuitOpenError();
     if (context.attempts.at(-1)?.reasonCode === "admission-denied") throw new GatewayAdmissionError();
@@ -304,17 +305,17 @@ export const createRoutedLanguageModel = (
             } catch (error) {
               const aborted = input.abortSignal?.aborted === true;
               metrics.end(aborted ? "cancelled" : "error");
-              if (error instanceof ProviderToolCallError) recordInternalRequests(error.providerRequestCount);
+              if (isProviderToolCallError(error)) recordInternalRequests(error.providerRequestCount);
               const disposition = dispositionFor(error);
               permit?.end(aborted ? "neutral" : disposition.retrySameTarget ? "retryable-error" : "neutral", disposition.retryAfterMs);
               const diagnostic = disposition.error;
               // Validated terminal tool-error counters supersede earlier finish usage.
-              if (diagnostic instanceof ProviderToolCallError && diagnostic.usage) usage = diagnostic.usage;
+              if (isProviderToolCallError(diagnostic) && diagnostic.usage) usage = diagnostic.usage;
               const failure = aborted ? abortReason(input.abortSignal!) : context.toolHistory ? diagnostic : error;
               await context.recordAttempt(createAttempt(candidate.target, false, Date.now() - attemptStartedAt, candidate.targetRank, {
                 retry,
-                ...(config.costAccounting || diagnostic instanceof ProviderToolCallError ? { usage } : {}),
-                ...(diagnostic instanceof ProviderToolCallError ? {
+                ...(config.costAccounting || isProviderToolCallError(diagnostic) ? { usage } : {}),
+                ...(isProviderToolCallError(diagnostic) ? {
                   confirmedUsage: diagnostic.confirmedUsage, usageComplete: diagnostic.usageComplete,
                   providerRequestCount: diagnostic.providerRequestCount
                 } : {}),
@@ -363,7 +364,7 @@ export const createRoutedLanguageModel = (
             throw abortReason(input.abortSignal!);
           }
 
-          if (error instanceof ProviderToolCallError) recordInternalRequests(error.providerRequestCount);
+          if (isProviderToolCallError(error)) recordInternalRequests(error.providerRequestCount);
           const disposition = dispositionFor(error);
           if (!isEgressDeniedError(error) || !lastAttemptError || isEgressDeniedError(lastAttemptError)) {
             lastAttemptError = disposition.error;
@@ -374,7 +375,7 @@ export const createRoutedLanguageModel = (
               retry,
               reasonCode: isEgressDeniedError(error) ? "egress-denied" : error instanceof GatewayAdmissionError ? "admission-denied" : error instanceof GatewayBudgetError ? "budget-denied" : "provider-error",
               errorMessage: disposition.error.message,
-              ...(error instanceof ProviderToolCallError ? {
+              ...(isProviderToolCallError(error) ? {
                 usage: error.usage, confirmedUsage: error.confirmedUsage,
                 usageComplete: error.usageComplete, providerRequestCount: error.providerRequestCount
               } : {})

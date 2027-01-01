@@ -1,7 +1,8 @@
 import { BoundedReplayBroadcast } from "./bounded-broadcast.js";
 import { ConflictError, GuardrailTriggeredError, ValidationError } from "./errors.js";
 import { AGENT_RUN_STATE_SCHEMA_VERSION, normalizeAgentRunState } from "./agent-state.js";
-import { interpretJournalClaim, journalIndeterminateError, completeJournalExecution } from "./agent/journal.js";
+import { interpretJournalClaim, isJournalExecutionCompleted, journalIndeterminateError, completeJournalExecution } from "./agent/journal.js";
+import { hasExternalEffects, isUnknownToolExecution, unknownToolExecution } from "./tool-execution-outcome.js";
 import { normalizeMessages } from "./normalize-messages.js";
 import { createTextMessage, getTextFromParts, isCallableToolDefinition, serializeJsonValue, toolResultPart } from "./messages.js";
 import { createSecureId } from "#secure-id";
@@ -789,27 +790,31 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
           journalClaim = decision.entry;
         }
 
+        const externalEffects = hasExternalEffects(definition);
+        let returned = false;
+        let committing = false;
         try {
-          const output = serializeJsonValue(
-            await withToolTimeout(
-              async (abortSignal) => definition.execute(parsedInput, {
-                abortSignal,
-                toolCall: call,
-                step: 1,
-                model: agent.model,
-                realtimeConfig,
-                runId: state!.runId,
-                agentId: state!.agentId,
-                scope: state!.scope,
-                metadata: state!.metadata,
-                idempotencyKey
-              }),
-              (input.toolExecution ?? agent.toolExecution)?.timeoutMs,
-              executionSignal
-            )
+          const rawOutput = await withToolTimeout(
+            async (abortSignal) => definition.execute(parsedInput, {
+              abortSignal,
+              toolCall: call,
+              step: 1,
+              model: agent.model,
+              realtimeConfig,
+              runId: state!.runId,
+              agentId: state!.agentId,
+              scope: state!.scope,
+              metadata: state!.metadata,
+              idempotencyKey
+            }),
+            (input.toolExecution ?? agent.toolExecution)?.timeoutMs,
+            executionSignal
           );
+          returned = true;
+          const output = serializeJsonValue(rawOutput);
           if (journalClaim) {
             if (executionSignal.aborted) throw abortError(executionSignal);
+            committing = true;
             await raceWithAbort(
               completeJournalExecution(agent.store!, journalClaim, { status: "completed", output }),
               executionSignal
@@ -819,7 +824,12 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         } catch (error) {
           const normalizedError = error instanceof Error ? error : new Error(String(error));
           if (executionSignal.aborted || normalizedError instanceof ToolExecutionTimeoutError) {
-            throw normalizedError;
+            throw externalEffects && !executionSignal.aborted ? unknownToolExecution(normalizedError) : normalizedError;
+          }
+          if (isUnknownToolExecution(error)) throw error;
+          if (returned && (externalEffects || (journalClaim &&
+            !(committing && await raceWithAbort(isJournalExecutionCompleted(agent.store!, journalClaim), executionSignal))))) {
+            throw unknownToolExecution(normalizedError);
           }
           if (journalClaim) {
             try {
@@ -1113,7 +1123,9 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         state = {
           ...state,
           status,
-          error: { message: normalizedError.message },
+          error: isUnknownToolExecution(normalizedError)
+            ? { message: normalizedError.message, effectsPossible: true, retryable: false, diagnosticCode: "INDETERMINATE_TOOL_EXECUTION" }
+            : { message: normalizedError.message },
           ...(status === "cancelled"
             ? { cancelledAt: Date.now(), cancellationReason: normalizedError.message }
             : {}),
