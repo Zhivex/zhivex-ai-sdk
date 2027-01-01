@@ -2,6 +2,13 @@
 
 Dated notes on catalog and adapter changes. Package READMEs hold the full setup for each provider. Release notes for every version are on [GitHub Releases](https://github.com/Zhivex/zhivex-ai-sdk/releases).
 
+## January 1, 2027 · Grok 5 Beta
+
+Teams with [Grok 5 Beta access](../packages/xai/README.md#grok-5-beta) can use
+`xai("grok-5-beta")` on the global Responses API. Reasoning defaults to `medium`
+and supports `max`. The [catalog](./MODEL_CATALOG.md) records the promotional
+rates and the 576,000-token combined context window.
+
 ## December 31, 2026 · Qwen Audio 4
 
 The SDK catalog adds [Qwen Audio 4](./providers/qwen/QWEN_CLOUD_AUDIO.md#qwen-audio-4)

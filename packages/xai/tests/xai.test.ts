@@ -190,7 +190,7 @@ describe("xai adapter", () => {
     });
   });
 
-  it("supports local tool loops and native structured output", async () => {
+  it.each(["grok-4.5", "grok-5-beta"])("supports local tool loops and native structured output on %s", async (modelId) => {
     fetchMock.mockResolvedValueOnce(
       Response.json({
         id: "resp_tool",
@@ -211,7 +211,7 @@ describe("xai adapter", () => {
 
     const xai = createXAI({ apiKey: "test", fetch: fetchMock as typeof fetch });
     const result = await generateObject({
-      model: xai("grok-4.5"),
+      model: xai(modelId),
       prompt: "Use the weather tool and return JSON.",
       maxSteps: 2,
       schema: z.object({ city: z.string(), forecast: z.string() }),
@@ -276,7 +276,7 @@ describe("xai adapter", () => {
     expect(body.include).toEqual(["web_search_call.results", "reasoning.encrypted_content"]);
   });
 
-  it("streams text and remaps provider events", async () => {
+  it.each(["grok-4.5", "grok-5-beta"])("streams text and remaps provider events on %s", async (modelId) => {
     fetchMock.mockResolvedValueOnce(
       responseStream(
         { type: "response.output_text.delta", delta: "hello" },
@@ -290,7 +290,7 @@ describe("xai adapter", () => {
 
     const xai = createXAI({ apiKey: "test", fetch: fetchMock as typeof fetch });
     const result = streamText({
-      model: xai("grok-4.5"),
+      model: xai(modelId),
       prompt: "hello",
       tools: { web: xAIWebSearchTool() }
     });
@@ -411,6 +411,72 @@ describe("xai adapter", () => {
         providerOptions: { stop: ["done"] }
       })
     ).rejects.toThrow("does not support presence_penalty, frequency_penalty, or stop");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("uses global Responses and replays Grok 5 Beta encrypted reasoning in stateless requests", async () => {
+    const model = createXAI({ apiKey: "test", fetch: fetchMock as typeof fetch })("grok-5-beta");
+    expect(model.capabilities).toMatchObject({
+      reasoningEfforts: ["low", "medium", "high", "max"],
+      vision: true,
+      fileSearch: false,
+      agentCapabilities: { hostedFileSearch: false }
+    });
+    const reasoning = { type: "reasoning", id: "rs_1", encrypted_content: "opaque", summary: [] };
+    fetchMock.mockResolvedValueOnce(Response.json({
+      id: "resp_1",
+      status: "completed",
+      output: [reasoning, { type: "message", content: [{ type: "output_text", text: "first" }] }]
+    }));
+    fetchMock.mockResolvedValueOnce(responseMessage("resp_2", "second"));
+
+    const providerOptions = { store: false };
+    const first = await generateText({ model, prompt: "first", providerOptions });
+    await generateText({
+      model,
+      messages: [...first.messages, { role: "user", parts: [{ type: "text", text: "second" }] }],
+      providerOptions,
+      reasoning: { effort: "max" },
+      maxTokens: 8_192
+    });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.grok.com/v1/responses");
+    const [initial, followup] = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(initial).not.toHaveProperty("reasoning");
+    expect(followup).toMatchObject({
+      model: "grok-5-beta", reasoning: { effort: "max" }, max_output_tokens: 8_192, store: false
+    });
+    expect(followup.input.filter((item: { type: string }) => item.type === "reasoning")).toEqual([reasoning]);
+    expect(followup).not.toHaveProperty("previous_response_id");
+  });
+
+  it("honors a custom Grok 5 Beta endpoint and rejects US routing", async () => {
+    const options = { apiKey: "test", fetch: fetchMock as typeof fetch };
+    for (const routing of [{ region: "us" as const }, { baseURL: "https://us.api.grok.com/v1" }]) {
+      const model = createXAI({ ...options, ...routing })("grok-5-beta");
+      await expect(generateText({ model, prompt: "test" })).rejects.toThrow("US regional endpoint");
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(responseMessage("resp_proxy", "done"));
+    const proxy = createXAI({ ...options, baseURL: "https://proxy.example.com/v1" });
+    await generateText({ model: proxy("grok-5-beta"), prompt: "test" });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://proxy.example.com/v1/responses");
+  });
+
+  it("rejects unsupported Grok 5 Beta controls before sending", async () => {
+    const model = createXAI({ apiKey: "test", fetch: fetchMock as typeof fetch })("grok-5-beta");
+    const input = { model, prompt: "hello" };
+    for (const effort of ["none", "minimal", "xhigh"] as const) {
+      await expect(generateText({ ...input, reasoning: { effort } })).rejects.toThrow("does not support reasoning effort");
+    }
+    await expect(streamText({ ...input, providerOptions: { apiMode: "chat" } }).collect())
+      .rejects.toThrow("accepts the Responses API only");
+    await expect(generateText({ ...input, providerOptions: { reasoning: { effort: "xhigh" } } }))
+      .rejects.toThrow("does not support reasoning effort");
+    await expect(generateText({ ...input, providerOptions: { n: 2 } })).rejects.toThrow("single sample");
+    for (const providerOptions of [{ stop: "end" }, { presence_penalty: 0.1 }, { frequency_penalty: 0.2 }]) {
+      await expect(generateText({ ...input, providerOptions })).rejects.toThrow("while reasoning is active");
+    }
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

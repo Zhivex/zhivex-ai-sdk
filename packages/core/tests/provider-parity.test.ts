@@ -104,7 +104,7 @@ const matrixEntries: ProviderSupportMatrixEntry[] = [
     provider: "xAI",
     model: xai("grok-4.5"),
     summary: {
-      reasoningSummary: "Grok 4.7 / 4.6 / 4.5 `low` / `medium` / `high` / `xhigh`",
+      reasoningSummary: "Grok 5 Beta `low` / `medium` / `high` / `max`, Grok 4.7 / 4.6 / 4.5 `low` / `medium` / `high` / `xhigh`",
       hostedToolSummary: "Responses Web Search, X Search, code execution, Collections search, Files API, prompt caching"
     }
   },

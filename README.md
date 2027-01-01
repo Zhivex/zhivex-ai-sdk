@@ -125,6 +125,8 @@ Use the [capability matrix](./docs/reference/PROVIDERS.md#provider-compatibility
 
 Use `openai("gpt-6.3-astra")` or resolve `openai/gpt-6.3-astra` for Astra 6.3. See the [OpenAI adapter](./packages/openai/README.md) for audio input and reasoning controls and [model and provider updates](./docs/MODEL_UPDATES.md) for catalog changes.
 
+Teams with [Grok 5 Beta access](./packages/xai/README.md#grok-5-beta) can use `xai("grok-5-beta")` with the global Responses API. Reasoning defaults to `medium` and supports `max`.
+
 ## Supported Packages
 
 | Package | Purpose |
