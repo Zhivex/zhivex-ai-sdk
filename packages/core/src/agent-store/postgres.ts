@@ -4,6 +4,7 @@ import { assertPostgresClient } from "../postgres-client.js";
 import type {
   AgentMemoryContext,
   AgentMemoryStore,
+  AgentRunLease,
   AgentRunPage,
   AgentRunState,
   AgentRunStore,
@@ -22,6 +23,8 @@ import {
   matchesScope,
   resolveScope,
   getRecordField,
+  assertLeaseOwner,
+  leaseFromRow,
   nextStoredState,
   listStates,
   parseAgentRunListOptions,
@@ -198,7 +201,21 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
     return undefined;
   };
 
+  const loadLease = async (runId: string, scope?: AgentStoreScope): Promise<AgentRunLease | undefined> => {
+    const result = await options.client.query<{ owner_id?: string; ownerId?: string; expires_at_ms?: number | string; expiresAtMs?: number | string }>(
+      `SELECT owner_id, expires_at_ms FROM ${leaseTableName} WHERE run_key = $1`,
+      [await physicalKey(runId, scope)]
+    );
+    return leaseFromRow(runId, result.rows[0]);
+  };
+  const assertSavedLease = async (runId: string, scope: AgentStoreScope | undefined, ownerId: string | undefined) => {
+    if (ownerId !== undefined) assertLeaseOwner(await loadLease(runId, scope), ownerId);
+  };
+  const leaseFenceSql = (runKeyParam: string, ownerParam: string, nowParam: string) =>
+    ` AND EXISTS (SELECT 1 FROM ${leaseTableName} WHERE run_key = ${runKeyParam} AND owner_id = ${ownerParam} AND expires_at_ms > ${nowParam})`;
+
   return {
+    reconciliationFencing: true,
     async load(runId, scope) {
       await ensureAllTables();
       const result = await options.client.query<{ state_json?: AgentRunState; stateJson?: AgentRunState }>(
@@ -317,9 +334,11 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
     async save(state, saveOptions) {
       await ensureAllTables();
       const scope = resolveScope(options.scope, state.scope);
+      await assertSavedLease(state.runId, scope, saveOptions?.leaseOwnerId);
       const normalized = nextStoredState(state, saveOptions);
       const stored = { ...normalized, ...(scope ? { scope } : {}) };
       const updatedAt = Date.now();
+      const runKey = await physicalKey(normalized.runId, scope);
       if (normalized.idempotencyKey) {
         const existingOwner = await findByIdempotencyKey(normalized.idempotencyKey, scope);
         if (existingOwner && existingOwner.runId !== normalized.runId) throw new ConflictError("AgentRunState idempotency key conflict.");
@@ -328,19 +347,42 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
           [dbKey(normalized.idempotencyKey, scope)]
         );
         const ownerRunId = getRecordField(owner.rows[0], ["run_id", "runId"]);
-        if (typeof ownerRunId === "string" && ownerRunId !== await physicalKey(normalized.runId, scope)) {
+        if (typeof ownerRunId === "string" && ownerRunId !== runKey) {
           throw new ConflictError("AgentRunState idempotency key conflict.");
         }
       }
 
-      if (saveOptions?.expectedRevision === undefined) {
+      const leaseOwnerId = saveOptions?.leaseOwnerId;
+      const fenceNow = Date.now();
+      if (leaseOwnerId !== undefined) {
+        const revisionPredicate = saveOptions?.expectedRevision === undefined
+          ? ""
+          : ` AND COALESCE((${tableName}.state_json->>'revision')::bigint, 0) = $4`;
+        const parameters = saveOptions?.expectedRevision === undefined
+          ? [runKey, stored, updatedAt, leaseOwnerId, fenceNow]
+          : [runKey, stored, updatedAt, saveOptions.expectedRevision, leaseOwnerId, fenceNow];
+        const ownerParam = saveOptions?.expectedRevision === undefined ? "$4" : "$5";
+        const nowParam = saveOptions?.expectedRevision === undefined ? "$5" : "$6";
+        const saved = await options.client.query<{ run_id?: string; runId?: string }>(
+          `UPDATE ${tableName}
+           SET state_json = $2::jsonb,
+               updated_at_ms = $3
+           WHERE run_id = $1${revisionPredicate}${leaseFenceSql("$1", ownerParam, nowParam)}
+           RETURNING run_id`,
+          parameters
+        );
+        if (getRecordField(saved.rows[0], ["run_id", "runId"]) !== runKey) {
+          await assertSavedLease(normalized.runId, scope, leaseOwnerId);
+          throw new ConflictError("AgentRunState revision conflict.");
+        }
+      } else if (saveOptions?.expectedRevision === undefined) {
         await options.client.query(
           `INSERT INTO ${tableName} (run_id, state_json, updated_at_ms)
            VALUES ($1, $2::jsonb, $3)
            ON CONFLICT(run_id) DO UPDATE SET
              state_json = EXCLUDED.state_json,
              updated_at_ms = EXCLUDED.updated_at_ms`,
-          [await physicalKey(normalized.runId, scope), stored, updatedAt]
+          [runKey, stored, updatedAt]
         );
       } else {
         const saved = await options.client.query<{ run_id?: string; runId?: string }>(
@@ -351,9 +393,9 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
              updated_at_ms = EXCLUDED.updated_at_ms
            WHERE COALESCE((${tableName}.state_json->>'revision')::bigint, 0) = $4
            RETURNING run_id`,
-          [await physicalKey(normalized.runId, scope), stored, updatedAt, saveOptions.expectedRevision]
+          [runKey, stored, updatedAt, saveOptions.expectedRevision]
         );
-        if (getRecordField(saved.rows[0], ["run_id", "runId"]) !== await physicalKey(normalized.runId, scope)) {
+        if (getRecordField(saved.rows[0], ["run_id", "runId"]) !== runKey) {
           throw new ConflictError("AgentRunState revision conflict.");
         }
       }
@@ -523,31 +565,57 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
     },
     async saveToolCall(entry, journalOptions) {
       await ensureAllTables();
-      await this.loadToolCall?.(entry.runId, entry.toolCallId, entry.scope);
       const scope = resolveScope(options.scope, entry.scope);
+      await assertSavedLease(entry.runId, scope, journalOptions?.leaseOwnerId);
+      await this.loadToolCall?.(entry.runId, entry.toolCallId, entry.scope);
       const next = nextJournalEntry({ ...entry, ...(scope ? { scope } : {}) }, journalOptions);
       const key = await physicalKey(entry.runId, entry.scope);
-      const result = journalOptions?.expectedRevision === undefined
-        ? await options.client.query<{ revision?: number | string }>(
-          `INSERT INTO ${journalTableName} (run_key, tool_call_id, entry_json, revision, updated_at_ms)
-           VALUES ($1, $2, $3::jsonb, $4, $5)
-           ON CONFLICT(run_key, tool_call_id) DO UPDATE SET
-             entry_json = EXCLUDED.entry_json,
-             revision = EXCLUDED.revision,
-             updated_at_ms = EXCLUDED.updated_at_ms
-           RETURNING revision`,
-          [key, entry.toolCallId, next, next.revision, next.updatedAt]
-        )
-        : await options.client.query<{ revision?: number | string }>(
-          `UPDATE ${journalTableName}
-           SET entry_json = $3::jsonb,
-               revision = $4,
-               updated_at_ms = $5
-           WHERE run_key = $1 AND tool_call_id = $2 AND revision = $6
-           RETURNING revision`,
-          [key, entry.toolCallId, next, next.revision, next.updatedAt, journalOptions.expectedRevision]
-        );
+      const leaseOwnerId = journalOptions?.leaseOwnerId;
+      const fenceNow = Date.now();
+      const result = leaseOwnerId !== undefined
+        ? journalOptions?.expectedRevision === undefined
+          ? await options.client.query<{ revision?: number | string }>(
+            `INSERT INTO ${journalTableName} (run_key, tool_call_id, entry_json, revision, updated_at_ms)
+             VALUES ($1, $2, $3::jsonb, $4, $5)
+             ON CONFLICT(run_key, tool_call_id) DO UPDATE SET
+               entry_json = EXCLUDED.entry_json,
+               revision = EXCLUDED.revision,
+               updated_at_ms = EXCLUDED.updated_at_ms
+             WHERE TRUE${leaseFenceSql("$1", "$6", "$7")}
+             RETURNING revision`,
+            [key, entry.toolCallId, next, next.revision, next.updatedAt, leaseOwnerId, fenceNow]
+          )
+          : await options.client.query<{ revision?: number | string }>(
+            `UPDATE ${journalTableName}
+             SET entry_json = $3::jsonb,
+                 revision = $4,
+                 updated_at_ms = $5
+             WHERE run_key = $1 AND tool_call_id = $2 AND revision = $6${leaseFenceSql("$1", "$7", "$8")}
+             RETURNING revision`,
+            [key, entry.toolCallId, next, next.revision, next.updatedAt, journalOptions.expectedRevision, leaseOwnerId, fenceNow]
+          )
+        : journalOptions?.expectedRevision === undefined
+          ? await options.client.query<{ revision?: number | string }>(
+            `INSERT INTO ${journalTableName} (run_key, tool_call_id, entry_json, revision, updated_at_ms)
+             VALUES ($1, $2, $3::jsonb, $4, $5)
+             ON CONFLICT(run_key, tool_call_id) DO UPDATE SET
+               entry_json = EXCLUDED.entry_json,
+               revision = EXCLUDED.revision,
+               updated_at_ms = EXCLUDED.updated_at_ms
+             RETURNING revision`,
+            [key, entry.toolCallId, next, next.revision, next.updatedAt]
+          )
+          : await options.client.query<{ revision?: number | string }>(
+            `UPDATE ${journalTableName}
+             SET entry_json = $3::jsonb,
+                 revision = $4,
+                 updated_at_ms = $5
+             WHERE run_key = $1 AND tool_call_id = $2 AND revision = $6
+             RETURNING revision`,
+            [key, entry.toolCallId, next, next.revision, next.updatedAt, journalOptions.expectedRevision]
+          );
       if (getRecordField(result.rows[0], ["revision"]) === undefined) {
+        await assertSavedLease(entry.runId, scope, leaseOwnerId);
         throw new ConflictError("Agent tool-call journal revision conflict.");
       }
       return next;

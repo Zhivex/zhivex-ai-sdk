@@ -174,6 +174,19 @@ export const assertLeaseOwner = (lease: AgentRunLease | undefined, ownerId: stri
   }
 };
 
+const finiteNumber = (value: unknown): number | undefined => {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) return Number(value);
+  return undefined;
+};
+
+export const leaseFromRow = (runId: string, row: unknown): AgentRunLease | undefined => {
+  const ownerId = getRecordField(row, ["owner_id", "ownerId"]);
+  const expiresAt = finiteNumber(getRecordField(row, ["expires_at_ms", "expiresAtMs"]));
+  if (typeof ownerId !== "string" || expiresAt === undefined) return undefined;
+  return { runId, ownerId, expiresAt };
+};
+
 export const nextJournalEntry = (
   entry: AgentToolCallJournalEntry,
   options?: AgentToolCallJournalSaveOptions

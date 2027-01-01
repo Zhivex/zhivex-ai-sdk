@@ -1,7 +1,7 @@
 import {
   ConfigurationError, ValidationError, decodeBase64WithLimit,
   type GeneratedMedia, type ImageGenerationModel, type ImageGenerationModelInput, type ImageGenerationResult, type PredictionOperation
-} from "@zhivex-ai/core";
+} from "@zhivex-ai/core/provider";
 import { requireCloudURL, validateImageDimensions, type QwenImage30Parameters } from "./cloud-media.js";
 
 export type QwenImage35Parameters = Omit<QwenImage30Parameters, "negative_prompt"> & {

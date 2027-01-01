@@ -316,7 +316,24 @@ describe("focused dependency boundaries", () => {
     expect(names.some((file) => /^(agent-store|artifact|workflow-state-service)([/.])/.test(file))).toBe(false);
   });
 
-  it.each(["agent-store", "workflow-state-service", "artifact"].flatMap((family) =>
+  it("preserves session facade exports and function identity after internal modularization", async () => {
+    const memory = await import("../src/session-service/memory.js");
+    const file = await import("../src/session-service/file.js");
+    const sqlite = await import("../src/session-service/sqlite.js");
+    const postgres = await import("../src/session-service/postgres.js");
+    const shared = await import("../src/session-service/shared.js");
+    const runner = await import("../src/runner.js");
+    expect(runner.createInMemorySessionService).toBe(memory.createInMemorySessionService);
+    expect(runner.createFileSessionService).toBe(file.createFileSessionService);
+    expect(runner.pruneFileSessionStore).toBe(file.pruneFileSessionStore);
+    expect(runner.createSqliteSessionService).toBe(sqlite.createSqliteSessionService);
+    expect(runner.createPostgresSessionService).toBe(postgres.createPostgresSessionService);
+    expect(runner.normalizeAgentSession).toBe(shared.normalizeAgentSession);
+    expect(core.createInMemorySessionService).toBe(memory.createInMemorySessionService);
+    expect(core.createRunner).toBe(runner.createRunner);
+  });
+
+  it.each(["agent-store", "workflow-state-service", "artifact", "session-service"].flatMap((family) =>
     ["memory", "sqlite", "postgres"].map((backend) => `${family}/${backend}.ts`)
   ))("%s does not load filesystem helpers or another backend", async (entry) => {
     const dependencies = await collectRuntimeDependencies(entry, ["node:fs", "node:path"]);

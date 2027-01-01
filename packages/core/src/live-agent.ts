@@ -1,7 +1,8 @@
 import { BoundedReplayBroadcast } from "./bounded-broadcast.js";
 import { ConflictError, GuardrailTriggeredError, ValidationError } from "./errors.js";
 import { AGENT_RUN_STATE_SCHEMA_VERSION, normalizeAgentRunState } from "./agent-state.js";
-import { normalizeMessages } from "./generate-text.js";
+import { interpretJournalClaim, journalIndeterminateError, completeJournalExecution } from "./agent/journal.js";
+import { normalizeMessages } from "./normalize-messages.js";
 import { createTextMessage, getTextFromParts, isCallableToolDefinition, serializeJsonValue, toolResultPart } from "./messages.js";
 import { createSecureId } from "#secure-id";
 import { toToolSet } from "./tool-registry.js";
@@ -762,31 +763,30 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
             Promise.resolve(agent.store.claimToolExecution!(candidate)),
             executionSignal
           );
-          if (!claim.claimed) {
-            if (claim.entry.toolName !== call.name || !sameJson(claim.entry.input, serializedInput)) {
+          const decision = interpretJournalClaim(claim);
+          if (decision.kind !== "claimed") {
+            if (decision.entry.toolName !== call.name || !sameJson(decision.entry.input, serializedInput)) {
               throw new ConflictError(`Realtime tool call id "${call.id}" was reused with a different payload.`);
             }
-            if (claim.entry.status === "completed") {
+            if (decision.kind === "completed") {
               return {
                 toolCallId: call.id,
                 toolName: call.name,
-                output: claim.entry.output ?? null,
+                output: decision.entry.output ?? null,
                 isError: false
               };
             }
-            if (claim.entry.status === "failed") {
+            if (decision.kind === "failed") {
               return {
                 toolCallId: call.id,
                 toolName: call.name,
-                error: { message: claim.entry.error?.message ?? `Tool "${call.name}" previously failed.` },
+                error: { message: decision.entry.error?.message ?? `Tool "${call.name}" previously failed.` },
                 isError: true
               };
             }
-            throw new ConflictError(
-              `Tool "${call.name}" has an indeterminate durable execution. Reconcile idempotency key "${claim.entry.idempotencyKey}" before retrying.`
-            );
+            throw journalIndeterminateError(call.name, decision.entry.idempotencyKey);
           }
-          journalClaim = claim.entry;
+          journalClaim = decision.entry;
         }
 
         try {
@@ -811,18 +811,7 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
           if (journalClaim) {
             if (executionSignal.aborted) throw abortError(executionSignal);
             await raceWithAbort(
-              Promise.resolve(
-                agent.store!.completeToolExecution!(
-                  {
-                    ...journalClaim,
-                    status: "completed",
-                    output,
-                    completedAt: Date.now(),
-                    updatedAt: Date.now()
-                  },
-                  { expectedRevision: journalClaim.revision }
-                )
-              ),
+              completeJournalExecution(agent.store!, journalClaim, { status: "completed", output }),
               executionSignal
             );
           }
@@ -836,18 +825,7 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
             try {
               if (executionSignal.aborted) throw abortError(executionSignal);
               await raceWithAbort(
-                Promise.resolve(
-                  agent.store!.completeToolExecution!(
-                    {
-                      ...journalClaim,
-                      status: "failed",
-                      error: { message: normalizedError.message },
-                      completedAt: Date.now(),
-                      updatedAt: Date.now()
-                    },
-                    { expectedRevision: journalClaim.revision }
-                  )
-                ),
+                completeJournalExecution(agent.store!, journalClaim, { status: "failed", error: { message: normalizedError.message } }),
                 executionSignal
               );
             } catch {

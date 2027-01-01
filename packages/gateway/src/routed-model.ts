@@ -225,6 +225,7 @@ export const createRoutedLanguageModel = (
           const request = {
             ...prepareHistoryInput(candidate.model, candidateInput, context.toolHistory),
             abortSignal: control.signal,
+            maxRetries: 0,
             maxProviderRequests: providerRequestLimit(candidateInput)
           };
           if (!streaming) {

@@ -274,7 +274,7 @@ A denied approval is reported as `denied`. Agent evaluations reject pending
 reconciliation even when the technical status is completed.
 
 Use `reconcileAgentToolExecution` from `@zhivex-ai/sdk` or
-`@zhivex-ai/agents/beta` with FileAgentRunStore or InMemoryAgentRunStore:
+`@zhivex-ai/agents/beta` with FileAgentRunStore, InMemoryAgentRunStore, SqliteAgentRunStore, or PostgresAgentRunStore:
 
 ```ts
 const state = await reconcileAgentToolExecution({
@@ -304,7 +304,7 @@ becomes queued; continuation is required to resolve the task. Previous steps and
 output remain in audit records. Exact repeats of the confirmed tool/input reuse
 its result within this run; use a distinct operation ID for a new intentional
 mutation. Other inputs are separate operations. Lease ownership is fenced at each
-write. SQL stores currently reject this API until they implement the same fencing
+write. File, memory, SQLite, and PostgreSQL stores implement this fencing
 capability; direct journal editing is not a supported reconciliation workflow.
 
 ## Per-invocation memory opt-out
