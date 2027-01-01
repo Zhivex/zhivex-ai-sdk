@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { embedMany } from "@zhivex-ai/sdk";
+import { embedMany } from "@zhivex-ai/core";
 import { createVertex } from "../src/index.js";
 const setup = () => {
   const fetch = vi.fn<typeof globalThis.fetch>();

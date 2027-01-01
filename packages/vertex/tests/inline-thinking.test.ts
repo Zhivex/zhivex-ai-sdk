@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { generateObject } from "@zhivex-ai/sdk";
+import { generateObject } from "@zhivex-ai/core";
 import { createVertex } from "../src/index.js";
 
 const id = "minimaxai/minimax-m2-maas";
