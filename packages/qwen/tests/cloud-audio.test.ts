@@ -35,7 +35,29 @@ const inference = (kind: "tts" | "asr", failure?: string) => {
   });
   return { factory, sent, binary, close };
 };
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+// Node 18 does not define the global Web Crypto object.
+const withoutGlobalCrypto = async (run: () => Promise<void>) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  Reflect.deleteProperty(globalThis, "crypto");
+  try {
+    expect("crypto" in globalThis).toBe(false);
+    await run();
+  } finally {
+    if (original) Object.defineProperty(globalThis, "crypto", original);
+  }
+};
 describe("Qwen Cloud inference audio", () => {
+  it("generates UUID task IDs for speech and transcription without global Web Crypto", () => withoutGlobalCrypto(async () => {
+    const tts = inference("tts");
+    const asr = inference("asr");
+    const qwen = (factory: RealtimeConnectionFactory) => createQwen({ apiKey: "test", realtimeConnectionFactory: factory });
+    await qwen(tts.factory).speechModel!("qwen-audio-4-tts").generateSpeech({ input: "Hola" });
+    await qwen(asr.factory).transcriptionModel!("qwen-audio-4-asr-streaming").transcribe({ audio: { data: new Uint8Array(640), mediaType: "audio/pcm" } });
+    expect(tts.sent[0].header.task_id).toMatch(uuid);
+    expect(asr.sent[0].header.task_id).toMatch(uuid);
+    expect(tts.sent[0].header.task_id).not.toBe(asr.sent[0].header.task_id);
+  }));
   it("routes Audio 4 synthesis to binary inference with a compatible voice", async () => {
     const f = inference("tts");
     const model = createQwen({ apiKey: "test", realtimeConnectionFactory: f.factory }).speechModel!("qwen-audio-4-tts");
@@ -200,6 +222,15 @@ describe("Qwen Cloud realtime integration", () => {
     return { session, sent, push, url };
   };
   const live = "qwen-audio-4-live";
+  it("generates unique Live event IDs without global Web Crypto", () => withoutGlobalCrypto(async () => {
+    const { session, sent } = await fixture(live);
+    await session.sendText("Hola");
+    await session.close();
+    const ids = sent.map(value => value.event_id);
+    expect(ids.length).toBeGreaterThan(1);
+    for (const id of ids) expect(id).toMatch(uuid);
+    expect(new Set(ids).size).toBe(ids.length);
+  }));
   it("uses the Live endpoint and closes with final usage", async () => {
     const { session, sent, push, url } = await fixture(live);
     expect(url).toBe("wss://dashscope-intl.aliyuncs.com/api-ws/v1/live?model=qwen-audio-4-live");

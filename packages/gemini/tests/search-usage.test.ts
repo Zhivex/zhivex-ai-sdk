@@ -52,3 +52,36 @@ it("declares distinct unverified Interactions metering and rejects unverified li
   await expect(provider.interactions.create({ modelId: "gemini-3.8-flash", input: "Search", providerOptions: { max_tool_calls: 1 } })).rejects.toThrow("not verified");
   expect(fetch).not.toHaveBeenCalled();
 });
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+// Node 18 does not define the global Web Crypto object.
+const withoutGlobalCrypto = async (run: () => Promise<void>) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  Reflect.deleteProperty(globalThis, "crypto");
+  try {
+    expect("crypto" in globalThis).toBe(false);
+    await run();
+  } finally {
+    if (original) Object.defineProperty(globalThis, "crypto", original);
+  }
+};
+it.each(["gemini-3.8-flash", "gemini-helium"])("generates attempt IDs for %s without global Web Crypto", (modelId) => withoutGlobalCrypto(async () => {
+  const final = chunk(["q"], "STOP");
+  const model = createGemini({ apiKey: "fixture", fetch: async () => Response.json(final) })(modelId);
+  const result = await model.generate({ messages, tools });
+  const generated = result.messages[0].parts.find(p => p.type === "provider-data" && (p.data as any).type === "hosted-tool-usage") as any;
+  const streamed = await run([final], modelId);
+  expect(generated.data.attemptId).toMatch(uuid);
+  expect(streamed[0].attemptId).toMatch(uuid);
+  expect(streamed.at(-1).attemptId).toBe(streamed[0].attemptId);
+  expect(generated.data.attemptId).not.toBe(streamed[0].attemptId);
+}));
+it("generates a new attempt ID per continuation segment without global Web Crypto", () => withoutGlobalCrypto(async () => {
+  const first = { responseId: "resp_1", candidates: [{ groundingMetadata: { webSearchQueries: ["q"] }, finishReason: "CONTINUATION", continuationToken: "next" }] };
+  let calls = 0;
+  const model = createGemini({ apiKey: "fixture", fetch: async () => sse([calls++ ? chunk(["r"], "STOP") : first]) })("gemini-helium");
+  const output: any[] = []; for await (const e of await model.stream({ messages, tools })) output.push(e);
+  const ids = new Set(output.filter(e => e.type === "provider-data" && e.data.type === "hosted-tool-usage").map(e => e.data.attemptId));
+  expect(ids.size).toBe(2);
+  for (const id of ids) expect(id).toMatch(uuid);
+}));

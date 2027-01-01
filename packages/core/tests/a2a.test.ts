@@ -977,7 +977,8 @@ describe("A2A entrypoints", () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "zhivex-a2a-browser-"));
     try {
       const browserOut = path.join(directory, "browser.js");
-      await execFileAsync("bun", ["build", path.join(sourceRoot, "a2a-browser.ts"), "--target=browser", `--outfile=${browserOut}`]);
+      // `#secure-id` resolves through dist, which may not exist yet; entrypoints.test.ts covers its browser target.
+      await execFileAsync("bun", ["build", path.join(sourceRoot, "a2a-browser.ts"), "--target=browser", "--external", "#secure-id", `--outfile=${browserOut}`]);
       const bundled = await readFile(browserOut, "utf8");
       expect(bundled).not.toContain("node:http");
       expect(bundled).not.toContain("node:fs");

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"; // Node 18 has no global Web Crypto.
 import { AUDIO4_LIVE, audio4LiveCallbacks } from "./audio4-live.js";
 import { parseImage35, validateImage35, validateImage35Reference, type QwenImage35Model } from "./image-35.js";
 export type { QwenImage35Model, QwenImage35Options, QwenImage35Parameters } from "./image-35.js";
@@ -1682,7 +1683,7 @@ const streamResponses = async function* (
     args: string;
     done: boolean;
   };
-  const attemptId = globalThis.crypto.randomUUID();
+  const attemptId = randomUUID();
   const searchEnabled = Object.values(input.tools ?? {}).some(t => !isCallableToolDefinition(t) && t.type === "web_search");
   if (searchEnabled) yield { type: "provider-data", provider: "qwen", data: qwenSearchUsage(attemptId) };
   const collectAnnotations = createAnnotationCollector();
@@ -2120,7 +2121,7 @@ class QwenLanguageModel implements LanguageModel<QwenLanguageModelOptions> {
         const json = await parseJson(response);
         const assistantMessage = parseResponsesAssistantMessage(json, input);
         if (Object.values(input.tools ?? {}).some(t => !isCallableToolDefinition(t) && t.type === "web_search") || json.usage?.x_tools?.web_search !== undefined) {
-          assistantMessage.parts.push(providerDataPart("qwen", qwenSearchUsage(globalThis.crypto.randomUUID(), json)));
+          assistantMessage.parts.push(providerDataPart("qwen", qwenSearchUsage(randomUUID(), json)));
         }
         const hasToolCalls = assistantMessage.parts.some((part) => part.type === "tool-call");
 
