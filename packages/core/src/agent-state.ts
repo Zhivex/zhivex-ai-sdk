@@ -1,3 +1,4 @@
+import { createAgentRunStateMigrationChain, UNVERSIONED_AGENT_RUN_STATE } from "./agent-state-migrations.js";
 import { ValidationError } from "./errors.js";
 import type { AgentRunState } from "./types.js";
 
@@ -453,14 +454,7 @@ const taskOutcome = (value: unknown, path: string) => {
 
 const validateAgentRunState = (value: unknown) => {
   const state = record(value, "payload");
-  if (state.schemaVersion !== undefined && state.schemaVersion !== AGENT_RUN_STATE_SCHEMA_VERSION) {
-    if (typeof state.schemaVersion === "number" && state.schemaVersion > AGENT_RUN_STATE_SCHEMA_VERSION) {
-      throw new ValidationError(`Unsupported AgentRunState schemaVersion ${state.schemaVersion}.`);
-    }
-    throw new ValidationError(
-      `AgentRunState schemaVersion must be ${AGENT_RUN_STATE_SCHEMA_VERSION}; only states without schemaVersion are treated as legacy.`
-    );
-  }
+  migrations.versionOf(state);
   if (state.memory !== undefined && state.memory !== false) invalid("memory", "must be false when present");
   if (state.memoryInitialization !== undefined && state.memoryInitialization !== "pending") {
     invalid("memoryInitialization", "must be pending when present");
@@ -588,11 +582,28 @@ const validateAgentRunState = (value: unknown) => {
   return state;
 };
 
-export const normalizeAgentRunState = (value: unknown): AgentRunState => {
+// Append one step here when a new AgentRunState schema version is introduced.
+// Nested `childRuns[].resumeState` documents are migrated by the step that
+// changes their shape.
+const migrations = createAgentRunStateMigrationChain([
+  {
+    from: UNVERSIONED_AGENT_RUN_STATE,
+    to: 1,
+    validate: validateAgentRunState,
+    migrate: (state) => ({ ...state, schemaVersion: 1, revision: state.revision ?? 0 })
+  }
+]);
+
+const normalizeToVersion = (value: unknown, targetVersion: number): AgentRunState => {
   // Validate the input as well as the exact durable representation: JSON
   // can coerce invalid numbers, omit inherited fields, or invoke toJSON.
-  const input = validateAgentRunState(value);
-  const state = cloneJson(input) as unknown as AgentRunState;
+  const input = record(value, "payload");
+  const inputVersion = migrations.versionOf(input);
+  if (inputVersion === AGENT_RUN_STATE_SCHEMA_VERSION) validateAgentRunState(input);
+  else migrations.migrate(input, targetVersion);
+  const cloned = cloneJson(input);
+  const clonedVersion = migrations.versionOf(record(cloned, "payload"));
+  const state = (clonedVersion === targetVersion ? cloned : migrations.migrate(cloned, targetVersion)) as unknown as AgentRunState;
   validateAgentRunState(state);
   return {
     ...state,
@@ -601,6 +612,9 @@ export const normalizeAgentRunState = (value: unknown): AgentRunState => {
   };
 };
 
+export const normalizeAgentRunState = (value: unknown): AgentRunState =>
+  normalizeToVersion(value, AGENT_RUN_STATE_SCHEMA_VERSION);
+
 export const migrateAgentRunState = (
   value: unknown,
   targetVersion: AgentRunStateMigrationTarget = AGENT_RUN_STATE_SCHEMA_VERSION
@@ -608,5 +622,5 @@ export const migrateAgentRunState = (
   if (targetVersion !== AGENT_RUN_STATE_SCHEMA_VERSION) {
     throw new ValidationError(`Unsupported AgentRunState migration target ${targetVersion}.`);
   }
-  return normalizeAgentRunState(value);
+  return normalizeToVersion(value, targetVersion);
 };

@@ -13,6 +13,7 @@ import type {
 } from "../types.js";
 import {
   scopedKey,
+  builtInStoreCapabilities,
   matchesScope,
   sameScope,
   journalKey as canonicalJournalKey,
@@ -67,6 +68,7 @@ export const createInMemoryAgentRunStore = (options: AgentRunStoreScopeOptions =
   };
 
   return {
+    capabilities: builtInStoreCapabilities({ durable: false, coordination: "process", listing: "scan" }),
     reconciliationFencing: true,
     load(runId, scope) {
       const state = states.get(runKey(runId, scope));

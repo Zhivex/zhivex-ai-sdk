@@ -78,3 +78,32 @@ The scope index stores fixed-size hashes so long scope identifiers fit within
 PostgreSQL index limits; exact field comparisons remain in the query.
 Index creation can block writes while the indexes are built, so initialize the upgraded
 store during the application's usual database maintenance window when necessary.
+
+## SQLite listing and retention
+
+SQLite applies the same scope, status, time, cursor and page-size constraints in
+the database and reads at most the requested limit plus one matching state.
+Ordering and cursors are identical to the in-memory scan.
+
+Store initialization creates a derived `<tableName>_list_index` table, its
+indexes, and three triggers on the run table. The run table keeps its columns,
+rows and keys. The store indexes its own writes in the same transaction. The
+triggers mark rows written by older SDK versions or direct SQL, and the next
+`list()` indexes those rows, including every row that existed before the upgrade.
+The first initialization and that first listing therefore need write access.
+
+Rows whose listing fields have unexpected types, and filters with unexpected
+types, fall back to the in-memory scan. Drivers that do not expose the index
+through `sqlite_master` also keep the scan and report `listing: "scan"`.
+
+To rebuild the index, drop the three `<tableName>_list_index_*` triggers and the
+`<tableName>_list_index` table, then create the store again. Dropping only the
+table leaves triggers that reject writes.
+
+## AgentRunState schema migrations
+
+`normalizeAgentRunState()` and `migrateAgentRunState()` share an internal chain
+in `packages/core/src/agent-state.ts`. Its only step upgrades unversioned legacy
+states to schema version 1. To add a version, append one contiguous step that
+validates the previous shape and returns the next one, including nested
+`childRuns[].resumeState` documents, and update the validator for the new shape.

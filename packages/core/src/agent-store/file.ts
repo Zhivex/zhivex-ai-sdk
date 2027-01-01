@@ -19,6 +19,7 @@ import type {
 import {
   resolveScope,
   scopedKey,
+  builtInStoreCapabilities,
   legacyScopedKey,
   matchesRun,
   matchesScope,
@@ -293,6 +294,7 @@ export const createFileAgentRunStore = (options: AgentRunStoreScopeOptions & {
   };
 
   return {
+    capabilities: builtInStoreCapabilities({ durable: true, coordination: "process", listing: "scan" }),
     reconciliationFencing: true,
     load,
     findByIdempotencyKey,

@@ -92,7 +92,39 @@ export interface AgentRunClaimResult {
   state: AgentRunState;
 }
 
+/**
+ * Guarantees declared by an `AgentRunStore`. The descriptor is informational:
+ * the runtime still selects behavior from the methods a store implements.
+ */
+export interface AgentRunStoreCapabilities {
+  /** Runs survive a process restart. */
+  readonly durable: boolean;
+  /**
+   * Widest set of workers the store is intended to coordinate:
+   * one process, several processes on one host, or processes on several hosts.
+   */
+  readonly coordination: "process" | "host" | "cluster";
+  /** `save()` atomically enforces `expectedRevision`. */
+  readonly compareAndSwap: boolean;
+  /** `claimIdempotencyKey()` atomically reserves idempotency keys. */
+  readonly idempotency: boolean;
+  /** Renewable execution leases are available. */
+  readonly leases: boolean;
+  /** Tool executions are claimed and completed through a durable journal. */
+  readonly toolJournal: boolean;
+  /** `reconcileAgentToolExecution()` can run against this store. */
+  readonly reconciliation: boolean;
+  /** `"indexed"` filters, orders and pages in the backend; `"scan"` reads every stored run. */
+  readonly listing: "none" | "scan" | "indexed";
+  /** `deleteExpired()` removes runs by retention policy. */
+  readonly retention: boolean;
+  /** `"incremental"` persists history apart from the checkpoint and exposes `loadHistory()`. */
+  readonly history: "snapshot" | "incremental";
+}
+
 export interface AgentRunStore {
+  /** Optional description of the guarantees this store provides. */
+  readonly capabilities?: AgentRunStoreCapabilities;
   /** Actual durable checkpoint size, excluding separately persisted history.
    * Implementations must atomically persist that history with save(). */
   checkpointBytes?(state: AgentRunState): number;
