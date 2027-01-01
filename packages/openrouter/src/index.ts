@@ -275,6 +275,18 @@ class OpenRouterLanguageModel implements LanguageModel<OpenRouterLanguageModelOp
         throw new UnsupportedFeatureError("Claude 5.6 on OpenRouter requires adaptive reasoning.");
       }
     }
+    // https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5
+    if (this.modelId === "anthropic/claude-sonnet-5.5" || this.modelId === "anthropic/claude-haiku-5.5") {
+      // OpenRouter accepts Claude 5.5 budgets but does not forward them upstream.
+      if (input.reasoning?.budgetTokens !== undefined) {
+        throw new UnsupportedFeatureError("Claude 5.5 on OpenRouter uses adaptive reasoning; set reasoning.effort instead of a budget.");
+      }
+      const raw = input.providerOptions;
+      if (this.modelId === "anthropic/claude-sonnet-5.5" && (input.toolChoice === "required" || typeof input.toolChoice === "object" ||
+          raw?.tool_choice === "required" || typeof raw?.tool_choice === "object")) {
+        throw new UnsupportedFeatureError("Claude Sonnet 5.5 on OpenRouter only supports auto or none for tool choice.");
+      }
+    }
     if (!this.capabilities.tools && (Object.values(input.tools ?? {}).some(isCallableToolDefinition) || input.messages.some(message => message.parts.some(part => part.type === "tool-call" || part.type === "tool-result")))) {
       throw new UnsupportedFeatureError(`OpenRouter model "${this.modelId}" has no declared tool support.`);
     }

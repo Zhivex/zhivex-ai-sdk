@@ -29,15 +29,15 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     "https://ai.google.dev/gemini-api/docs/deprecations"
   ],
   entries: [
-    { provider: "gemini", modelId: "gemini-live-1" },
-    { provider: "gemini", modelId: "gemini-live-duplex-1" },
-    { provider: "gemini", modelId: "gemini-decision-2" },
-    { provider: "gemini", modelId: "gemini-transcribe-1" },
-    { provider: "gemini", modelId: "gemini-transcribe-live-1" },
-    { provider: "gemini", modelId: "lyria-4" },
-    { provider: "gemini", modelId: "gemini-nano-banana-3" },
+    { provider: "gemini", modelId: "gemini-live-1", modelType: "realtime" },
+    { provider: "gemini", modelId: "gemini-live-duplex-1", modelType: "realtime" },
+    { provider: "gemini", modelId: "gemini-decision-2", modelType: "decision" },
+    { provider: "gemini", modelId: "gemini-transcribe-1", modelType: "transcription" },
+    { provider: "gemini", modelId: "gemini-transcribe-live-1", modelType: "realtime" },
+    { provider: "gemini", modelId: "lyria-4", modelType: "music" },
+    { provider: "gemini", modelId: "gemini-nano-banana-3", modelType: "image" },
     {
-      provider: "gemini", modelId: "gemini-helium",
+      provider: "gemini", modelId: "gemini-helium", modelType: "text",
       inputCostPer1kTokens: 0.0015, cachedInputCostPer1kTokens: 0.000075, outputCostPer1kTokens: 0.0075,
       contextWindowTokens: 1_048_576, contextWindowType: "combined", maxOutputTokens: 1_048_576,
       pricingTerms: {
@@ -51,7 +51,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
       recommendedFor: ["chat", "reasoning", "speed", "vision", "tools"]
     },
     {
-      provider: "gemini", modelId: "gemini-4-neon",
+      provider: "gemini", modelId: "gemini-4-neon", modelType: "text",
       inputCostPer1kTokens: 0.003, cachedInputCostPer1kTokens: 0.00015, outputCostPer1kTokens: 0.015,
       contextWindowTokens: 1048576, contextWindowType: "combined", maxOutputTokens: 1048576,
       pricingTerms: { source: "https://aistudio.google.com/docs/pricing#gemini-4-neon", verifiedAt: "2026-11-18", notes: "Standard paid tier; implicit caching only." },
@@ -63,7 +63,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
       recommendedFor: ["chat", "reasoning", "speed", "vision", "tools"]
     },
     {
-      provider: "gemini", modelId: "gemini-4-hydrogen",
+      provider: "gemini", modelId: "gemini-4-hydrogen", modelType: "text",
       inputCostPer1kTokens: 0.0015, cachedInputCostPer1kTokens: 0.000075,
       outputCostPer1kTokens: 0.0075,
       contextWindowTokens: 1048576, contextWindowType: "combined", maxOutputTokens: 65536,
@@ -76,16 +76,17 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
       recommendedFor: ["chat", "reasoning", "speed", "vision", "tools"]
     },
     {
-      provider: "gemini", modelId: "gemini-decision-1",
+      provider: "gemini", modelId: "gemini-decision-1", modelType: "decision",
       inputCostPer1kTokens: 0.0001, outputCostPer1kTokens: 0,
       contextWindowTokens: 262144, contextWindowType: "input",
       pricingTerms: { source: "https://aistudio.google.com/docs/pricing#gemini-decision", verifiedAt: "2026-11-11", notes: "Decisions endpoint only; shared input is billed once per request plus question tokens. No output tokens." },
       evidence: { contextWindowType: { source: "https://aistudio.google.com/docs/decisions-api", sourceType: "primary", verifiedAt: "2026-11-11" }, contextWindowTokens: { source: "https://aistudio.google.com/docs/decisions-api", sourceType: "primary", verifiedAt: "2026-11-11", conditions: ["Includes shared input and all questions; use decisionModel(), not languageModel()."] } }
     },
-    { provider: "gemini", modelId: "gemini-omni-1.2-flash", recommendedFor: ["vision", "speed"] },
+    { provider: "gemini", modelId: "gemini-omni-1.2-flash", modelType: "video", recommendedFor: ["vision", "speed"] },
     {
       provider: "gemini",
       modelId: "gemini-4-carbon",
+      modelType: "text",
       pricingTerms: { source: "https://aistudio.google.com/docs/pricing#gemini-4-carbon", verifiedAt: "2026-12-03", notes: "Standard Gemini API paid tier since December 1." },
       inputCostPer1kTokens: 0.004,
       cachedInputCostPer1kTokens: 0.0002,
@@ -103,6 +104,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       provider: "gemini",
       modelId: "gemini-4-argon",
+      modelType: "text",
       pricingTerms: { source: "https://aistudio.google.com/docs/pricing#gemini-4-argon", verifiedAt: "2026-12-03", notes: "Standard Gemini API paid tier since December 1. From December 15, the API ID routes to Gemini 4 Carbon at the same token rates." },
       lifecycle: { deprecatedAt: "2026-12-01", retiredAt: "2026-12-15", source: "https://aistudio.google.com/docs/deprecations#gemini-4-models" },
       inputCostPer1kTokens: 0.004,
@@ -110,13 +112,14 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
       outputCostPer1kTokens: 0.02,
       recommendedFor: ["chat", "reasoning", "vision", "tools"]
     },
-    { provider: "gemini", modelId: "gemini-4-live" },
-    { provider: "gemini", modelId: "gemini-4-live-translate" },
-    { provider: "gemini", modelId: "gemini-3.8-live" },
-    { provider: "gemini", modelId: "gemini-3.8-live-extended-thinking" },
+    { provider: "gemini", modelId: "gemini-4-live", modelType: "realtime" },
+    { provider: "gemini", modelId: "gemini-4-live-translate", modelType: "realtime" },
+    { provider: "gemini", modelId: "gemini-3.8-live", modelType: "realtime" },
+    { provider: "gemini", modelId: "gemini-3.8-live-extended-thinking", modelType: "realtime" },
     {
       "provider": "gemini",
       "modelId": "gemini-3.8-flash",
+      "modelType": "text",
       inputCostPer1kTokens: 0.00075,
       cachedInputCostPer1kTokens: 0.000075,
       outputCostPer1kTokens: 0.00375,
@@ -131,11 +134,13 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     },
     {
       "provider": "gemini",
-      "modelId": "lyria-3.5"
+      "modelId": "lyria-3.5",
+      "modelType": "music"
     },
     {
       "provider": "gemini",
       "modelId": "gemini-nano-banana-2.1",
+      "modelType": "image",
       "recommendedFor": [
         "vision",
         "speed"
@@ -144,6 +149,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.8-flash-tts",
+      "modelType": "speech",
       "recommendedFor": [
         "speed"
       ]
@@ -151,6 +157,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.8-flash-lite-tts",
+      "modelType": "speech",
       "recommendedFor": [
         "speed"
       ]
@@ -158,6 +165,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.7-flash",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.0015,
       "cachedInputCostPer1kTokens": 0.00015,
       "outputCostPer1kTokens": 0.0075,
@@ -169,6 +177,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.6-flash",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.0015,
       "cachedInputCostPer1kTokens": 0.00015,
       "outputCostPer1kTokens": 0.0075,
@@ -183,6 +192,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.5-flash-lite",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.0003,
       "cachedInputCostPer1kTokens": 3e-05,
       "outputCostPer1kTokens": 0.0025,
@@ -197,6 +207,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.5-flash",
+      "modelType": "text",
       "aliases": [
         "gemini-flash-latest"
       ],
@@ -211,6 +222,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.1-pro-preview",
+      "modelType": "text",
       "recommendedFor": [
         "chat",
         "reasoning",
@@ -221,6 +233,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.1-pro-preview-customtools",
+      "modelType": "text",
       "recommendedFor": [
         "chat",
         "reasoning",
@@ -230,6 +243,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3-flash-preview",
+      "modelType": "text",
       "recommendedFor": [
         "chat",
         "speed",
@@ -240,6 +254,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.1-flash-lite",
+      "modelType": "text",
       "lifecycle": {
         "retiredAt": "2027-05-07",
         "source": "https://ai.google.dev/gemini-api/docs/deprecations"
@@ -248,6 +263,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.1-flash-lite-image",
+      "modelType": "image",
       "recommendedFor": [
         "vision",
         "speed"
@@ -256,6 +272,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.1-flash-image",
+      "modelType": "image",
       "lifecycle": {
         "deprecatedAt": "2026-10-06",
         "source": "https://ai.google.dev/gemini-api/docs/changelog"
@@ -264,6 +281,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3-pro-image",
+      "modelType": "image",
       "recommendedFor": [
         "vision",
         "reasoning"
@@ -272,6 +290,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-2.5-flash-image",
+      "modelType": "image",
       "lifecycle": {
         "retiredAt": "2027-03-15",
         "source": "https://ai.google.dev/gemini-api/docs/deprecations"
@@ -280,6 +299,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.1-flash-live-preview",
+      "modelType": "realtime",
       "lifecycle": {
         "retiredAt": "2026-11-17",
         "source": "https://ai.google.dev/gemini-api/docs/deprecations"
@@ -288,6 +308,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.5-live-translate-preview",
+      "modelType": "realtime",
       "recommendedFor": [
         "speed"
       ]
@@ -295,6 +316,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.5-transcribe",
+      "modelType": "transcription",
       "recommendedFor": [
         "speed"
       ]
@@ -302,6 +324,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.5-transcribe-live",
+      "modelType": "realtime",
       "recommendedFor": [
         "speed"
       ]
@@ -309,6 +332,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-3.1-flash-tts-preview",
+      "modelType": "speech",
       "lifecycle": {
         "retiredAt": "2026-12-18",
         "source": "https://ai.google.dev/gemini-api/docs/deprecations"
@@ -317,6 +341,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-embedding-2",
+      "modelType": "embedding",
       "recommendedFor": [
         "vision"
       ]
@@ -324,6 +349,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-robotics-er-1.6-preview",
+      "modelType": "text",
       "lifecycle": {
         "retiredAt": "2026-08-31",
         "source": "https://ai.google.dev/gemini-api/docs/deprecations"
@@ -332,6 +358,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "veo-3.1-generate-preview",
+      "modelType": "video",
       "lifecycle": {
         "retiredAt": "2026-10-22",
         "source": "https://ai.google.dev/gemini-api/docs/deprecations"
@@ -340,6 +367,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "veo-3.1-fast-generate-preview",
+      "modelType": "video",
       "lifecycle": {
         "retiredAt": "2026-10-22",
         "source": "https://ai.google.dev/gemini-api/docs/deprecations"
@@ -348,6 +376,7 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "veo-3.1-lite-generate-preview",
+      "modelType": "video",
       "lifecycle": {
         "retiredAt": "2026-10-22",
         "source": "https://ai.google.dev/gemini-api/docs/deprecations"
@@ -356,11 +385,13 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "gemini",
       "modelId": "gemini-omni-1.1-flash",
+      "modelType": "video",
       lifecycle: { deprecatedAt: "2026-12-10", source: "https://aistudio.google.com/docs/changelog" }
     },
     {
       "provider": "gemini",
       "modelId": "gemini-omni-flash-preview",
+      "modelType": "video",
       "lifecycle": {
         "deprecatedAt": "2026-09-30",
         "retiredAt": "2026-10-22",
@@ -369,15 +400,18 @@ export const geminiCatalogFragment = defineModelCatalogFragment({
     },
     {
       "provider": "gemini",
-      "modelId": "lyria-3-clip-preview"
+      "modelId": "lyria-3-clip-preview",
+      "modelType": "music"
     },
     {
       "provider": "gemini",
-      "modelId": "lyria-3-pro-preview"
+      "modelId": "lyria-3-pro-preview",
+      "modelType": "music"
     },
     {
       "provider": "gemini",
       "modelId": "lyria-realtime-exp",
+      "modelType": "music",
       lifecycle: { retiredAt: "2026-12-15", source: "https://aistudio.google.com/docs/deprecations" }
     }
   ]

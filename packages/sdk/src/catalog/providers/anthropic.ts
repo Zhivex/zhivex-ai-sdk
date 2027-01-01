@@ -33,6 +33,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       provider: "anthropic",
       modelId: "claude-opus-5-6",
+      modelType: "text",
       ...claude56Limits("https://platform.claude.com/docs/en/models/opus-5-6/overview"),
       inputCostPer1kTokens: 0.004,
       cachedInputCostPer1kTokens: 0.0002,
@@ -43,6 +44,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       provider: "anthropic",
       modelId: "claude-sonnet-5-6",
+      modelType: "text",
       ...claude56Limits("https://platform.claude.com/docs/en/models/sonnet-5-6/overview"),
       inputCostPer1kTokens: 0.002,
       cachedInputCostPer1kTokens: 0.0001,
@@ -53,6 +55,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "anthropic",
       "modelId": "claude-fable-5-2",
+      "modelType": "text",
       "recommendedFor": [
         "chat",
         "reasoning",
@@ -102,6 +105,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "anthropic",
       "modelId": "claude-mythos-5-2",
+      "modelType": "text",
       "recommendedFor": [
         "chat",
         "reasoning",
@@ -152,6 +156,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       provider: "anthropic",
       modelId: "claude-haiku-5-5",
+      modelType: "text",
       inputCostPer1kTokens: 0.0001,
       cachedInputCostPer1kTokens: 0.00001,
       cacheWriteCostPer1kTokens: 0.000125,
@@ -166,6 +171,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       provider: "anthropic",
       modelId: "claude-sonnet-5-5",
+      modelType: "text",
       inputCostPer1kTokens: 0.002,
       cachedInputCostPer1kTokens: 0.0001,
       cacheWriteCostPer1kTokens: 0.0025,
@@ -175,6 +181,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "anthropic",
       "modelId": "claude-opus-5-5",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.004,
       "cachedInputCostPer1kTokens": 0.0002,
       "cacheWriteCostPer1kTokens": 0.005,
@@ -189,6 +196,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "anthropic",
       "modelId": "claude-fable-5-1",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.01,
       "cachedInputCostPer1kTokens": 0.00025,
       "cacheWriteCostPer1kTokens": 0.0125,
@@ -202,6 +210,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "anthropic",
       "modelId": "claude-mythos-5-1",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.01,
       "cachedInputCostPer1kTokens": 0.00025,
       "cacheWriteCostPer1kTokens": 0.0125,
@@ -210,6 +219,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "anthropic",
       "modelId": "claude-sonnet-5",
+      "modelType": "text",
       "recommendedFor": [
         "chat",
         "reasoning",
@@ -220,6 +230,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "anthropic",
       "modelId": "claude-fable-5",
+      "modelType": "text",
       "aliases": [
         "claude-mythos-class"
       ],
@@ -233,6 +244,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "anthropic",
       "modelId": "claude-mythos-5",
+      "modelType": "text",
       "costPer1kTokens": 0.01,
       "recommendedFor": [
         "reasoning",
@@ -243,6 +255,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "anthropic",
       "modelId": "claude-opus-5",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.005,
       "cachedInputCostPer1kTokens": 0.0005,
       "cacheWriteCostPer1kTokens": 0.00625,
@@ -259,6 +272,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "anthropic",
       "modelId": "claude-opus-4-8",
+      "modelType": "text",
       "aliases": [
         "claude-opus-4-7"
       ],
@@ -271,6 +285,7 @@ export const anthropicCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "anthropic",
       "modelId": "claude-haiku-4-5-20251001",
+      "modelType": "text",
       "aliases": [
         "claude-haiku-4-5"
       ],

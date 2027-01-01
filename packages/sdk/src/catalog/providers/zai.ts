@@ -12,7 +12,7 @@ export const zaiCatalogFragment = defineModelCatalogFragment({
   ],
   entries: [
     {
-      provider: "zai", modelId: "glm-5.4",
+      provider: "zai", modelId: "glm-5.4", modelType: "text",
       contextWindowTokens: 1_048_576, contextWindowType: "combined", maxOutputTokens: 131_072,
       evidence: {
         contextWindowTokens: { source: "https://docs.z.ai/guides/llm/glm-5.4", sourceType: "primary", verifiedAt: "2026-12-03" },
@@ -24,18 +24,19 @@ export const zaiCatalogFragment = defineModelCatalogFragment({
       recommendedFor: ["chat", "tools", "reasoning", "vision"]
     },
     {
-      provider: "zai", modelId: "glm-5.3-flashx-legal",
+      provider: "zai", modelId: "glm-5.3-flashx-legal", modelType: "text",
       inputCostPer1kTokens: 0.00037, cachedInputCostPer1kTokens: 0.000075, outputCostPer1kTokens: 0.00125,
       recommendedFor: ["chat", "tools", "reasoning", "vision", "speed"]
     },
     {
-      provider: "zai", modelId: "glm-5.3-flashx",
+      provider: "zai", modelId: "glm-5.3-flashx", modelType: "text",
       inputCostPer1kTokens: 0.00037, cachedInputCostPer1kTokens: 0.000075, outputCostPer1kTokens: 0.00125,
       recommendedFor: ["chat", "tools", "reasoning", "vision", "speed"]
     },
     {
       "provider": "zai",
       "modelId": "glm-5.3-flash",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.00015,
       "cachedInputCostPer1kTokens": 0.00003,
       "outputCostPer1kTokens": 0.0005,
@@ -51,6 +52,7 @@ export const zaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "zai",
       "modelId": "glm-5.3",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.0014,
       "cachedInputCostPer1kTokens": 0.00026,
       "outputCostPer1kTokens": 0.0044,
@@ -63,6 +65,7 @@ export const zaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "zai",
       "modelId": "glm-5.2",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.0014,
       "cachedInputCostPer1kTokens": 0.00026,
       "outputCostPer1kTokens": 0.0044,

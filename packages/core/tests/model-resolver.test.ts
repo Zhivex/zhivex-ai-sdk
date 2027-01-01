@@ -55,6 +55,7 @@ const catalog = createModelCatalog(
       provider: "openai",
       modelId: "gpt-test",
       aliases: ["gpt-current"],
+      modelType: "text",
       inputCostPer1kTokens: 0.1,
       outputCostPer1kTokens: 0.2,
       recommendedFor: ["chat", "tools"]
@@ -92,6 +93,7 @@ describe("explicit model resolver Beta contract", () => {
         currency: "USD"
       },
       catalogEntry: {
+        modelType: "text",
         inputCostPer1kTokens: 0.1,
         outputCostPer1kTokens: 0.2,
         recommendedFor: ["chat", "tools"]
