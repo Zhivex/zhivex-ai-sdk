@@ -26,35 +26,35 @@ const route = (model) => {
 };
 
 // A real adapter failure raised by the nested copy must stop the gateway.
-const events = [
-  { type: "response.output_item.done", item: { type: "web_search_call", status: "completed" } },
-  { type: "response.output_item.done", output_index: 1, item: { type: "function_call", id: "fc_1", call_id: "call_1", name: "fixture", arguments: "{invalid" } },
-  { type: "response.completed", response: { status: "completed", usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 } } }
-];
 const qwen = nested.qwen.createQwen({
   apiKey: "synthetic",
-  fetch: async () => new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join("") + "data: [DONE]\n\n", {
-    headers: { "content-type": "text/event-stream" }
+  fetch: async () => Response.json({
+    status: "completed",
+    output: [{ type: "function_call", id: "fc_1", call_id: "call_1", name: "fixture", arguments: "{invalid" }],
+    usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 }
   })
 })("qwen3.8-flash");
-const streamed = route({
+const adapted = route({
   ...createMockLanguageModel(),
-  stream: input => qwen.stream({ ...input, providerOptions: { apiMode: "responses" } })
+  generate: input => qwen.generate({ ...input, providerOptions: { apiMode: "responses" } })
 });
-const adapterError = await streamed.gateway.streamText(streamed.request).collect().then(() => undefined, error => error);
-assert.equal(adapterError?.effectsPossible, true);
+const adapterError = await adapted.gateway.generate(adapted.request).then(() => undefined, error => error);
+assert.equal(adapterError?.diagnosticCode, "QWEN_RESPONSES_TOOL_CALL_INVALID");
+assert.equal(adapterError.retryable, false);
 assert.equal(ordinaryInstanceOf(adapterError, core.ProviderToolCallError), false);
 assert.ok(adapterError instanceof core.ProviderToolCallError);
-assert.equal(streamed.fallbacks(), 0);
+assert.equal(adapted.fallbacks(), 0);
 
 const failing = (error) => {
   const model = createMockLanguageModel();
   model.generate = async () => { throw error; };
+  model.stream = async () => { throw error; };
   return route(model);
 };
 const unsafe = new nested.core.ProviderToolCallError({ provider: "qwen", diagnosticCode: "X", reason: "invalid_json", effectsPossible: true });
 const generated = failing(unsafe);
 await assert.rejects(generated.gateway.generate(generated.request), error => error === unsafe);
+await assert.rejects(generated.gateway.streamText(generated.request).collect(), error => error === unsafe);
 assert.equal(generated.fallbacks(), 0);
 
 const invalid = failing(new nested.core.ValidationError("invalid"));
