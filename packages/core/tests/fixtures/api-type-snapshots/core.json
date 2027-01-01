@@ -22,7 +22,7 @@
   "agent-store/postgres.d.ts": "afb5f1900c402f60b7f54168cc896a20e663449c5d2249ac519ea4a0a0aa4490",
   "agent-store/shared.d.ts": "30a1ee8dcf8d62e198e3a2b0a043a7c91ee630db911fb9d163e63cde548b8898",
   "agent-store/sqlite-history.d.ts": "ad54f55f68843caf8302ffd74eed6d58c0e610f09ac0b4535886933108e5270c",
-  "agent-store/sqlite-list-index.d.ts": "2564f59abd4798d79058789adde2f028ea646090f7ddfec1118c6aeddfbe153c",
+  "agent-store/sqlite-list-index.d.ts": "fee37fe87fb4e679ceabc91b3e8f759742ba523c47290b0c47351f87c06c53d3",
   "agent-store/sqlite.d.ts": "51fd68aaa9c7a8204cb5f7b85dd5a9865daeee9816ac4bf75e3a9414ebfa484e",
   "agent-trace.d.ts": "a0f97c4723c8408cdb06829421dc008f7947ee73c970c8be3dd47d5463a24af8",
   "agent.d.ts": "b00c0e90f5dd91b312f43a0fb2285ad9b01228cbc8a67248f2ab3e0509317401",
