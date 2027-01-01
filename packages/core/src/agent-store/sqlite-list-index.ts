@@ -162,7 +162,8 @@ export const sqliteListIndex = (
     },
     /**
      * Returns at most limit + 1 serialized states in listing order, or
-     * undefined when the caller must use the in-memory scan.
+     * undefined when the caller must use the in-memory scan. Call inside a
+     * read snapshot so no entry becomes pending between the two queries.
      */
     select(options: AgentRunListOptions = {}, scope?: AgentStoreScope): string[] | undefined {
       const { limit, cursor } = parseAgentRunListOptions(options);

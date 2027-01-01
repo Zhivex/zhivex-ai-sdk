@@ -207,8 +207,8 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
   const serialize = (state: AgentRunState) => JSON.stringify(history ? history.save(physicalKey(state.runId, state.scope), state) : state);
   // A checkpoint and its history must be read from the same WAL snapshot,
   // including when another process commits a new revision during hydration.
-  const readSnapshot = <T>(read: () => T): T => {
-    if (!history) return read();
+  const readSnapshot = <T>(read: () => T, required = Boolean(history)): T => {
+    if (!required) return read();
     options.db.exec("SAVEPOINT zhivex_history_read");
     try {
       const result = read();
@@ -381,6 +381,7 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
     },
     list(listOptions, scope) {
       listIndex?.refresh();
+      // Index readiness and page selection must observe the same commit.
       return readSnapshot(() => {
         const targetScope = resolveScope(options.scope, scope);
         const selected = listIndex?.select(listOptions, targetScope);
@@ -392,7 +393,7 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
           return !targetScope || matchesScope(state.scope, targetScope) ? [state] : [];
         });
         return listStates(states, listOptions, state => deserialize(JSON.stringify(state)));
-      });
+      }, Boolean(history || listIndex));
     },
     deleteExpired(retention, scope) {
       const page = this.list?.({ statuses: retention.statuses, updatedBefore: retention.before, limit: retention.limit ?? 1_000 }, scope) as AgentRunPage;

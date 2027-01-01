@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { createSqliteAgentRunStore } from "../src/agent-store/sqlite.js";
@@ -157,6 +160,36 @@ describe("indexed SQLite agent listings", () => {
     expect((await createSqliteAgentRunStore({ db: adapter(db) }).list!({ limit: 500 })).items).toHaveLength(449);
     db.exec("DROP TABLE zhivex_agent_runs");
     expect((await createSqliteAgentRunStore({ db: adapter(db) }).list!()).items).toEqual([]);
+  });
+
+  it.each([undefined, "incremental"] as const)("reads readiness and the page from one snapshot (history=%s)", async history => {
+    const root = mkdtempSync(join(tmpdir(), "sqlite-list-"));
+    const file = join(root, "runs.db");
+    const reader = new DatabaseSync(file);
+    reader.exec("PRAGMA journal_mode=WAL");
+    const writer = new DatabaseSync(file);
+    try {
+      const base = adapter(reader);
+      let armed = false;
+      const store = createSqliteAgentRunStore({ history, db: { exec: base.exec, prepare: sql => {
+        const statement = base.prepare!(sql);
+        return { ...statement, all: params => {
+          if (armed) {
+            armed = false;
+            writer.prepare("UPDATE zhivex_agent_runs SET state_json = ? WHERE run_id = ?")
+              .run(JSON.stringify(state("c", { updatedAt: 3, outputText: "external" })), scopedKey(undefined, "c"));
+          }
+          return statement.all!(params);
+        } };
+      } } });
+      for (const [i, id] of ["a", "b", "c"].entries()) await store.save(state(id, { updatedAt: i + 1 }));
+      armed = true;
+      expect((await store.list!({ limit: 1 })).items.map(item => item.runId)).toEqual(["c"]);
+      expect(armed).toBe(false);
+      expect((await store.list!({ limit: 1 })).items[0]).toMatchObject({ runId: "c", outputText: "external" });
+    } finally {
+      reader.close(); writer.close(); rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("keeps the scan behavior for rows the index cannot represent", async () => {
