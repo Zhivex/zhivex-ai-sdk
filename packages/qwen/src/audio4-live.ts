@@ -1,7 +1,7 @@
 import {
   ConfigurationError, UnsupportedFeatureError, ValidationError, decodeBase64WithLimit,
   type JsonValue, type RealtimeEvent, type RealtimeSessionCallbacks, type RealtimeSessionConfig
-} from "@zhivex-ai/core";
+} from "@zhivex-ai/core/provider";
 import { validateQwenCloudAudioFrame } from "./cloud-realtime.js";
 
 export const AUDIO4_LIVE = "qwen-audio-4-live";

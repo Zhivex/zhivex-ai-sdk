@@ -1,4 +1,4 @@
-import { ConfigurationError, ProviderHTTPError, readJsonWithLimit, withTimeoutSignal } from "@zhivex-ai/core";
+import { ConfigurationError, ProviderHTTPError, readJsonWithLimit, withTimeoutSignal } from "@zhivex-ai/core/provider";
 
 export interface QwenVoiceRequestOptions { abortSignal?: AbortSignal; timeoutMs?: number }
 export interface QwenVoice {

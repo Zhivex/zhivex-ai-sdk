@@ -1,4 +1,4 @@
-import { ConfigurationError, UnsupportedFeatureError, type RealtimeSessionConfig } from "@zhivex-ai/core";
+import { ConfigurationError, UnsupportedFeatureError, type RealtimeSessionConfig } from "@zhivex-ai/core/provider";
 
 /** Native session controls for Qwen 3.8 LiveTranslate; use with RealtimeSessionConfig.providerOptions. */
 export interface QwenLiveTranslateProviderOptions extends Record<string, unknown> {

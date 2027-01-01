@@ -1,4 +1,4 @@
-import { ConfigurationError, ProviderHTTPError } from "@zhivex-ai/core";
+import { ConfigurationError, ProviderHTTPError } from "@zhivex-ai/core/provider";
 import { cloudRequest, requireCloudText, requireCloudURL, type QwenCloudRequestOptions } from "./cloud-media.js";
 export type QwenWorldModelId = "happyoyster-1.0-adventure" | "happyoyster-1.0-directing" | "happyoyster-1.0-acting";
 export type QwenWorldImage = ({ url: string; base64?: never } | { base64: string; url?: never }) & { referenceType?: "default" };

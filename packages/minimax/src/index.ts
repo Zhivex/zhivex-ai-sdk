@@ -15,7 +15,19 @@ const capabilities: ModelCapabilities = {
   streaming: true, tools: true, toolChoice: false, parallelToolCalls: false,
   structuredOutput: false, jsonMode: false, vision: true, files: false,
   audioInput: false, audioOutput: false, embeddings: false, webSearch: false,
-  reasoning: true, reasoningEfforts: ["low", "medium", "high", "xhigh", "max"]
+  reasoning: true, reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
+  agentCapabilities: {
+    supportTier: "tier-c",
+    durableAgent: false,
+    toolChoiceNone: false,
+    approvalRequests: false,
+    hostedWebSearch: false,
+    hostedFileSearch: false,
+    remoteMcp: false,
+    computerUse: false,
+    codeExecution: false,
+    toolsets: false
+  }
 };
 
 export function createMiniMax(options: MiniMaxProviderOptions = {}): CallableProviderAdapter<LanguageModel> {

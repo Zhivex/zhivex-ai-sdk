@@ -13,6 +13,11 @@ import {
 import {
   serializeJsonValue
 } from "../messages.js";
+import {
+  completeJournalExecution,
+  interpretJournalClaim,
+  journalIndeterminateError
+} from "./journal.js";
 import type {
   AgentDefinition,
   AgentExecutionEnvironment,
@@ -149,19 +154,18 @@ export const wrapToolWithJournal = <TModel extends LanguageModel>(
         input: serializedInput,
         updatedAt: now
       } satisfies AgentToolCallJournalEntry;
-      const claim = await store.claimToolExecution!(candidate);
+      const decision = interpretJournalClaim(await store.claimToolExecution!(candidate));
 
-      if (!claim.claimed) {
-        if (claim.entry.status === "completed") {
-          return claim.entry.output ?? null;
-        }
-        if (claim.entry.status === "failed") {
-          throw new Error(claim.entry.error?.message ?? `Tool "${tool.name}" previously failed.`);
-        }
-        throw new ConflictError(
-          `Tool "${tool.name}" has an indeterminate durable execution. Reconcile idempotency key "${claim.entry.idempotencyKey}" before retrying.`
-        );
+      if (decision.kind === "completed") {
+        return decision.entry.output ?? null;
       }
+      if (decision.kind === "failed") {
+        throw new Error(decision.entry.error?.message ?? `Tool "${tool.name}" previously failed.`);
+      }
+      if (decision.kind === "indeterminate") {
+        throw journalIndeterminateError(tool.name, decision.entry.idempotencyKey);
+      }
+      const claim = { claimed: true as const, entry: decision.entry };
 
       let returned = false;
       try {
@@ -175,16 +179,7 @@ export const wrapToolWithJournal = <TModel extends LanguageModel>(
         if (isComputerEffectTool(tool) && context.abortSignal?.aborted) {
           throw unknownToolExecution(context.abortSignal.reason);
         }
-        await store.completeToolExecution!(
-          {
-            ...claim.entry,
-            status: "completed",
-            output,
-            completedAt: Date.now(),
-            updatedAt: Date.now()
-          },
-          { expectedRevision: claim.entry.revision }
-        );
+        await completeJournalExecution(store, claim.entry, { status: "completed", output });
         return output;
       } catch (error) {
         // Keep the claimed row running; only authenticated reconciliation can resolve it.
@@ -192,16 +187,7 @@ export const wrapToolWithJournal = <TModel extends LanguageModel>(
         if (isComputerEffectTool(tool) && (returned || context.abortSignal?.aborted)) throw unknownToolExecution(error);
         const normalizedError = error instanceof Error ? error : new Error(String(error));
         try {
-          await store.completeToolExecution!(
-            {
-              ...claim.entry,
-              status: "failed",
-              error: { message: normalizedError.message },
-              completedAt: Date.now(),
-              updatedAt: Date.now()
-            },
-            { expectedRevision: claim.entry.revision }
-          );
+          await completeJournalExecution(store, claim.entry, { status: "failed", error: { message: normalizedError.message } });
         } catch {
           // The original error is more useful; a running journal row blocks unsafe replay.
         }
