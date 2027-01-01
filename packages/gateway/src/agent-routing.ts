@@ -114,7 +114,7 @@ const agentHistoryStore = (store: GatewayAgentRequest["store"], context: RouteCo
 const createAgentMessages = (request: GatewayAgentRequest) =>
   request.messages ? gatewayMessagesToModelMessages(request.messages, undefined) : undefined;
 
-const createAgentRunInput = (request: GatewayAgentRequest, streamBuffer?: GatewayAgentRequest["streamBuffer"]) => {
+const createAgentRunInput = (request: GatewayAgentRequest, route: RouteContext, streamBuffer?: GatewayAgentRequest["streamBuffer"]) => {
   const source =
     request.prompt !== undefined
       ? { prompt: request.prompt }
@@ -138,7 +138,7 @@ const createAgentRunInput = (request: GatewayAgentRequest, streamBuffer?: Gatewa
     toolApprovalPolicy: request.toolApprovalPolicy,
     maxSteps: request.maxSteps,
     stopWhen: request.stopWhen,
-    prepareStep: guardPrepareStep(request.prepareStep),
+    prepareStep: guardPrepareStep(request.prepareStep, route),
     redaction: request.redaction,
     streamBuffer,
     temperature: request.temperature,
@@ -262,7 +262,7 @@ export const createAgentOperations = (
       const { request, route } = prepare(input, false);
       const { createAgent, runAgent: runCoreAgent } = await loadGatewayAgents();
       const agent = createAgent(gatewayAgentDefinition(request, route));
-      const result = await runCoreAgent(agent, createAgentRunInput(request));
+      const result = await runCoreAgent(agent, createAgentRunInput(request, route.context));
 
       return enrichAgentResult(route.context, result);
     },
@@ -271,7 +271,7 @@ export const createAgentOperations = (
       const { request, route } = prepare(input, true);
       const pending = loadGatewayAgents().then(({ createAgent, streamAgent: streamCoreAgent }) => {
         const agent = createAgent(gatewayAgentDefinition(request, route));
-        return streamCoreAgent(agent, createAgentRunInput(request,
+        return streamCoreAgent(agent, createAgentRunInput(request, route.context,
           resolveStreamBuffer(config.streamBuffer, request.agent?.streamBuffer, request.streamBuffer)));
       });
       void pending.catch(() => undefined);

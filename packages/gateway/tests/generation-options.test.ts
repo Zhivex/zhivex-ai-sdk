@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   createInMemoryGenerateCache, createRedactionPolicy, Output, stepCountIs, tool,
-  type GenerateResult, type LanguageModel, type ModelCapabilities, type ModelGenerateInput,
+  type GenerateResult, type LanguageModel, type ModelCapabilities, type ModelGenerateInput, type ModelMessage,
   type ProviderAdapter, type StreamEvent
 } from "@zhivex-ai/core";
 import { createMockLanguageModel } from "../../core/src/testing.js";
@@ -123,6 +123,28 @@ describe.each(surfaces)("%s generation options", (_name, run) => {
     expect(plain.calls).toHaveLength(0);
   });
 
+  it("applies tool history routing to history imported by prepareStep", async () => {
+    const history: ModelMessage[] = [
+      { role: "user", parts: [{ type: "text", text: "earlier" }] },
+      { role: "assistant", parts: [{ type: "tool-call", toolCall: { id: "old", name: "lookup", input: {} } }] },
+      { role: "tool", parts: [{ type: "tool-result", toolResult: { toolCallId: "old", toolName: "lookup", output: "ok", isError: false } }] }
+    ];
+    const plain = fixture(["plain"], { toolHistory: undefined });
+    const capable = fixture(["capable"], { toolHistory: "json" });
+    const gateway = createGateway({ adapters: { openai: plain.adapter, anthropic: capable.adapter } });
+    const result = await run(gateway, { ...base, fallbacks: [fallback], prepareStep: () => ({ messages: history }) });
+    expect(result.providerUsed).toBe("anthropic");
+    expect(plain.calls).toHaveLength(0);
+    expect(capable.calls[0]!.toolResultFormat).toBe("envelope");
+
+    const loop = fixture([{ tool: "lookup" }, "done"], { toolHistory: undefined });
+    const direct = createGateway({ adapters: { openai: loop.adapter } });
+    const kept = await run(direct, {
+      ...base, tools: lookup().tools, maxSteps: 2, prepareStep: ({ messages }) => ({ messages: [...messages] })
+    });
+    expect(kept.text).toBe("done");
+  });
+
   it("returns parsed output and resolves auto mode per destination", async () => {
     const none = fixture(["{}"], { structuredOutput: false, jsonMode: false });
     const prompted = fixture(['{"ok":true}'], { structuredOutput: false });
@@ -216,6 +238,16 @@ describe("object and agent requests", () => {
     expect(sent(calls[0])).toContain("my [hidden]");
     expect(sent(calls[1])).toContain("step 2");
     expect(result.steps).toHaveLength(2);
+
+    const plainAgent = fixture(["plain"], { toolHistory: undefined });
+    const imported = await createGateway({ adapters: { openai: plainAgent.adapter } }).runAgent({
+      primary, prompt: "hi", prepareStep: () => ({ messages: [
+        { role: "assistant", parts: [{ type: "tool-call", toolCall: { id: "old", name: "lookup", input: {} } }] },
+        { role: "tool", parts: [{ type: "tool-result", toolResult: { toolCallId: "old", toolName: "lookup", output: "ok", isError: false } }] }
+      ] })
+    }).then(run => run.status, () => "failed");
+    expect(imported).toBe("failed");
+    expect(plainAgent.calls).toHaveLength(0);
 
     const outside = fixture();
     const blocked = await gateway.runAgent({ primary, prompt: "hi", prepareStep: () => ({ model: outside.model }) })

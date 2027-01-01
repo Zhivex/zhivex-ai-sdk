@@ -97,7 +97,7 @@ console.log(response.output);
 
 The gateway still owns model selection, retries, deadlines and egress, so Core options such as `model`, `maxRetries` and `egressPolicy` are not forwarded. `generateObject()` and `streamObject()` accept the same options except `output`; use `schema` there. `runAgent()` and `streamAgent()` also accept them except `output`; set `outputSchema` on the configured agent. A request-level `redaction` replaces the policy on a configured agent, and `false` disables it.
 
-When `prepareStep` adds tools or message parts, the gateway skips destinations that cannot handle that step. Keep these options under application control when building requests from client input.
+When `prepareStep` adds tools or message parts, the gateway skips destinations that cannot handle that step. Tool history that the hook imports follows the same [compatibility rules](#continuing-canonical-tool-history) as request-level history. Keep these options under application control when building requests from client input.
 
 ## Long streams
 

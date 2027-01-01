@@ -122,7 +122,7 @@ const objectSkip = (request: { mode?: GatewayGenerateObjectRequest<GatewayObject
   };
 
 const createTextOptions = (
-  model: LanguageModel, request: GatewayRequest, streamBuffer?: GatewayRequest["streamBuffer"]
+  { model, context }: ReturnType<CreateRoute>, request: GatewayRequest, streamBuffer?: GatewayRequest["streamBuffer"]
 ): GenerateTextOptions<LanguageModel, any> => ({
   model,
   messages: gatewayMessagesToModelMessages(request.messages, request.systemPrompt),
@@ -132,7 +132,7 @@ const createTextOptions = (
   toolApprovalPolicy: request.toolApprovalPolicy,
   maxSteps: request.maxSteps,
   stopWhen: request.stopWhen,
-  prepareStep: guardPrepareStep(request.prepareStep),
+  prepareStep: guardPrepareStep(request.prepareStep, context),
   output: request.output,
   redaction: request.redaction,
   streamBuffer,
@@ -215,7 +215,7 @@ export const createGateway = (config: GatewayConfig) => {
 
     async generate(request: GatewayRequest): Promise<GatewayResponse> {
       const route = createTextRoute(request, { measureInputText: true });
-      const result = await generateText(createTextOptions(route.model, request));
+      const result = await generateText(createTextOptions(route, request));
       return enrichTextResult(
         request,
         targetForResult(route.context),
@@ -232,7 +232,7 @@ export const createGateway = (config: GatewayConfig) => {
         measureInputText: true,
         extraRequiredCapabilities: { streaming: true }
       });
-      const streamResult = streamText(createTextOptions(route.model, request, resolveStreamBuffer(config.streamBuffer, request.streamBuffer)));
+      const streamResult = streamText(createTextOptions(route, request, resolveStreamBuffer(config.streamBuffer, request.streamBuffer)));
 
       return {
         eventStream: streamResult.eventStream,
@@ -257,7 +257,7 @@ export const createGateway = (config: GatewayConfig) => {
     ): Promise<GatewayObjectResponse<TSchema>> {
       const route = createObjectRoute(request, { measureInputText: true });
       const result = await generateObject({
-        ...createTextOptions(route.model, request),
+        ...createTextOptions(route, request),
         schema: request.schema,
         mode: request.mode,
         schemaName: request.schemaName,
@@ -285,7 +285,7 @@ export const createGateway = (config: GatewayConfig) => {
         extraRequiredCapabilities: { streaming: true }
       });
       const streamResult = streamObject({
-        ...createTextOptions(route.model, request, resolveStreamBuffer(config.streamBuffer, request.streamBuffer)),
+        ...createTextOptions(route, request, resolveStreamBuffer(config.streamBuffer, request.streamBuffer)),
         schema: request.schema,
         mode: request.mode,
         schemaName: request.schemaName,

@@ -1,5 +1,5 @@
 import { hasToolHistory } from "./history.js";
-import type { GenerateTextOptions, LanguageModel, ModelGenerateInput } from "@zhivex-ai/core/generation";
+import type { GenerateTextOptions, LanguageModel, ModelGenerateInput, ModelMessage } from "@zhivex-ai/core/generation";
 import { GatewayError, type GatewayAttempt, type GatewayAttemptReasonCode, type GatewayModelTarget,
   type GatewayRequest, type GatewayResponse, type GatewayTaskIntent } from "./types.js";
 
@@ -124,16 +124,31 @@ export const resolveStreamBuffer = (...layers: StreamBuffer[]): StreamBuffer => 
   return merged as StreamBuffer;
 };
 
-/** A step hook cannot leave the routed model, where egress, budget and admission are enforced. */
-export const guardPrepareStep = (prepareStep: GatewayRequest["prepareStep"]): GatewayRequest["prepareStep"] => {
+const toolCallIds = (messages: readonly ModelMessage[] | undefined): string[] =>
+  (Array.isArray(messages) ? messages as readonly ModelMessage[] : []).flatMap(message =>
+    (Array.isArray(message?.parts) ? message.parts : []).flatMap(part =>
+      part?.type === "tool-call" ? [part.toolCall?.id] : part?.type === "tool-result" ? [part.toolResult?.toolCallId] : []));
+
+/**
+ * A step hook cannot leave the routed model, where egress, budget and admission are enforced.
+ * Tool history the hook imports gets the same routing checks as request-level history.
+ * Calls produced by this operation, or restored with its state, keep ordinary handling.
+ */
+export const guardPrepareStep = (
+  prepareStep: GatewayRequest["prepareStep"], route: Pick<RouteContext, "toolHistory">
+): GatewayRequest["prepareStep"] => {
   if (typeof prepareStep !== "function") return prepareStep;
+  const known = new Set<string>();
   return async (context) => {
+    for (const id of toolCallIds(context.messages)) known.add(id);
+    for (const step of context.steps) for (const id of toolCallIds(step.response.messages)) known.add(id);
     const prepared = await prepareStep(context);
     if (!prepared) return prepared;
     const { model, ...overrides } = prepared;
     if (model !== undefined && model !== context.model) {
       throw new GatewayError("prepareStep cannot replace the gateway model. Choose models through primary and fallbacks.", false);
     }
+    if (toolCallIds(overrides.messages).some(id => !known.has(id))) route.toolHistory = true;
     return overrides;
   };
 };
