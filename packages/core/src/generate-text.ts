@@ -36,7 +36,7 @@ import {
   toolResultPart
 } from "./messages.js";
 import { createMergedAbortSignal, withTimeoutSignal } from "./runtime.js";
-import { hasExternalEffects, isComputerEffectTool, isUnknownToolExecution, unknownToolExecution } from "./tool-execution-outcome.js";
+import { hasExternalEffects, isComputerEffectTool, isUnknownToolExecution, trackToolDispatch, unknownToolExecution } from "./tool-execution-outcome.js";
 import { resolveStepCeiling, selectActiveTools, stopConditionMet } from "./loop-controls.js";
 import { resolveLanguageModel } from "./model-registry.js";
 import { applyOutputSpec, readObjectOutput, type GenerateOutputSpec } from "./output.js";
@@ -149,11 +149,15 @@ const withToolTimeout = async <T>(
 
   const controller = new AbortController();
   const mergedSignal = createMergedAbortSignal(abortSignal, controller.signal);
+  const dispatch = trackToolDispatch(mergedSignal.signal!);
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
+      const timeoutError = new Error(`Tool execution timed out after ${timeoutMs}ms.`);
+      // A remote call already sent cannot report its unknown outcome before this deadline wins.
+      const failure = dispatch.dispatched ? unknownToolExecution(timeoutError) : timeoutError;
       controller.abort();
       mergedSignal.cleanup();
-      reject(new Error(`Tool execution timed out after ${timeoutMs}ms.`));
+      reject(failure);
     }, timeoutMs);
     Promise.resolve()
       .then(() => operation(mergedSignal.signal))

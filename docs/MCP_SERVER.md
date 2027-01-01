@@ -129,6 +129,26 @@ An agent run that reaches `waiting_approval` is not resumed. The result is
 omitted. Attach a run store on the agent if the host will resume that run
 outside MCP.
 
+## Unknown outcomes
+
+When a tool or agent may have produced effects but its outcome is unknown, the
+result is `isError: true` with `structuredContent` set to
+`{ code: "INDETERMINATE", outcome: "unknown", effectsPossible: true, retryable: false }`.
+The original error message is withheld. Clients using `createMcpToolSet` turn
+this result back into `IndeterminateToolExecutionError`.
+
+The server returns it when:
+
+- `execute` throws `IndeterminateToolExecutionError` or another error with those three fields.
+- A tool with `externalEffects: true` times out or is cancelled after `execute`
+  starts, an output guardrail fails, or its result is not JSON or exceeds
+  `maxResultBytes`. A triggered output guardrail still returns `GUARDRAIL`.
+- An agent run fails with `INDETERMINATE_TOOL_EXECUTION` or ends in
+  `needs_reconciliation`. The result includes `runId` when it is known.
+
+Other tools keep the `TIMEOUT`, `CANCELLED`, `TOOL_FAILED`, and `LIMIT_EXCEEDED`
+codes described under [Limits](#limits).
+
 ## HTTP
 
 `createMcpHttpServer` returns `{ fetch, close }`. Mount `fetch` on any host

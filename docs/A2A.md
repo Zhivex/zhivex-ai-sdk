@@ -68,6 +68,14 @@ wraps that client as a Zhivex tool so a parent agent can delegate through
 `tools`. An input-required remote task is returned to the parent instead of
 blocking it.
 
+Set `externalEffects: true` on `createRemoteA2aAgentTool` when the remote agent
+changes state. After `SendMessage` is sent, a timeout, transport failure, `408`
+or `5xx` status, internal or unrecognized JSON-RPC error, or unreadable response
+raises `IndeterminateToolExecutionError`. Failures while loading the card or
+preparing the request, other `4xx` statuses, and explicit rejections such as
+invalid parameters remain ordinary errors. A returned task is passed through
+unchanged, including `TASK_STATE_FAILED`.
+
 `timeoutMs` defaults to 60 seconds and must be a positive safe integer no
 greater than `2147483647`. The deadline covers destination checks, the
 `headers` callback, header receipt, and response body or event-stream

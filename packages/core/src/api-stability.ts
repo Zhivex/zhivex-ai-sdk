@@ -22,6 +22,7 @@ const stableSymbols = [
   "ConfigurationError",
   "ConflictError",
   "GuardrailTriggeredError",
+  "IndeterminateToolExecutionError",
   "ParseError",
   "ProviderHTTPError",
   "ProviderResponseTooLargeError",

@@ -29,6 +29,7 @@ const samples: Array<[ErrorName, ErrorName[], (core: CoreErrors) => Error]> = [
   ["ProviderToolCallError", [], core => new core.ProviderToolCallError(toolCallFailure)],
   ["ValidationError", [], core => new core.ValidationError("x")],
   ["ToolNotRegisteredError", ["ValidationError"], core => new core.ToolNotRegisteredError("hash")],
+  ["IndeterminateToolExecutionError", [], core => new core.IndeterminateToolExecutionError()],
   ["ConflictError", [], core => new core.ConflictError("x")],
   ["ParseError", [], core => new core.ParseError("x")],
   ["UnsupportedFeatureError", [], core => new core.UnsupportedFeatureError("x")],

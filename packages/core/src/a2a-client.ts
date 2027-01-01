@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  A2A_JSON_RPC_ERROR,
   A2A_PROTOCOL_VERSION,
   A2aProtocolError,
   assertA2aDestination,
@@ -12,6 +13,7 @@ import {
   type A2aTask,
   type AssertA2aDestinationOptions
 } from "./a2a-protocol.js";
+import { isAmbiguousHttpStatus, isUnknownToolExecution, unknownToolExecution } from "./tool-execution-outcome.js";
 import type { JsonValue, ToolDefinition } from "./types.js";
 
 export interface RemoteA2aAgentOptions extends AssertA2aDestinationOptions {
@@ -55,7 +57,37 @@ export interface CreateRemoteA2aAgentToolOptions {
   agent: RemoteA2aAgent | RemoteA2aAgentOptions;
   name?: string;
   description?: string;
+  /**
+   * Marks the tool as having external effects (see `ToolDefinition.externalEffects`).
+   * After `SendMessage` is sent, a timeout, transport failure, server error, or
+   * unreadable response is an unknown outcome. Failures before sending and explicit
+   * rejections, such as invalid parameters, remain ordinary failures.
+   */
+  externalEffects?: boolean;
 }
+
+/** JSON-RPC errors that the server raises before acting on a request. */
+const REJECTED_RPC_CODES = new Set<number>([
+  A2A_JSON_RPC_ERROR.parse,
+  A2A_JSON_RPC_ERROR.invalidRequest,
+  A2A_JSON_RPC_ERROR.methodNotFound,
+  A2A_JSON_RPC_ERROR.invalidParams,
+  A2A_JSON_RPC_ERROR.authRequired,
+  A2A_JSON_RPC_ERROR.taskNotFound,
+  A2A_JSON_RPC_ERROR.taskNotCancelable,
+  A2A_JSON_RPC_ERROR.pushNotSupported,
+  A2A_JSON_RPC_ERROR.unsupported,
+  A2A_JSON_RPC_ERROR.contentType,
+  A2A_JSON_RPC_ERROR.extendedCard,
+  A2A_JSON_RPC_ERROR.extensionRequired,
+  A2A_JSON_RPC_ERROR.version
+]);
+
+interface SendTracker {
+  effectsPossible: boolean;
+}
+
+let sendTracked: (agent: RemoteA2aAgent, input: A2aClientMessage, tracker: SendTracker) => Promise<A2aTask>;
 
 export class RemoteA2aAgent {
   readonly #options: RemoteA2aAgentOptions;
@@ -82,9 +114,17 @@ export class RemoteA2aAgent {
     return this.#cardPromise;
   }
 
+  static {
+    sendTracked = (agent, input, tracker) => agent.#send(input, tracker);
+  }
+
   async send(input: A2aClientMessage): Promise<A2aTask> {
+    return this.#send(input);
+  }
+
+  async #send(input: A2aClientMessage, tracker?: SendTracker): Promise<A2aTask> {
     return this.#withDeadline(async (signal) => {
-      const result = await this.#rpc("SendMessage", await this.#sendParams(input), signal);
+      const result = await this.#rpc("SendMessage", await this.#sendParams(input), signal, tracker);
       return taskFromResult(result);
     });
   }
@@ -218,10 +258,14 @@ export class RemoteA2aAgent {
     return selected?.tenant ? selected.tenant : undefined;
   }
 
-  async #rpc(method: string, params: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
-    const response = await this.#request(await this.#endpoint(), params, method, signal);
+  async #rpc(method: string, params: Record<string, unknown>, signal: AbortSignal, tracker?: SendTracker): Promise<unknown> {
+    const response = await this.#request(await this.#endpoint(), params, method, signal, tracker);
     if (signal.aborted) throw new A2aProtocolError("PROTOCOL_ERROR", "A2A request timed out.");
+    if (tracker && !response.ok && !isAmbiguousHttpStatus(response.status)) tracker.effectsPossible = false;
     const body = await readBoundedJson(response, limit(this.#options.maxResponseBytes, DEFAULT_MAX_RESPONSE_BYTES), signal);
+    if (tracker && isRecord(body) && isRecord(body.error) && REJECTED_RPC_CODES.has(body.error.code as number)) {
+      tracker.effectsPossible = false;
+    }
     if (!response.ok && !isRecord(body)) {
       throw new A2aProtocolError("PROTOCOL_ERROR", "A2A request failed.");
     }
@@ -254,13 +298,15 @@ export class RemoteA2aAgent {
     url: URL,
     params: Record<string, unknown> | undefined,
     method: string | undefined,
-    signal: AbortSignal
+    signal: AbortSignal,
+    tracker?: SendTracker
   ): Promise<Response> {
     const headers = new Headers(await resolveHeaders(this.#options.headers));
     if (signal.aborted) throw new A2aProtocolError("PROTOCOL_ERROR", "A2A request timed out.");
     headers.set("a2a-version", A2A_PROTOCOL_VERSION);
     if (method) headers.set("content-type", "application/json");
     try {
+      if (tracker) tracker.effectsPossible = true;
       return await this.#fetch(url, {
         method: method ? "POST" : "GET",
         headers,
@@ -296,23 +342,37 @@ export const createRemoteA2aAgentTool = (
     throw new A2aProtocolError("INVALID_PARAMS", "Remote A2A tool name is invalid.");
   }
   const agent = options.agent instanceof RemoteA2aAgent ? options.agent : createRemoteA2aAgent(options.agent);
+  const externalEffects = options.externalEffects === true;
+  const send = async (message: A2aClientMessage, tracker: SendTracker): Promise<A2aTask> => {
+    if (externalEffects && agent.send === RemoteA2aAgent.prototype.send) return sendTracked(agent, message, tracker);
+    // An overridden `send` cannot report dispatch.
+    tracker.effectsPossible = true;
+    return agent.send(message);
+  };
   return {
     name,
     description: options.description ?? "Delegate the prompt to a remote A2A agent and return its task.",
     schema: remoteToolSchema,
     metadata: { type: "remote-a2a-agent", stability: "experimental" },
+    ...(externalEffects ? { externalEffects: true } : {}),
     execute: async (input) => {
-      const task = await agent.send({
-        text: input.prompt,
-        taskId: input.taskId,
-        contextId: input.contextId
-      });
-      return {
-        taskId: task.id,
-        contextId: task.contextId,
-        state: task.status.state,
-        text: textFromTask(task)
-      };
+      const tracker: SendTracker = { effectsPossible: false };
+      try {
+        const task = await send({
+          text: input.prompt,
+          taskId: input.taskId,
+          contextId: input.contextId
+        }, tracker);
+        return {
+          taskId: task.id,
+          contextId: task.contextId,
+          state: task.status.state,
+          text: textFromTask(task)
+        };
+      } catch (error) {
+        if (externalEffects && tracker.effectsPossible && !isUnknownToolExecution(error)) throw unknownToolExecution(error);
+        throw error;
+      }
     }
   };
 };

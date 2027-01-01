@@ -22,6 +22,7 @@ export {
   UnsupportedFeatureError,
   ValidationError,
   ToolNotRegisteredError,
+  IndeterminateToolExecutionError,
   ModelResolutionError,
   ZhivexAIError,
   assistant,

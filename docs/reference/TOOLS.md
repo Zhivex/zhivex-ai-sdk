@@ -204,7 +204,7 @@ console.log(result.text);
 
 ## Tools with External Effects
 
-Set `externalEffects: true` on a tool that changes state outside the runtime, such as a payment or a write to another service. If `toolExecution.timeoutMs` expires or the call is cancelled after execution starts, or if the returned output cannot be recorded, the run stops with an error carrying `outcome: "unknown"`, `effectsPossible: true`, and `retryable: false`. `onError` is not called, the model receives no tool result, and an agent journal entry stays open for reconciliation. Errors thrown by `execute` before an interruption remain ordinary tool failures. When `execute` cannot tell whether the effect happened, throw an `Error` with the same three fields, for example `Object.assign(new Error("Charge outcome unknown", { cause }), { outcome: "unknown", effectsPossible: true, retryable: false })`. Triggered output guardrails still raise `GuardrailTriggeredError`. The `metadata["openai.responses_tool_type"] = "computer"` marker used by `openAIComputerTool` remains an alias for this behavior; `externalEffects` does not enable native computer execution.
+Set `externalEffects: true` on a tool that changes state outside the runtime, such as a payment or a write to another service. If `toolExecution.timeoutMs` expires or the call is cancelled after execution starts, or if the returned output cannot be recorded, the run stops with an `IndeterminateToolExecutionError` carrying `outcome: "unknown"`, `effectsPossible: true`, and `retryable: false`. `onError` is not called, the model receives no tool result, and an agent journal entry stays open for reconciliation. Errors thrown by `execute` before an interruption remain ordinary tool failures. When `execute` cannot tell whether the effect happened, throw `new IndeterminateToolExecutionError("Charge outcome unknown", { cause })`. Both arguments are optional, and the original error stays in `cause`. The runtime also accepts any `Error` with the same three fields, such as `ComputerUseExecutionError`; `instanceof IndeterminateToolExecutionError` matches only that class. Triggered output guardrails still raise `GuardrailTriggeredError`. The `metadata["openai.responses_tool_type"] = "computer"` marker used by `openAIComputerTool` remains an alias for this behavior; `externalEffects` does not enable native computer execution.
 
 ```ts
 import { tool } from "@zhivex-ai/sdk";
@@ -223,6 +223,8 @@ const charge = tool({
 
 `payments` is an application-owned client. Forward `context.idempotencyKey` and `context.abortSignal` to it. See [external effect reconciliation](../AGENTS.md#external-effect-reconciliation-beta) for resolving an interrupted agent tool call.
 
+`createMcpToolSet()`, `createHttpTool()`, and `createRemoteA2aAgentTool()` accept `externalEffects` and apply it to their own timeouts and response handling, as described below and in [A2A](../A2A.md#client).
+
 ## MCP
 
 The SDK now exposes MCP helpers across the providers that support it:
@@ -240,6 +242,16 @@ The SDK now exposes MCP helpers across the providers that support it:
 SDK-managed MCP tools are supervised by default, and server annotations are untrusted by default. `readOnlyHint: true` can reduce supervision only when the application explicitly sets `trustServerToolAnnotations: true`; missing annotations, destructive/open-world hints, or untrusted annotations require approval. MCP tools that require approval use resumable local interrupts by default.
 
 `createMcpToolSet()` follows opaque `nextCursor` values with bounded `maxListPages` and `maxListedTools`, validates declared `outputSchema` against `structuredContent`, forwards tool-call idempotency and abort signals, and enforces separate list/call timeouts. A server `isError` response remains a tool error and is not treated as a successful schema-validated value.
+
+By default, every tool from `createMcpToolSet()` throws `IndeterminateToolExecutionError`, with the original failure in `cause`, in these cases:
+
+- The client rejects with code `INDETERMINATE`, as the HTTP and stdio clients do after a request was sent.
+- `callToolTimeoutMs`, `toolExecution.timeoutMs` in `generateText()`, `streamText()`, or an agent run, or the caller's abort signal interrupts a call after dispatch.
+- The [MCP server](../MCP_SERVER.md#unknown-outcomes) reports an unknown outcome.
+
+The HTTP and stdio clients report when they dispatch, so failures before that point remain ordinary tool errors. For any other client, invoking `callTool` counts as dispatch and a `TimeoutError` it raises is also indeterminate. A custom client can report the same outcome by throwing an `Error` with `code: "INDETERMINATE"`. A call that is already aborted is not sent.
+
+Set `externalEffects: true` for every tool, or pass a list of original MCP tool names such as `externalEffects: ["charge"]`. An unknown name is rejected. For those tools, a successful response that fails `outputSchema` validation or cannot be serialized is also indeterminate. This option does not disable the default behavior above.
 
 Use the shared helper when you already have an MCP client in-process:
 
@@ -367,7 +379,7 @@ const tools = registry.toToolSet();
 
 `toToolSet()` preserves compatibility with `generateText()`, `runAgent()`, `streamAgent()`, and provider adapters. Sensitive permissions such as `write`, `filesystem`, `code-execution`, `shell`, and `external-side-effect`, as well as `high` or `critical` audit risk, mark the materialized tool as `requiresApproval`.
 
-`createHttpTool()` defaults to a 30-second abortable timeout, rejects redirects, limits response bodies to 4 MiB, and forwards the execution idempotency key in the `idempotency-key` header. These defaults can be tightened per tool.
+`createHttpTool()` defaults to a 30-second abortable timeout, rejects redirects, limits response bodies to 4 MiB, and forwards the execution idempotency key in the `idempotency-key` header. These defaults can be tightened per tool. With `externalEffects: true`, a timeout, cancellation, transport failure, `408` or `5xx` status, or a successful response that cannot be read or mapped after the request is sent raises `IndeterminateToolExecutionError`. Other non-2xx statuses remain ordinary tool errors.
 
 For OpenAI and Azure OpenAI remote MCP servers, use the provider helpers and pass approval responses back as `provider-data` parts:
 
