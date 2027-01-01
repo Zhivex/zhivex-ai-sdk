@@ -9,6 +9,7 @@ import {
   sealGenerateResult,
   sealModelMessages,
   sealToolResults,
+  selectRedactedStreamOutput,
   type ActiveGenerationRedaction
 } from "./generation-redaction.js";
 
@@ -238,6 +239,11 @@ const presentOutput = (
       response: sealGenerateResult(step.response, active)
     }))
   };
+};
+
+// Matches AbortSignal#throwIfAborted without requiring that method on duck-typed signals.
+const throwIfAborted = (signal: AbortSignal | undefined) => {
+  if (signal?.aborted) throw signal.reason ?? new DOMException("This operation was aborted", "AbortError");
 };
 
 const assertEgress = (options: AnyGenerateTextOptions) =>
@@ -1112,6 +1118,10 @@ export const generateText = async <
   }
 
   for (let step = 0; (maxSteps === "unlimited" || step < maxSteps); step += 1) {
+    // Stop between steps, after tool results are checkpointed. Recovered calls belong
+    // to an earlier step. The first dispatch still leaves cancellation to the adapter.
+    const betweenSteps = step > 0 || pendingToolCalls.length > 0;
+    if (betweenSteps) throwIfAborted(options.abortSignal);
     const absoluteStep = (options.stepOffset ?? 0) + step + 1;
     const preparedMessages = await options.prepareModelMessages?.({
       messages: structuredClone(allMessages),
@@ -1125,6 +1135,7 @@ export const generateText = async <
     const stepOptions = planned.stepOptions;
     await assertEgress(stepOptions);
     await options.onBeforeModelStep?.({ request, step: absoluteStep });
+    if (betweenSteps) throwIfAborted(options.abortSignal);
     const startedAt = Date.now();
     let response: GenerateResult;
     try {
@@ -1400,7 +1411,6 @@ export const streamText = <
         if (event.type === "error") throw event.error;
 
         if (event.type === "text-delta" && textRedactor) {
-          textBuffer += event.textDelta;
           const textDelta = textRedactor.push(event.textDelta);
           if (textDelta) await publish({ ...event, textDelta });
         } else if (event.type === "tool-call" && activeRedaction?.toolInputs) {
@@ -1411,7 +1421,7 @@ export const streamText = <
           await publish(event);
         }
 
-        if (event.type === "text-delta" && !textRedactor) {
+        if (event.type === "text-delta") {
           if (event.providerMetadata) {
             flushPlainText();
             textParts.push({ type: "text", text: event.textDelta, providerMetadata: event.providerMetadata });
@@ -1421,7 +1431,7 @@ export const streamText = <
         }
 
         if (event.type === "tool-call" || event.type === "provider-data") {
-          if (!textRedactor && textParts === stepParts) flushPlainText();
+          if (textParts === stepParts) flushPlainText();
           stepParts.push(event.type === "tool-call"
             ? toolCallPart(event.toolCall)
             : providerDataPart(event.provider, event.data));
@@ -1438,21 +1448,19 @@ export const streamText = <
           providerRequestCount = event.providerRequestCount;
         }
       }
-      if (textRedactor) {
+      flushPlainText();
+      const collectedParts = textParts === stepParts || !textParts.length ? stepParts : textParts.concat(stepParts);
+      let parts = collectedParts;
+      if (textRedactor && activeRedaction) {
         const tail = textRedactor.flush();
         if (tail) await publish({ type: "text-delta", textDelta: tail });
-        textBuffer = textRedactor.value();
+        ({ text: textBuffer, parts } = selectRedactedStreamOutput(
+          collectedParts, textBuffer, textRedactor.value(), (text) => activeRedaction.policy.redactText(text)
+        ));
       }
       if (pendingFinish) await publish(pendingFinish);
       recordStepTiming(request, planned.model, startedAt);
 
-      if (textRedactor) {
-        // Redaction can span deltas and change their lengths. Only store the final masked value.
-        if (textBuffer) stepParts.unshift({ type: "text", text: textBuffer });
-      } else {
-        flushPlainText();
-      }
-      const parts = textParts === stepParts || !textParts.length ? stepParts : textParts.concat(stepParts);
       const stepMessages: ModelMessage[] = parts.length ? [{ role: "assistant", parts }] : [];
       const toolCalls = extractToolCalls(stepMessages);
       const sealedStepMessages = sealModelMessages(stepMessages, activeRedaction);

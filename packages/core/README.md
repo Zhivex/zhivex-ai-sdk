@@ -151,11 +151,13 @@ If a journaled tool returns and its output cannot be serialized or saved, the ru
 
 ## Streaming retention and step limits
 
-Adapters can set `capabilities.preserveStreamPartOrder` to keep text, tool calls and provider data interleaved in collected assistant messages. This matters when replaying signed history. The default keeps text first. Output redaction still collects masked text as one leading block, so a redacted transcript can invalidate signatures.
+Adapters can set `capabilities.preserveStreamPartOrder` to keep text, tool calls and provider data interleaved in collected assistant messages. This matters when replaying signed history. The default keeps text first. With output redaction enabled, each step whose text the policy leaves unchanged keeps that order and the `providerMetadata` of its text parts. If the policy changes any text in the step, including a match split across parts, the step's text is collected as one leading block without `providerMetadata`, so a redacted transcript can invalidate signatures. Live `eventStream` delivery still holds back redacted text, so withheld text can arrive after later tool calls or provider data.
 
 `generateObject` and `streamObject().collect()` reject a final `finishReason` of `"error"` even if the received text parses as JSON. Treat partial objects as provisional.
 
 `maxSteps` must be a positive safe integer; invalid values throw `ValidationError` before generation. The default remains one step.
+
+`generateText` and `streamText` check `abortSignal` between steps. Completed tool results still reach `onToolExecutionComplete`, and the call then rejects with the signal's reason before the next model request, even if the model ignores the signal.
 
 Text, object, and agent streams accept `streamBuffer: { maxHistory, maxSubscriberQueue, replayOverflow }`. Defaults retain 4,096 replay events and queue up to 256 events per active subscriber, with `replayOverflow: "error"`. Full replay can therefore reach its limit even with an active reader. For long responses, explicitly select `replayOverflow: "drop-oldest"`: active subscribers keep ordered delivery with backpressure, while readers starting later receive only the retained tail. `collect()` still returns the complete generated result. Retention limits count events, not tokens or bytes.
 
