@@ -1,7 +1,6 @@
 import { routerMedia } from "./media.js";
 import { withManualRedirect } from "./manual-redirect.js";
 import { resolveOpenRouterCapabilities } from "./model-profiles.js";
-import { toJSONSchema } from "zod";
 
 import {
   imageInputToDataUrl,
@@ -12,6 +11,7 @@ import {
   createProviderAdapter,
   hostedTool,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   isHostedToolDefinition,
   normalizeFinishReason,
   readErrorBodyWithLimit,
@@ -28,16 +28,6 @@ import {
   type ModelMessage,
   type StreamEvent
 } from "@zhivex-ai/core/provider";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 export interface OpenRouterProviderOptions {
   apiKey?: string;
@@ -178,7 +168,7 @@ const mapTools = (input: ModelGenerateInput["tools"]) =>
               function: {
                 name: tool.name,
                 description: tool.description,
-                parameters: toolInputSchema(tool.schema)
+                parameters: toolInputJsonSchema(tool.schema)
               }
             };
           }
@@ -224,7 +214,7 @@ const mapStructuredOutput = (input: ModelGenerateInput) => {
     json_schema: {
       name: input.structuredOutput.name ?? "response",
       strict: true,
-      schema: toJSONSchema(input.structuredOutput.schema)
+      schema: toolInputJsonSchema(input.structuredOutput.schema)
     }
   };
 };

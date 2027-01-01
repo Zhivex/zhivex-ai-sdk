@@ -42,7 +42,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@zhivex-ai/core": "^1.41.2",
-    "zod": "^4.6.7"
+    "@zhivex-ai/core": "^1.41.2"
   }
 }

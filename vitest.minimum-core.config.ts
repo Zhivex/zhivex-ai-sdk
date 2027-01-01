@@ -42,7 +42,7 @@ alias["#secure-id"] = internalImport("#secure-id", "./dist/secure-id-node.js");
 alias["#realtime-transport"] = internalImport("#realtime-transport", "./dist/realtime-node.js");
 
 for (const [key, replacement] of Object.entries(workspaceAliases)) {
-  if (key.startsWith("@zhivex-ai/core") || key.startsWith("#")) continue;
+  if (key.startsWith("@zhivex-ai/core") || Object.hasOwn(alias, key)) continue;
   alias[key] = replacement;
 }
 

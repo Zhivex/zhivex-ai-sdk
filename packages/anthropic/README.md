@@ -2,6 +2,8 @@
 
 Anthropic adapter for Zhivex AI SDK, with model-specific Claude thinking and tool controls.
 
+On Node.js, API key and static bearer requests use the direct Messages transport. The provider loads native credential helpers when resolving refreshable credentials and the native client when you access `managedAgents`. The native SDK remains installed for those features and their TypeScript types.
+
 ## Claude Opus 5.6 and Sonnet 5.6
 
 ```ts

@@ -68,6 +68,7 @@
     "@ai-sdk/react": "4.0.181",
     "@changesets/changelog-git": "^1.0.0",
     "@changesets/cli": "^3.0.3",
+    "@google-cloud/aiplatform": "^7.10.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/sdk-metrics": "^3.1.1",

@@ -1,13 +1,8 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { toJSONSchema } from "zod";
-
-import { resolveCredentialsFromConfig, defaultCredentials } from "@anthropic-ai/sdk/lib/credentials/credential-chain";
-import { TokenCache } from "@anthropic-ai/sdk/lib/credentials/token-cache";
-import {
-  OAUTH_API_BETA_HEADER,
-  type AccessTokenProvider,
-  type CredentialResult
-} from "@anthropic-ai/sdk/lib/credentials/types";
+import type Anthropic from "@anthropic-ai/sdk";
+import { getAnthropicClient } from "#anthropic-client";
+import type { defaultCredentials } from "@anthropic-ai/sdk/lib/credentials/credential-chain";
+import type { TokenCache } from "@anthropic-ai/sdk/lib/credentials/token-cache";
+import type { AccessTokenProvider, CredentialResult } from "@anthropic-ai/sdk/lib/credentials/types";
 import type { AnthropicConfig } from "@anthropic-ai/sdk/core/credentials";
 
 import {
@@ -19,6 +14,7 @@ import {
   assertTrustedEndpoint,
   createProviderAdapter,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   hostedTool,
   normalizeFinishReason,
   providerDataPart,
@@ -36,16 +32,6 @@ import {
   type ModelMessage,
   type StreamEvent
 } from "@zhivex-ai/core/provider";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 const ANTHROPIC_API_VERSION_2023_06_01 = "2023-06-01";
 const ANTHROPIC_API_VERSION_2026_10_21 = "2026-10-21";
@@ -533,7 +519,7 @@ interface ResolvedAnthropicAuth {
   headers: Record<string, string>;
   credential: string;
   refreshable: boolean;
-  oauthBeta: boolean;
+  oauthBeta?: string;
   extraHeaders: Record<string, string>;
   messagesBaseURL: string;
 }
@@ -551,6 +537,7 @@ class AnthropicAuthManager {
   private readonly allowUnsafeEndpoints?: boolean;
   private credentialResolution?: Promise<void>;
   private tokenCache?: TokenCache;
+  private oauthBeta?: string;
   private tokenExtraHeaders: Record<string, string> = {};
   private credentialMessagesBaseURL?: string;
 
@@ -605,7 +592,6 @@ class AnthropicAuthManager {
         headers: { "x-api-key": apiKey },
         credential: apiKey,
         refreshable: false,
-        oauthBeta: false,
         extraHeaders: this.workspaceId ? { "anthropic-workspace-id": this.workspaceId } : {},
         messagesBaseURL: this.defaultMessagesBaseURL
       };
@@ -617,7 +603,6 @@ class AnthropicAuthManager {
         headers: { Authorization: `Bearer ${authToken}` },
         credential: authToken,
         refreshable: false,
-        oauthBeta: false,
         extraHeaders: {},
         messagesBaseURL: this.defaultMessagesBaseURL
       };
@@ -629,7 +614,7 @@ class AnthropicAuthManager {
       headers: { Authorization: `Bearer ${token}` },
       credential: token,
       refreshable: true,
-      oauthBeta: true,
+      oauthBeta: this.oauthBeta,
       extraHeaders: this.tokenExtraHeaders,
       messagesBaseURL: this.credentialMessagesBaseURL ?? this.defaultMessagesBaseURL
     };
@@ -675,11 +660,16 @@ class AnthropicAuthManager {
 
   private async resolveTokenCredentials() {
     try {
+      const { TokenCache } = await import("@anthropic-ai/sdk/lib/credentials/token-cache");
+      const { OAUTH_API_BETA_HEADER } = await import("@anthropic-ai/sdk/lib/credentials/types");
+      this.oauthBeta = OAUTH_API_BETA_HEADER;
       if (this.credentials) {
         this.tokenCache = new TokenCache(this.credentials as AccessTokenProvider);
         return;
       }
 
+      const { resolveCredentialsFromConfig, defaultCredentials } =
+        await import("@anthropic-ai/sdk/lib/credentials/credential-chain");
       const result = this.config
         ? resolveCredentialsFromConfig(this.config, this.resolverOptions)
         : await defaultCredentials(this.resolverOptions, this.profile ?? undefined);
@@ -689,6 +679,7 @@ class AnthropicAuthManager {
         );
       }
       this.applyCredentialResult(result);
+      this.tokenCache = new TokenCache(result.provider);
     } catch (error) {
       if (error instanceof ConfigurationError) {
         throw error;
@@ -698,7 +689,6 @@ class AnthropicAuthManager {
   }
 
   private applyCredentialResult(result: CredentialResult) {
-    this.tokenCache = new TokenCache(result.provider);
     this.tokenExtraHeaders = { ...result.extraHeaders };
     if (!this.baseURLIsExplicit && result.baseURL) {
       this.credentialMessagesBaseURL = normalizeAnthropicBaseURL(result.baseURL, {
@@ -981,7 +971,7 @@ const mapTools = (tools: ModelGenerateInput["tools"]) =>
           return {
             name: tool.name,
             description: tool.description,
-            input_schema: toolInputSchema(tool.schema)
+            input_schema: toolInputJsonSchema(tool.schema)
           };
         }
 
@@ -1547,7 +1537,7 @@ const prepareAnthropicRequest = (
       ? {
           format: {
             type: "json_schema",
-            schema: toJSONSchema(input.structuredOutput.schema)
+            schema: toolInputJsonSchema(input.structuredOutput.schema)
           }
         }
       : undefined
@@ -1622,7 +1612,7 @@ class DirectAnthropicMessagesTransport implements AnthropicMessagesTransport {
     const betas = new Set([
       ...(withMcpToolset ? ["mcp-client-2025-11-20"] : []),
       ...(withFilesApi ? ["files-api-2025-04-14"] : []),
-      ...(auth.oauthBeta ? [OAUTH_API_BETA_HEADER] : []),
+      ...(auth.oauthBeta ? [auth.oauthBeta] : []),
       ...extraBetas
     ]);
 
@@ -1982,7 +1972,7 @@ export const createAnthropic = (
       headers.set("anthropic-version", anthropicVersion);
       const betas = new Set((headers.get("anthropic-beta") ?? "").split(",").filter(Boolean));
       betas.add("managed-agents-2026-04-01");
-      if (resolved.oauthBeta) betas.add(OAUTH_API_BETA_HEADER);
+      if (resolved.oauthBeta) betas.add(resolved.oauthBeta);
       headers.set("anthropic-beta", [...betas].join(","));
       return fetcher(`${resolved.messagesBaseURL}${url.pathname.slice(nativePrefix.length)}${url.search}`, { ...init, headers, redirect: "error" });
     };
@@ -2008,7 +1998,8 @@ export const createAnthropic = (
     rawFetch,
     get managedAgents() {
       if (!managedClient) {
-        const native = new Anthropic({
+        const Client = getAnthropicClient();
+        const native = new Client({
           apiKey: "zhivex-managed-credentials", authToken: null, baseURL: credentialBaseURL,
           fetch: managedFetch, maxRetries: 0
         });

@@ -11,7 +11,6 @@ import { systemInstruction, mapMessages, mapNeonContent, toGeminiSchema, mapTool
 import { modelCapabilities, assertCurrentGeminiGenerateInput, assertCurrentGeminiInteractionBody, generationConfig, usesGeminiThinkingLevel } from "./model-profiles.js";
 import { createGeminiSearchUsage } from "./search-usage.js";
 import { createGroundingCollector } from "./grounding.js";
-import { toJSONSchema } from "zod";
 import {
   capabilities,
   groundedCapabilities,
@@ -39,6 +38,7 @@ import {
   encodeAudioFrame,
   encodeMediaFrame,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   isHostedToolDefinition,
   normalizeFinishReason,
   openWebSocketConnection,
@@ -128,16 +128,6 @@ import {
   type VideoGenerationModel,
   type VideoGenerationResult
 } from "@zhivex-ai/core/provider";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 export interface GeminiProviderOptions {
   apiKey?: string;
@@ -635,7 +625,7 @@ const mapInteractionTools = (tools: ToolSet) => {
         type: "function",
         name: tool.name,
         ...(tool.description ? { description: tool.description } : {}),
-        parameters: toGeminiSchema(toolInputSchema(tool.schema))
+        parameters: toGeminiSchema(toolInputJsonSchema(tool.schema))
       };
     }
     return mapInteractionHostedTool(tool);
