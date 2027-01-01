@@ -110,7 +110,7 @@ describe("release workflow", () => {
   });
 
   it("tests packed packages through Node in CI and before publishing", () => {
-    expect(ciWorkflow).toContain("actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1");
+    expect(ciWorkflow).toContain("actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce");
     expect(ciWorkflow).toContain("bun run scripts/smoke/package-consumer-smoke.ts");
     expect(workflow).toContain("bun run scripts/smoke/package-consumer-smoke.ts");
   });
