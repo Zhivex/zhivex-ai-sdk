@@ -36,7 +36,7 @@ import {
   toolResultPart
 } from "./messages.js";
 import { createMergedAbortSignal, withTimeoutSignal } from "./runtime.js";
-import { isComputerEffectTool, isUnknownToolExecution, unknownToolExecution } from "./tool-execution-outcome.js";
+import { hasExternalEffects, isComputerEffectTool, isUnknownToolExecution, unknownToolExecution } from "./tool-execution-outcome.js";
 import { resolveStepCeiling, selectActiveTools, stopConditionMet } from "./loop-controls.js";
 import { resolveLanguageModel } from "./model-registry.js";
 import { applyOutputSpec, readObjectOutput, type GenerateOutputSpec } from "./output.js";
@@ -121,9 +121,9 @@ const withToolTimeout = async <T>(
   operation: (signal: AbortSignal | undefined) => Promise<T>,
   timeoutMs?: number,
   abortSignal?: AbortSignal,
-  computerEffect = false
+  externalEffects = false
 ): Promise<T> => {
-  if (computerEffect) {
+  if (externalEffects) {
     const timeout = withTimeoutSignal({ abortSignal, timeoutMs });
     let onAbort: (() => void) | undefined;
     let started = false;
@@ -743,6 +743,8 @@ const executeTools = async (
       startedAt
     });
 
+    const externalEffects = hasExternalEffects(tool);
+    let returned = false;
     try {
       // Schema and availability are deliberately rechecked immediately before
       // the side effect. Input guardrails already ran in this preflight and run
@@ -763,8 +765,9 @@ const executeTools = async (
         }),
         timeoutMs,
         context.request.abortSignal,
-        isComputerEffectTool(tool)
+        externalEffects
       );
+      returned = true;
       await runToolGuardrails(item, "output", rawOutput);
       const output = serializeJsonValue(rawOutput);
       const result = {
@@ -791,6 +794,9 @@ const executeTools = async (
     } catch (error) {
       if (error instanceof ToolExecutionSuspendedError || isUnknownToolExecution(error) || isComputerEffectTool(tool)) {
         throw error;
+      }
+      if (externalEffects && returned && !(error instanceof GuardrailTriggeredError)) {
+        throw unknownToolExecution(error);
       }
       const normalizedError = error instanceof Error ? error : new Error(String(error));
       let recoveredOutput: unknown;

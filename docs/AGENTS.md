@@ -111,7 +111,7 @@ const agent = new Agent({
 
 Built-in stores atomically claim idempotency keys before model or tool side effects. They also compare revisions before each transition, so duplicate requests share one run and stale concurrent resumes or cancellations raise `ConflictError`. Custom run stores must implement `claimIdempotencyKey()` to accept idempotent inputs. Use SQLite or Postgres for concurrent production workers; the file store is a local-development option.
 
-For shared stores, always pass `scope: { tenantId, userId?, namespace? }`. It partitions runs, memory, idempotency, leases, parent indexes, and tool journals. SQL workers use renewable leases and durable checkpoints to recover expired runs. A completed tool result is reused from its journal; an indeterminate tool execution is not repeated automatically. Side-effecting tools must forward `context.idempotencyKey` and `context.abortSignal` to the external service.
+For shared stores, always pass `scope: { tenantId, userId?, namespace? }`. It partitions runs, memory, idempotency, leases, parent indexes, and tool journals. SQL workers use renewable leases and durable checkpoints to recover expired runs. A completed tool result is reused from its journal; an indeterminate tool execution is not repeated automatically. Side-effecting tools must forward `context.idempotencyKey` and `context.abortSignal` to the external service. Set `policy: { leaseMode: "required" }` to reject a run with `ConfigurationError` unless its store implements `acquireLease`, `renewLease`, and `releaseLease`. The check runs before any state is written or resumed. When `leaseMode` is omitted, leases are used only if the store supports them; `"disabled"` skips them.
 
 Streams have bounded replay/backpressure and state has a 4 MiB default serialized limit. Request snapshots are incremental, so multi-step histories grow linearly. Telemetry and memory adapters are best effort unless `hookFailurePolicy` explicitly selects strict failure semantics.
 
@@ -272,6 +272,10 @@ external effect. `resolved` means the runtime has finished without unresolved
 journal entries; applications must still validate their business success criteria.
 A denied approval is reported as `denied`. Agent evaluations reject pending
 reconciliation even when the technical status is completed.
+
+If a journaled tool returns and its output cannot be serialized or saved, the run fails with `INDETERMINATE_TOOL_EXECUTION` and the journal entry stays `running` for reconciliation. This applies to every tool. When the store confirms that the completion was saved and only its acknowledgement was lost, the entry stays `completed` and the original error is reported as before, unless the tool declares `externalEffects`.
+
+Declare `externalEffects: true` on [tools with external effects](./reference/TOOLS.md#tools-with-external-effects) so that a timeout or cancellation after execution starts has the same result. Agents without a journal record the same diagnostic and refuse an automatic resume.
 
 Use `reconcileAgentToolExecution` from `@zhivex-ai/sdk` or
 `@zhivex-ai/agents/beta` with FileAgentRunStore, InMemoryAgentRunStore, SqliteAgentRunStore, or PostgresAgentRunStore:

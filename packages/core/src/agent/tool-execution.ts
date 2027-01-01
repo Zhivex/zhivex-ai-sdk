@@ -1,4 +1,4 @@
-import { isComputerEffectTool, isUnknownToolExecution, unknownToolExecution } from "../tool-execution-outcome.js";
+import { hasExternalEffects, isUnknownToolExecution, unknownToolExecution } from "../tool-execution-outcome.js";
 import {
   createHash
 } from "node:crypto";
@@ -16,6 +16,7 @@ import {
 import {
   completeJournalExecution,
   interpretJournalClaim,
+  isJournalExecutionCompleted,
   journalIndeterminateError
 } from "./journal.js";
 import type {
@@ -167,7 +168,9 @@ export const wrapToolWithJournal = <TModel extends LanguageModel>(
       }
       const claim = { claimed: true as const, entry: decision.entry };
 
+      const externalEffects = hasExternalEffects(tool);
       let returned = false;
+      let committing = false;
       try {
         const rawOutput = await tool.execute(input, {
           ...context,
@@ -176,15 +179,21 @@ export const wrapToolWithJournal = <TModel extends LanguageModel>(
         });
         returned = true;
         const output = serializeJsonValue(rawOutput);
-        if (isComputerEffectTool(tool) && context.abortSignal?.aborted) {
+        if (externalEffects && context.abortSignal?.aborted) {
           throw unknownToolExecution(context.abortSignal.reason);
         }
+        committing = true;
         await completeJournalExecution(store, claim.entry, { status: "completed", output });
         return output;
       } catch (error) {
         // Keep the claimed row running; only authenticated reconciliation can resolve it.
         if (isUnknownToolExecution(error)) throw error;
-        if (isComputerEffectTool(tool) && (returned || context.abortSignal?.aborted)) throw unknownToolExecution(error);
+        if (externalEffects && (returned || context.abortSignal?.aborted)) throw unknownToolExecution(error);
+        // The tool already ran, so its effect must not be recorded as a failure.
+        // A completion that was persisted despite a lost acknowledgement stays replayable.
+        if (returned && !(committing && await isJournalExecutionCompleted(store, claim.entry))) {
+          throw unknownToolExecution(error);
+        }
         const normalizedError = error instanceof Error ? error : new Error(String(error));
         try {
           await completeJournalExecution(store, claim.entry, { status: "failed", error: { message: normalizedError.message } });

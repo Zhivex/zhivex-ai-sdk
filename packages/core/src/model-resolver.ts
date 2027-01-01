@@ -1,3 +1,4 @@
+import { registerErrorClass } from "./error-identity.js";
 import type { ModelCatalog, ModelCatalogEntry } from "./catalog.js";
 import { ConfigurationError } from "./errors.js";
 import type { LanguageModel, ModelCapabilities, ProviderAdapter } from "./types.js";
@@ -32,6 +33,9 @@ export class ModelResolutionError extends ConfigurationError {
     super(message, options);
   }
 }
+
+registerErrorClass(ModelResolutionError, "ModelResolutionError",
+  fields => typeof fields.code === "string" && typeof fields.details === "object" && fields.details !== null);
 
 export interface ModelReference {
   readonly provider: string;

@@ -35,3 +35,16 @@ export const completeJournalExecution = async (
     { expectedRevision: claim.revision }
   );
 };
+
+/** True only when the store confirms that a completion whose acknowledgement failed was persisted. */
+export const isJournalExecutionCompleted = async (
+  store: AgentRunStore,
+  claim: AgentToolCallJournalEntry
+): Promise<boolean> => {
+  try {
+    const entry = await store.loadToolExecution?.(claim.runId, claim.toolCallId, claim.scope);
+    return entry?.status === "completed" && entry.idempotencyKey === claim.idempotencyKey;
+  } catch {
+    return false;
+  }
+};

@@ -3,6 +3,7 @@ import {
   normalizeAgentRunState
 } from "../agent-state.js";
 import {
+  ConfigurationError,
   ConflictError,
   ValidationError
 } from "../errors.js";
@@ -13,6 +14,7 @@ import type {
   AgentDefinition,
   AgentRunInput,
   AgentRunState,
+  AgentRunStore,
   AgentRunPolicy,
   LanguageModel
 } from "../types.js";
@@ -122,12 +124,24 @@ const waitForAgentMonitorShutdown = async (monitor: Promise<void>, timeoutMs: nu
   }
 };
 
+export const supportsAgentLeases = (store: AgentRunStore | undefined): boolean =>
+  Boolean(store?.acquireLease && store.renewLease && store.releaseLease);
+
+export const assertAgentLeaseSupport = (store: AgentRunStore | undefined, policy: AgentRunPolicy | undefined): void => {
+  if (policy?.leaseMode === "required" && !supportsAgentLeases(store)) {
+    throw new ConfigurationError(
+      'Agent policy leaseMode "required" needs a store that implements acquireLease, renewLease, and releaseLease.'
+    );
+  }
+};
+
 export const acquireAgentExecutionLease = async <TModel extends LanguageModel>(
   agent: AgentDefinition<TModel>,
   state: AgentRunState,
   policy: AgentRunPolicy | undefined
 ): Promise<AgentExecutionLeaseContext | undefined> => {
   const store = agent.store;
+  assertAgentLeaseSupport(store, policy);
   if (policy?.leaseMode === "disabled" || !store?.acquireLease || !store.renewLease || !store.releaseLease) {
     return {
       supported: false,

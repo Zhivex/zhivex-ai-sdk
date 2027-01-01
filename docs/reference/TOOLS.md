@@ -202,6 +202,27 @@ const result = await generateText({
 console.log(result.text);
 ```
 
+## Tools with External Effects
+
+Set `externalEffects: true` on a tool that changes state outside the runtime, such as a payment or a write to another service. If `toolExecution.timeoutMs` expires or the call is cancelled after execution starts, or if the returned output cannot be recorded, the run stops with an error carrying `outcome: "unknown"`, `effectsPossible: true`, and `retryable: false`. `onError` is not called, the model receives no tool result, and an agent journal entry stays open for reconciliation. Errors thrown by `execute` before an interruption remain ordinary tool failures. When `execute` cannot tell whether the effect happened, throw an `Error` with the same three fields, for example `Object.assign(new Error("Charge outcome unknown", { cause }), { outcome: "unknown", effectsPossible: true, retryable: false })`. Triggered output guardrails still raise `GuardrailTriggeredError`. The `metadata["openai.responses_tool_type"] = "computer"` marker used by `openAIComputerTool` remains an alias for this behavior; `externalEffects` does not enable native computer execution.
+
+```ts
+import { tool } from "@zhivex-ai/sdk";
+import { z } from "zod";
+
+const charge = tool({
+  name: "charge",
+  description: "Charge a customer once",
+  externalEffects: true,
+  requiresApproval: true,
+  schema: z.object({ customerId: z.string(), amount: z.number().int().positive() }),
+  execute: async ({ customerId, amount }, context) =>
+    payments.charge({ customerId, amount }, { idempotencyKey: context?.idempotencyKey, signal: context?.abortSignal })
+});
+```
+
+`payments` is an application-owned client. Forward `context.idempotencyKey` and `context.abortSignal` to it. See [external effect reconciliation](../AGENTS.md#external-effect-reconciliation-beta) for resolving an interrupted agent tool call.
+
 ## MCP
 
 The SDK now exposes MCP helpers across the providers that support it:

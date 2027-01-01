@@ -35,7 +35,12 @@ export interface AgentRunPolicy {
   allowLegacyHarnessResume?: boolean;
   /** Explicit migration escape hatch for states created before environment binding. */
   allowLegacyExecutionEnvironmentResume?: boolean;
-  /** Disable only for stores that intentionally provide CAS without worker leases. */
+  /**
+   * "required" rejects the run with `ConfigurationError` unless the store
+   * implements `acquireLease`, `renewLease`, and `releaseLease`. "disabled"
+   * skips leases for stores that intentionally provide CAS without them. When
+   * omitted, leases are used whenever the store supports them.
+   */
   leaseMode?: "required" | "disabled";
   /** Duration of the exclusive worker lease. Defaults to 30 seconds. */
   leaseTtlMs?: number;
