@@ -19,7 +19,7 @@ import {
 } from "../errors.js";
 import {
   normalizeMessages
-} from "../generate-text.js";
+} from "../normalize-messages.js";
 import type {
   AgentDefinition,
   AgentExecutionEnvironmentBinding,

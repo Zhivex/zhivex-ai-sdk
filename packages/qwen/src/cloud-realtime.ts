@@ -1,6 +1,6 @@
 import { ConfigurationError, UnsupportedFeatureError, decodeBase64WithLimit,
   type RealtimeSession, type RealtimeSessionConfig, type RealtimeConnection, type AudioFrame,
-  type RealtimeEvent, type JsonValue } from "@zhivex-ai/core";
+  type RealtimeEvent, type JsonValue } from "@zhivex-ai/core/provider";
 
 export interface QwenRealtimeMCPServer {
   type: "mcp";

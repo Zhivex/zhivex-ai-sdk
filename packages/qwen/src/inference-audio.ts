@@ -4,7 +4,7 @@ import {
   type RealtimeConnection, type RealtimeConnectionFactory, type SpeechModel,
   type SpeechModelInput, type SpeechResult, type TranscriptionModel, type TranscriptionModelInput,
   type TranscriptionResult
-} from "@zhivex-ai/core";
+} from "@zhivex-ai/core/provider";
 import { speechCapabilities, transcriptionCapabilities } from "./capabilities.js";
 
 export interface QwenCloudSpeechOptions extends Record<string, unknown> {

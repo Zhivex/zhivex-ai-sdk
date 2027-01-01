@@ -89,12 +89,12 @@ describe("SDK model catalog ownership", () => {
     expect(rootDefaultModelCatalog).toBe(defaultModelCatalog);
     expect(defaultModelCatalog).not.toBe(coreCompatibilityCatalog);
     expect(defaultModelCatalog.metadata).toMatchObject({
-      snapshotVersion: "2026-12-31",
-      publishedAt: "2026-12-31T00:00:00.000Z",
+      snapshotVersion: "2027-01-01",
+      publishedAt: "2027-01-01T00:00:00.000Z",
       policy: { data: "rolling", updates: "package-release" },
       pricing: {
-        version: "2026-12-31",
-        effectiveAt: "2026-12-31",
+        version: "2027-01-01",
+        effectiveAt: "2027-01-01",
         source: "zhivex-ai-sdk-default-catalog"
       }
     });
@@ -177,11 +177,47 @@ describe("SDK model catalog ownership", () => {
     }
   });
 
+  it("prices all Grok 5 Beta tokens at the promotional long-context rate starting at 256k", () => {
+    const modelId = "grok-5-beta";
+    expect(defaultModelCatalog.find("xai", modelId)?.recommendedFor).toBeUndefined();
+    expect(defaultModelCatalog.find("xai", modelId)).toMatchObject({
+      contextWindowTokens: 576_000,
+      contextWindowType: "combined",
+      evidence: {
+        longContextPricing: { source: "https://docs.grok.com/developers/grok-5-beta", verifiedAt: "2027-01-01" }
+      }
+    });
+    const cost = (inputTokens: number) => calculateModelCost({
+      catalog: defaultModelCatalog,
+      provider: "xai",
+      modelId,
+      usage: { inputTokens, cachedInputTokens: 1_000, cacheWriteTokens: 0, outputTokens: 1_000 }
+    });
+    expect(cost(255_999)).toMatchObject({
+      status: "known",
+      longContext: false,
+      components: {
+        input: { ratePer1kTokens: 0.001 },
+        cachedInput: { ratePer1kTokens: 0.0001 },
+        output: { ratePer1kTokens: 0.003 }
+      }
+    });
+    expect(cost(256_000)).toMatchObject({
+      status: "known",
+      longContext: true,
+      components: {
+        input: { ratePer1kTokens: 0.002 },
+        cachedInput: { ratePer1kTokens: 0.0002 },
+        output: { ratePer1kTokens: 0.006 }
+      }
+    });
+  });
+
   it("publishes immutable provider-scoped freshness and provenance metadata", () => {
     expect(listRootFragments).toBe(listDefaultModelCatalogFragments);
     const fragments = listDefaultModelCatalogFragments();
     expect(fragments).toHaveLength(15);
-    expect(defaultModelCatalog.list()).toHaveLength(368);
+    expect(defaultModelCatalog.list()).toHaveLength(369);
     expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(defaultModelCatalog.list().length);
     expect(fragments.find((fragment) => fragment.provider === "openai")).toMatchObject({
       revision: "2026-12-18",
@@ -613,11 +649,11 @@ describe("SDK model catalog ownership", () => {
       });
     }
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "xai")).toMatchObject({
-      revision: "2026-12-16",
-      verifiedAt: "2026-12-16",
-      pricingEffectiveAt: "2026-10-14",
-      modelCount: 10,
-      sources: expect.arrayContaining(["https://docs.x.ai/docs/models"])
+      revision: "2027-01-01",
+      verifiedAt: "2027-01-01",
+      pricingEffectiveAt: "2026-12-31",
+      modelCount: 11,
+      sources: expect.arrayContaining(["https://docs.x.ai/docs/models", "https://docs.grok.com/developers/grok-5-beta"])
     });
     expect(defaultModelCatalog.find("kimi", "kimi-k3.1-pro")).toMatchObject({
       provider: "kimi",

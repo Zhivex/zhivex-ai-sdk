@@ -1,5 +1,10 @@
+import { installErrorIdentity, registerErrorClass } from "./error-identity.js";
 import type { ProviderToolCallErrorReason, TokenUsage, FinishReason } from "./types.js";
 
+/**
+ * Base class for SDK errors. `instanceof` checks against core error classes
+ * also recognize errors created by another installed copy of `@zhivex-ai/core`.
+ */
 export class ZhivexAIError extends Error {
   readonly cause?: unknown;
 
@@ -189,3 +194,21 @@ export class GuardrailTriggeredError extends ZhivexAIError {
 
   readonly metadata?: unknown;
 }
+
+const isGuardrailStage = (stage: unknown) =>
+  stage === "input" || stage === "output" || stage === "tool-input" || stage === "tool-output";
+
+installErrorIdentity(ZhivexAIError);
+registerErrorClass(ZhivexAIError, "ZhivexAIError");
+registerErrorClass(ConfigurationError, "ConfigurationError");
+registerErrorClass(ProviderHTTPError, "ProviderHTTPError", fields => typeof fields.status === "number");
+registerErrorClass(ProviderResponseTooLargeError, "ProviderResponseTooLargeError",
+  fields => typeof fields.maxBytes === "number" && typeof fields.receivedBytes === "number");
+registerErrorClass(ProviderToolCallError, "ProviderToolCallError",
+  fields => fields.category === "provider-tool-call" && typeof fields.retryable === "boolean" && typeof fields.effectsPossible === "boolean");
+registerErrorClass(ValidationError, "ValidationError");
+registerErrorClass(ToolNotRegisteredError, "ToolNotRegisteredError", fields => fields.code === "TOOL_NOT_REGISTERED");
+registerErrorClass(ConflictError, "ConflictError");
+registerErrorClass(ParseError, "ParseError");
+registerErrorClass(UnsupportedFeatureError, "UnsupportedFeatureError");
+registerErrorClass(GuardrailTriggeredError, "GuardrailTriggeredError", fields => isGuardrailStage(fields.stage));

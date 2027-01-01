@@ -1,3 +1,4 @@
+import { registerErrorClass } from "./error-identity.js";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -40,6 +41,8 @@ export class EgressDeniedError extends ZhivexAIError {
     this.audit = audit;
   }
 }
+
+registerErrorClass(EgressDeniedError, "EgressDeniedError", fields => fields.code === "EGRESS_DENIED");
 
 interface NormalizedEndpoint {
   kind: "any" | "host" | "url";
