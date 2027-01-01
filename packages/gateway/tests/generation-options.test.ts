@@ -6,10 +6,10 @@ import {
   type ProviderAdapter, type StreamEvent
 } from "@zhivex-ai/core";
 import { createMockLanguageModel } from "../../core/src/testing.js";
-import { createGateway, GatewayError, type GatewayRequest } from "../src/index.js";
+import { createGateway, GatewayError, type GatewayProviderId, type GatewayRequest } from "../src/index.js";
 
-const primary = { provider: "openai", modelId: "fixture" };
-const fallback = { provider: "anthropic", modelId: "backup" };
+const primary = { provider: "openai", modelId: "fixture" } as const;
+const fallback = { provider: "anthropic", modelId: "backup" } as const;
 const base: GatewayRequest = { primary, messages: [{ role: "user", content: "hello" }] };
 const schema = z.object({ ok: z.boolean() });
 
@@ -308,11 +308,11 @@ describe("cache exclusions", () => {
 });
 
 describe("custom provider IDs", () => {
-  const custom = { provider: "acme-llm", modelId: "m1" };
+  const custom = { provider: "acme-llm", modelId: "m1" } as const;
 
   it("routes to registered adapters and deployments", async () => {
     const { adapter } = fixture();
-    const gateway = createGateway({
+    const gateway = createGateway<GatewayProviderId | "acme-llm" | "acme.eu">({
       adapters: { "acme-llm": adapter },
       deployments: { eu: { provider: "acme.eu", adapter } },
       providerCostsPer1kTokens: { "acme-llm": 0.01, "acme.eu": 0.01 },
@@ -327,7 +327,7 @@ describe("custom provider IDs", () => {
 
   it("rejects unregistered and unsafe IDs", async () => {
     const { adapter } = fixture();
-    const gateway = createGateway({ adapters: { openai: adapter, constructor: adapter, "bad id": adapter } });
+    const gateway = createGateway<string>({ adapters: { openai: adapter, constructor: adapter, "bad id": adapter } });
     for (const provider of ["unregistered", "toString", "__proto__", "constructor", "bad id", ""]) {
       await expect(gateway.generate({ ...base, primary: { provider, modelId: "m1" } })).rejects.toThrow("unsupported provider");
       await expect(gateway.generate({ ...base, fallbacks: [{ provider, modelId: "m1" }] })).rejects.toThrow("unsupported provider");

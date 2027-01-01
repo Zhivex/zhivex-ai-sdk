@@ -14,7 +14,7 @@ A fallback during an agent step keeps the same Core execution and completed tool
 
 For long streams, set `streamBuffer: { replayOverflow: "drop-oldest" }` in `createGateway()` or on the request. The default still fails after 4,096 retained events. See [long streams](../packages/gateway/README.md#long-streams).
 
-You can route to your own adapters under [custom provider IDs](../packages/gateway/README.md#custom-provider-ids) registered in `adapters` or `deployments`.
+You can route to your own adapters under [custom provider IDs](../packages/gateway/README.md#custom-provider-ids) registered in `adapters` or `deployments`. Opt in with a type argument such as `createGateway<GatewayProviderId | "acme">(config)`; without it, provider IDs keep their closed union.
 
 ## More guides
 

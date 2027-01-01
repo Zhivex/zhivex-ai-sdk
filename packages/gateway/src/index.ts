@@ -15,7 +15,7 @@ import {
   type LanguageModel, type StreamObjectResult, type TokenUsage
 } from "@zhivex-ai/core/generation";
 import {
-  GatewayError, type GatewayAgentRequest, type GatewayAttempt, type GatewayConfig, type GatewayGenerateObjectRequest,
+  GatewayError, type GatewayAgentRequest, type GatewayAgentResponse, type GatewayAgentStreamResult, type GatewayAttempt, type GatewayConfig, type GatewayGenerateObjectRequest,
   type GatewayModelTarget, type GatewayObjectResponse, type GatewayObjectSchema, type GatewayProviderId, type GatewayRequest, type GatewayResponse,
   type GatewayStreamObjectResult, type GatewayStreamTextResult
 } from "./types.js";
@@ -180,7 +180,7 @@ const enrichObjectResult = <TSchema extends GatewayObjectSchema>(
   routeDecision
 });
 
-export const createGateway = (config: GatewayConfig) => {
+const buildGateway = (config: GatewayConfig) => {
   for (const value of [config.resourceTimeoutMs, config.cache?.timeoutMs]) {
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > 60000)) throw new GatewayError("Invalid resource/cache timeout.", false);
   }
@@ -380,3 +380,25 @@ export const createGateway = (config: GatewayConfig) => {
     streamAgent: (request: GatewayAgentRequest) => managedStream(request, gateway.streamAgent)
   };
 };
+
+type GatewayWithProviders<TProvider extends string> = Omit<ReturnType<typeof buildGateway>,
+  "generate" | "generateObject" | "runAgent" | "streamText" | "streamObject" | "streamAgent"
+> & {
+  generate: (request: GatewayRequest<TProvider>) => Promise<GatewayResponse<TProvider>>;
+  generateObject: <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema, TProvider>) => Promise<GatewayObjectResponse<TSchema, TProvider>>;
+  runAgent: (request: GatewayAgentRequest<TProvider>) => Promise<GatewayAgentResponse<TProvider>>;
+  streamText: (request: GatewayRequest<TProvider>) => GatewayStreamTextResult<TProvider>;
+  streamObject: <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema, TProvider>) => GatewayStreamObjectResult<TSchema, TProvider>;
+  streamAgent: (request: GatewayAgentRequest<TProvider>) => GatewayAgentStreamResult<TProvider>;
+};
+
+// The first overload applies only with an explicit type argument. The original signature
+// stays last so `ReturnType` and `Parameters` keep the built-in provider union.
+/**
+ * Provider IDs default to the built-in `GatewayProviderId` union. Opt in to custom IDs
+ * explicitly, for example `createGateway<GatewayProviderId | "acme">({ adapters: { acme } })`.
+ */
+export const createGateway: {
+  <TProvider extends string = never>(config: [TProvider] extends [never] ? never : NoInfer<GatewayConfig<TProvider>>): GatewayWithProviders<TProvider>;
+  (config: GatewayConfig): ReturnType<typeof buildGateway>;
+} = buildGateway as unknown as (...args: any[]) => any;

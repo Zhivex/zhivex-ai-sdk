@@ -107,7 +107,7 @@ const getObserverTimeoutMs = (config: GatewayConfig) => {
 
 const isRegisteredCustomProvider = (config: GatewayConfig, provider: string) =>
   isCustomProviderId(provider) && (
-    (config.adapters != null && Object.prototype.hasOwnProperty.call(config.adapters, provider) && config.adapters[provider] != null) ||
+    (config.adapters != null && Object.prototype.hasOwnProperty.call(config.adapters, provider) && (config.adapters as Record<string, unknown>)[provider] != null) ||
     Object.values(config.deployments ?? {}).some(deployment => deployment?.provider === provider)
   );
 

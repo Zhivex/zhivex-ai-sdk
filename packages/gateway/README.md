@@ -124,17 +124,20 @@ Active readers receive every event in order, readers that start later receive on
 
 ## Custom provider IDs
 
-`GatewayProviderId` suggests the built-in providers and also accepts your own IDs. Register the adapter under that ID in `adapters`, or name it in a `deployments` entry:
+`GatewayProviderId` remains the closed union of built-in providers. To route to your own adapter, opt in with a type argument on `createGateway()` and register the adapter under that ID in `adapters`, or name it in a `deployments` entry:
 
 ```ts
 import { openaiCompatible } from "@zhivex-ai/core";
-import { createGateway } from "@zhivex-ai/gateway";
+import { createGateway, createGatewayMetrics, type GatewayProviderId } from "@zhivex-ai/gateway";
 
-const gateway = createGateway({
+type Provider = GatewayProviderId | "acme";
+
+const gateway = createGateway<Provider>({
   adapters: {
     acme: openaiCompatible({ name: "acme", baseURL: "https://llm.example.com/v1", apiKey: process.env.ACME_API_KEY! })
   },
-  providerCostsPer1kTokens: { acme: 0.002 }
+  providerCostsPer1kTokens: { acme: 0.002 },
+  metrics: createGatewayMetrics<Provider>()
 });
 
 await gateway.generate({
@@ -142,6 +145,8 @@ await gateway.generate({
   messages: [{ role: "user", content: "Hello" }]
 });
 ```
+
+Pass the same type argument when you annotate values yourself, such as `GatewayRequest<Provider>` or `GatewayResponse<Provider>`, and when you create metrics, circuit breakers, admission controllers or routing policies for those IDs. Use `GatewayProviderId | (string & {})` to accept any ID while keeping autocompletion for the built-in ones.
 
 Custom IDs have 1 to 128 letters, digits, dots, underscores or hyphens and start with a letter or digit. An unregistered custom ID fails with `unsupported provider`. Per-provider settings, attempts and `providerUsed` use the same ID. Supply pricing through `providerCostsPer1kTokens` or your own `modelCatalog` when a cost limit applies.
 
