@@ -1,4 +1,4 @@
-import { ConfigurationError, ProviderHTTPError, readJsonWithLimit, withTimeoutSignal } from "@zhivex-ai/core";
+import { ConfigurationError, ProviderHTTPError, readJsonWithLimit, withTimeoutSignal } from "@zhivex-ai/core/provider";
 
 export interface QwenCloudRequestOptions { abortSignal?: AbortSignal; timeoutMs?: number }
 export function requireCloudText(value: unknown, name: string, max = 10000): asserts value is string {

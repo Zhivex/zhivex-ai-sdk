@@ -23,6 +23,16 @@ it.each(["MiniMax-M4", "MiniMax-M4-Highspeed"])("preserves reasoning across %s t
   expect(JSON.parse(fetch.mock.calls[1][1].body).messages[1]).toMatchObject({ reasoning_content: "plan", tool_calls: [{ id: "c" }] });
 });
 
+it("declares tier-c agent capabilities without a durable agent contract", () => {
+  const model = createMiniMax({ apiKey: "test", fetch: vi.fn() })("MiniMax-M4");
+  expect(model.capabilities.agentCapabilities).toMatchObject({
+    supportTier: "tier-c",
+    durableAgent: false,
+    toolChoiceNone: false,
+    approvalRequests: false
+  });
+});
+
 it("streams reasoning and usage and rejects unsupported options and invalid credentials", async () => {
   const fetch = vi.fn().mockResolvedValueOnce(new Response(
     'data: {"choices":[{"delta":{"reasoning_content":"plan","content":"yes"},"finish_reason":"stop"}]}\n\n' +

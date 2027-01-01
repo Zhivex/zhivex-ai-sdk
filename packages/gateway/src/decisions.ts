@@ -1,4 +1,5 @@
-import { experimentalDecisionHelpers, ConfigurationError, ProviderHTTPError, ValidationError, type DecisionInput, type DecisionModel, type DecisionResult } from '@zhivex-ai/core/provider';
+import { isProviderHTTPError } from "./core-errors.js";
+import { experimentalDecisionHelpers, ConfigurationError, ValidationError, type DecisionInput, type DecisionModel, type DecisionResult } from '@zhivex-ai/core/provider';
 const decisionTokenCount: typeof experimentalDecisionHelpers.decisionTokenCount = experimentalDecisionHelpers.decisionTokenCount;
 const snapshotDecision: typeof experimentalDecisionHelpers.snapshotDecision = experimentalDecisionHelpers.snapshotDecision;
 const validateDecisionAnswers: typeof experimentalDecisionHelpers.validateDecisionAnswers = experimentalDecisionHelpers.validateDecisionAnswers;
@@ -112,7 +113,7 @@ export function createGatewayDecide(registry: Readonly<Record<string, GatewayDec
           // Partial refusals are successful typed results, never fallback signals.
           return { ...result, routing: { target: t.id, attempts: i + 1, ...(known ? { reservedUSD: numberUSD(reserved) } : {}) } };
         } catch (error) {
-          if (signal.aborted || !(error instanceof ProviderHTTPError) || !fallbackOn.includes(error.status as 429) || i + 1 >= maxAttempts) throw error;
+          if (signal.aborted || !(isProviderHTTPError(error)) || !fallbackOn.includes(error.status as 429) || i + 1 >= maxAttempts) throw error;
         }
       }
       throw new Error('Decision attempts exhausted.');

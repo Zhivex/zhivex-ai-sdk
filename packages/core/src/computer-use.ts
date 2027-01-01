@@ -1,3 +1,4 @@
+import { registerErrorClass } from "./error-identity.js";
 import { z } from "zod";
 
 import { UnsupportedFeatureError, ValidationError } from "./errors.js";
@@ -51,6 +52,9 @@ export class ComputerUseExecutionError extends ValidationError {
     super("Computer action outcome is unknown; reconcile the application session before retrying.", { cause });
   }
 }
+
+registerErrorClass(ComputerUseExecutionError, "ComputerUseExecutionError",
+  fields => fields.outcome === "unknown" && fields.effectsPossible === true && fields.retryable === false);
 
 export interface ComputerUseEnvironment {
   /** Pixel dimensions of screenshots and the action coordinate space. Keep them stable during a run. */

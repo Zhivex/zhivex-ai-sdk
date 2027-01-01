@@ -12,10 +12,18 @@ Provider adapters translate external protocols into Core contracts. Core does no
 | `@zhivex-ai/core/agents` | Agent runtime and safety | Server-side; no storage backends or default catalog |
 | `@zhivex-ai/core/generation` | Generation and model wrapping | Server-side; no persistence, agent orchestration, or default catalog |
 | `@zhivex-ai/core/catalog` | Catalog contracts and factory | No default inventory |
+| `@zhivex-ai/core/workflows` | Portable workflow orchestration and evaluation contracts | None |
+| `@zhivex-ai/core/ui` | UI messages, request parsing, and response streams | None |
+| `@zhivex-ai/core/testing` | Evaluation harnesses and deterministic test doubles | Server/test runtimes |
+| `@zhivex-ai/core/mcp-http` | Opt-in MCP HTTP transport | None |
+| `@zhivex-ai/core/mcp-stdio` | Opt-in MCP stdio transport | `node:child_process` on Node and Bun |
+| `@zhivex-ai/core/mcp-server` | Opt-in MCP server | Server-only |
+| `@zhivex-ai/core/mcp-server-stdio` | Opt-in MCP stdio binder | `node:stream` on Node and Bun |
+| `@zhivex-ai/core/a2a` | Opt-in Agent2Agent JSON-RPC server and client | `node:http` on Node and Bun |
 | `@zhivex-ai/core/evals` | Evaluation helpers | No persistence backends or default inventory |
 | `@zhivex-ai/core/realtime` | Live agent runtime | No persistence backends or default inventory |
 | `@zhivex-ai/core/control-plane` | Agent governance | Explicit control-plane surface |
-| `@zhivex-ai/core/ops` | Persistence, tracing and operational helpers | Server-side; includes backends intentionally |
+| `@zhivex-ai/core/ops` | Agent stores, traces, evaluation, and operational helpers | Server-side; includes backends intentionally |
 | `@zhivex-ai/core/beta` / `experimental` | Existing maturity cohorts | Compatibility surfaces without root aggregation |
 | `@zhivex-ai/core/provider-google` | Legacy Google hosted-tool bridge | Shared by Gemini and Vertex; no new native policy |
 | `@zhivex-ai/sdk/catalog` | Release-managed catalog | SDK-owned provider fragments |
@@ -25,7 +33,7 @@ Provider adapters translate external protocols into Core contracts. Core does no
 
 ## Internal persistence modules
 
-Agent stores, workflow state services, and artifact services each have separate `memory`, `file`, `sqlite`, and `postgres` modules. Their `shared` modules own normalization and common validation. The original modules remain compatibility facades; internal backend modules are not supported deep imports.
+Agent stores, session services, workflow state services, and artifact services each have separate `memory`, `file`, `sqlite`, and `postgres` modules. Their `shared` modules own normalization and common validation. The original modules remain compatibility facades; internal backend modules are not supported deep imports.
 
 Database and memory implementations do not load filesystem modules or sibling backends. Store-key hashing is separate from private file operations. File generation caching is also separate from runtime middleware. This is a dependency refactor: schemas, keys, CAS, leases, retention, and file permissions retain their existing behavior.
 
@@ -37,7 +45,7 @@ The legacy Core default catalog stays frozen until the documented major-version 
 
 ## Agent runtime and shared contracts
 
-`agent.ts` is a compatibility facade over the internal `agent/` modules. Execution and streaming share context resolution, approval handling, state persistence, telemetry, guardrails, tool journaling, compaction, and lease/cancellation helpers. Recursive subagent calls stay with the execution loop to avoid circular runtime imports. The extraction preserves the run-view streaming and realtime work already present in the runtime.
+`agent.ts` is a compatibility facade over the internal `agent/` modules. Execution and streaming share context resolution, approval handling, state persistence, telemetry, guardrails, tool journaling, compaction, and lease/cancellation helpers. Live agents keep a separate realtime loop, and they share the journal claim, replay, and completion helpers in `agent/journal.ts`. Recursive subagent calls stay with the execution loop to avoid circular runtime imports. The extraction preserves the run-view streaming and realtime work already present in the runtime.
 
 `types.ts` is a type-only compatibility facade over `types/`. Domains separate common values, messages, stream events, media, provider resources, generation, persisted agent state, persistence contracts, agent definitions, middleware, and UI. Mutually recursive model/tool/realtime contracts stay together in `model-tools.ts`; this keeps domain dependencies acyclic without weakening types or changing public signatures. These internal paths are not supported consumer deep imports.
 

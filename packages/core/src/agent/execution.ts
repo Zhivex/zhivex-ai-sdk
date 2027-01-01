@@ -95,6 +95,8 @@ import {
 import {
   AgentPolicyTimeoutError,
   acquireAgentExecutionLease,
+  assertAgentLeaseSupport,
+  supportsAgentLeases,
   createAgentAbortContext,
   resolveRunPolicy,
   withAgentPolicyTimeout
@@ -920,6 +922,8 @@ const executeAgent = async <
 
   const policy = resolveRunPolicy(agent, input);
   try {
+    // Reject before resolving context so no run state or idempotency claim is written.
+    assertAgentLeaseSupport(agent.store, policy);
     const context = await resolveContext(agent, invocationInput);
     if (context.state.memory === false) agent = withoutInvocationMemory(agent);
     await reconcileChildRuns(context.state, agent.store);
@@ -950,10 +954,7 @@ const executeAgent = async <
       return returnInvocationOutput(toOutput(context.state));
     }
 
-    const supportsLeases = Boolean(
-      agent.store?.acquireLease && agent.store.renewLease && agent.store.releaseLease
-    );
-    if (!context.fresh && currentStatus === "running" && !supportsLeases) {
+    if (!context.fresh && currentStatus === "running" && !supportsAgentLeases(agent.store)) {
       return returnInvocationOutput(toOutput(context.state));
     }
 

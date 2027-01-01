@@ -1,7 +1,6 @@
-import {
-  ConflictError, GuardrailTriggeredError, ProviderHTTPError, ProviderToolCallError, ValidationError, type StreamEvent
-} from "@zhivex-ai/core/generation";
+import type { ProviderToolCallError, StreamEvent } from "@zhivex-ai/core/generation";
 import { GatewayBudgetError } from "./budget.js";
+import { isNonRetryableCoreError, isProviderHTTPError, isProviderToolCallError } from "./core-errors.js";
 import { GatewayDeadlineError } from "./operation.js";
 import { abortReason, boundedInteger, redactSensitiveErrorMessage } from "./route.js";
 import { GatewayError, type GatewayConfig, type GatewayProviderId } from "./types.js";
@@ -213,29 +212,17 @@ export const createIdleEventReader = (
   };
 };
 
-const providerHTTPStatus = (error: unknown): number | undefined => {
-  if (error instanceof ProviderHTTPError) {
-    return error.status;
-  }
-  if (
-    error instanceof Error &&
-    error.name === "ProviderHTTPError" &&
-    "status" in error &&
-    typeof error.status === "number"
-  ) {
-    return error.status;
-  }
-  return undefined;
-};
+const providerHTTPStatus = (error: unknown): number | undefined =>
+  isProviderHTTPError(error) ? error.status : undefined;
 
 export const normalizeError = (error: unknown): ErrorDisposition => {
-  if (error instanceof ProviderToolCallError) {
-    const replaySafe = error.retryable && !error.effectsPossible;
+  if (isProviderToolCallError(error)) {
+    const replaySafe = error.retryable === true && error.effectsPossible === false;
     return { error, retrySameTarget: replaySafe, fallbackNextTarget: replaySafe };
   }
   if (error instanceof GatewayBudgetError || error instanceof GatewayDeadlineError) return { error, retrySameTarget: false, fallbackNextTarget: false };
   if (isEgressDeniedError(error)) return { error, retrySameTarget: false, fallbackNextTarget: true };
-  if (error instanceof ValidationError || error instanceof ConflictError || error instanceof GuardrailTriggeredError) {
+  if (isNonRetryableCoreError(error)) {
     return {
       error: new GatewayError(redactSensitiveErrorMessage(error.message), false),
       retrySameTarget: false,
@@ -261,7 +248,7 @@ export const normalizeError = (error: unknown): ErrorDisposition => {
       ),
       retrySameTarget: retryable,
       fallbackNextTarget: true,
-      retryAfterMs: error instanceof ProviderHTTPError ? error.retryAfterMs : undefined
+      retryAfterMs: isProviderHTTPError(error) ? error.retryAfterMs : undefined
     };
   }
 

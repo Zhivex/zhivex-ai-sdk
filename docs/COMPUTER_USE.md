@@ -107,6 +107,8 @@ replay ledger; use the Agent journal and an application reconciliation process f
 persistent runs. Ordinary functions named `computer` do not acquire native execution
 privileges. Native calls without a registered executor remain pending tool calls
 and fail the generic tool loop rather than being treated as completed UI work.
+The `openai.responses_tool_type` metadata set by this helper is a legacy alias for
+[`externalEffects: true`](./reference/TOOLS.md#tools-with-external-effects).
 
 OpenAI preview and Azure preview remain manual protocol integrations. Anthropic
 computer/browser toolsets preserve native namespaces but require application

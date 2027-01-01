@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -887,6 +887,23 @@ console.log("INSTALLED_REALTIME_LIVE_SMOKE_OK");
     env: commandEnvironment,
     stdio: "inherit"
   });
+  // Reproduce the layout npm creates when an adapter needs a different core version.
+  const duplicateDirectory = join(consumerDirectory, "duplicate-core");
+  const duplicateScope = join(duplicateDirectory, "node_modules", "@zhivex-ai");
+  for (const name of ["core", "qwen", "azure-openai"]) {
+    cpSync(join(consumerDirectory, "node_modules", "@zhivex-ai", name), join(duplicateScope, name), { recursive: true, dereference: true });
+  }
+  writeFileSync(join(duplicateDirectory, "load.mjs"), [
+    'export * as core from "@zhivex-ai/core";',
+    'export * as qwen from "@zhivex-ai/qwen";',
+    'export * as azure from "@zhivex-ai/azure-openai";',
+    ""
+  ].join("\n"));
+  const duplicateSmokePath = join(consumerDirectory, "duplicate-core-consumer.mjs");
+  writeFileSync(duplicateSmokePath, readFileSync(join(scriptDirectory, "../fixtures/duplicate-core-consumer.mjs"), "utf8"));
+  for (const runtime of ["node", "bun"]) {
+    execFileSync(runtime, [duplicateSmokePath], { cwd: consumerDirectory, env: commandEnvironment, stdio: "inherit" });
+  }
 } catch (error) {
   console.error(`Package consumer smoke failed in ${temporaryDirectory}.`);
   throw error;
