@@ -19,7 +19,7 @@ Provider adapters translate external protocols into Core contracts. Core does no
 | `@zhivex-ai/core/mcp-stdio` | Opt-in MCP stdio transport | `node:child_process` on Node and Bun |
 | `@zhivex-ai/core/mcp-server` | Opt-in MCP server | Server-only |
 | `@zhivex-ai/core/mcp-server-stdio` | Opt-in MCP stdio binder | `node:stream` on Node and Bun |
-| `@zhivex-ai/core/a2a` | Opt-in Agent2Agent JSON-RPC server and client | `node:http` on Node and Bun |
+| `@zhivex-ai/core/a2a` | Opt-in Agent2Agent JSON-RPC server and client | `node:http` on Node and Bun; no filesystem backends |
 | `@zhivex-ai/core/evals` | Evaluation helpers | No persistence backends or default inventory |
 | `@zhivex-ai/core/realtime` | Live agent runtime | No persistence backends or default inventory |
 | `@zhivex-ai/core/control-plane` | Agent governance | Explicit control-plane surface |
@@ -35,7 +35,7 @@ Provider adapters translate external protocols into Core contracts. Core does no
 
 Agent stores, session services, workflow state services, and artifact services each have separate `memory`, `file`, `sqlite`, and `postgres` modules. Their `shared` modules own normalization and common validation. The original modules remain compatibility facades; internal backend modules are not supported deep imports.
 
-Database and memory implementations do not load filesystem modules or sibling backends. Store-key hashing is separate from private file operations. File generation caching is also separate from runtime middleware. This is a dependency refactor: schemas, keys, CAS, leases, retention, and file permissions retain their existing behavior.
+The Runner implementation lives in an internal module apart from the session backends, so `core/a2a` and the control plane do not load filesystem session storage. Database and memory implementations do not load filesystem modules or sibling backends. Store-key hashing is separate from private file operations. File generation caching is also separate from runtime middleware. This is a dependency refactor: schemas, keys, CAS, leases, retention, and file permissions retain their existing behavior.
 
 ## Compatibility and validation
 

@@ -1,5 +1,6 @@
 import { ValidationError } from "./errors.js";
-import type { UIMessage } from "./types.js";
+import type { ContentPart, MessageRole, UIMessage } from "./types.js";
+import { readRequestTextWithLimit, positiveSafeInteger } from "./ui-request-body.js";
 import { deserializeUIMessage, serializeUIMessage } from "./ui.js";
 
 const DEFAULT_MAX_REQUEST_BYTES = 4 * 1024 * 1024;
@@ -11,52 +12,14 @@ export interface ParseUIMessageRequestOptions {
   maxBytes?: number;
   maxMessages?: number;
   maxLineBytes?: number;
+  /**
+   * Roles accepted from the request. Omitted accepts every role.
+   * When set, `user` and `system` messages may contain only text, image,
+   * audio, and file parts, and their `providerMetadata` is removed.
+   * Use `["user"]` for untrusted clients.
+   */
+  allowedRoles?: readonly MessageRole[];
 }
-
-const positiveSafeInteger = (value: number | undefined, fallback: number, name: string) => {
-  const resolved = value ?? fallback;
-  if (!Number.isSafeInteger(resolved) || resolved <= 0) {
-    throw new ValidationError(`The "${name}" UI message request limit must be a positive safe integer.`);
-  }
-  return resolved;
-};
-
-const readRequestTextWithLimit = async (request: Request, maxBytes: number): Promise<string> => {
-  const contentLength = request.headers.get("content-length");
-  if (contentLength && /^\d+$/.test(contentLength) && Number(contentLength) > maxBytes) {
-    throw new ValidationError(`UI message request body exceeds the ${maxBytes}-byte limit.`);
-  }
-  if (!request.body) {
-    return "";
-  }
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      received += value.byteLength;
-      if (received > maxBytes) {
-        chunks.length = 0;
-        await reader.cancel().catch(() => {});
-        throw new ValidationError(`UI message request body exceeds the ${maxBytes}-byte limit.`);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
-};
 
 const validateUIMessage = (value: unknown, index: number): UIMessage => {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -136,9 +99,67 @@ const validateUIMessageArray = (value: unknown, maxMessages: number): UIMessage[
   return value.map(validateUIMessage);
 };
 
-export const parseUIMessageRequest = async (
+const userContentTypes = new Set<string>(["text", "image", "audio", "file"]);
+
+const resolveAllowedRoles = (roles: readonly MessageRole[] | undefined): Set<string> | undefined => {
+  if (roles === undefined) return undefined;
+  if (!Array.isArray(roles) || roles.length === 0 || roles.some((role) => !messageRoles.has(role))) {
+    throw new ValidationError('The "allowedRoles" UI message request option must list one or more supported roles.');
+  }
+  return new Set(roles);
+};
+
+const restrictUIMessages = (messages: UIMessage[], allowed: Set<string> | undefined): UIMessage[] => {
+  if (!allowed) return messages;
+  return messages.map((message, index) => {
+    if (!allowed.has(message.role)) {
+      throw new ValidationError(`UI message at index ${index} has a "role" that is not allowed.`);
+    }
+    if (message.role !== "user" && message.role !== "system") return message;
+    return {
+      id: message.id,
+      role: message.role,
+      parts: message.parts.map((part, partIndex): ContentPart => {
+        // Unresolved tool calls execute regardless of role, and provider data
+        // on a user message can carry approval responses.
+        if (!userContentTypes.has(part.type)) {
+          throw new ValidationError(`UI message part at index ${index}.${partIndex} is not allowed for role "${message.role}".`);
+        }
+        const { providerMetadata: _providerMetadata, ...rest } = part as Extract<ContentPart, { type: "text" | "image" | "audio" | "file" }>;
+        return rest as ContentPart;
+      })
+    };
+  });
+};
+
+/**
+ * Parses an array of UI messages from a JSON or JSONL request body.
+ *
+ * @deprecated Without `allowedRoles`, this parser accepts `system` messages and
+ * client-supplied tool calls, so it is deprecated for untrusted input. Use
+ * `parseChatRequest()` or `createChatHandler()` for chat endpoints, or pass
+ * `allowedRoles` (for example `["user"]`).
+ */
+export function parseUIMessageRequest(
+  request: Request,
+  options?: ParseUIMessageRequestOptions & { allowedRoles?: undefined }
+): Promise<UIMessage[]>;
+/** Parses an array of UI messages and enforces `allowedRoles`. */
+export function parseUIMessageRequest(
+  request: Request,
+  options: ParseUIMessageRequestOptions
+): Promise<UIMessage[]>;
+export async function parseUIMessageRequest(
   request: Request,
   options: ParseUIMessageRequestOptions = {}
+): Promise<UIMessage[]> {
+  const allowedRoles = resolveAllowedRoles(options.allowedRoles);
+  return restrictUIMessages(await readUIMessages(request, options), allowedRoles);
+}
+
+const readUIMessages = async (
+  request: Request,
+  options: ParseUIMessageRequestOptions
 ): Promise<UIMessage[]> => {
   const maxBytes = positiveSafeInteger(options.maxBytes, DEFAULT_MAX_REQUEST_BYTES, "maxBytes");
   const maxMessages = positiveSafeInteger(options.maxMessages, DEFAULT_MAX_MESSAGES, "maxMessages");

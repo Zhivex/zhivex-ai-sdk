@@ -4,7 +4,7 @@ import type {
   RunnerRunInput,
   RunnerRunOutput,
   SessionService
-} from "./runner.js";
+} from "./runner-runtime.js";
 import type { AgentApprovalRequest, AgentApprovalResponse, AgentStatus, JsonValue, LanguageModel } from "./types.js";
 import { ConflictError, ValidationError } from "./errors.js";
 import {

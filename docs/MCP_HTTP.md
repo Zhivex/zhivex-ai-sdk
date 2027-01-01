@@ -1,8 +1,9 @@
 # Stable opt-in MCP HTTP and OAuth
 
-Import `createMcpHttpClient`, `createMcpOAuthProvider`, `collectMcpPages`, and
+Import `createMcpHttpClient`, `createMcpOAuthProvider`, `createMcpDestinationPolicy`, `collectMcpPages`, and
 `McpHttpError` from `@zhivex-ai/sdk/mcp-http` or `@zhivex-ai/core/mcp-http`.
 The runtime exports `createMcpHttpClient`, `createMcpOAuthProvider`,
+`createMcpDestinationPolicy`,
 `collectMcpPages`, `McpHttpError`, and `MCP_HTTP_API_STABILITY_MANIFEST`, together
 with the types exported by these entrypoints, are Stable. The frozen entrypoint
 manifest is separate from the root `API_STABILITY_MANIFEST`; contract tests enforce
@@ -44,6 +45,32 @@ Text and base64 binary content, prompts and server annotations remain untrusted
 input; the host chooses how to render, store or include them in model context.
 Resource reads and prompts do not become tools or receive approval implicitly.
 The existing `createMcpToolSet` approval behavior is unchanged.
+
+## Blocking private destinations
+
+The transport requires HTTPS but does not inspect hosts on its own. When MCP URLs
+come from users or tenants, pass `createMcpDestinationPolicy()`. It rejects
+private, loopback, link-local, reserved, and metadata addresses, single-label
+names, and internal suffixes such as `.local` and `.internal`.
+
+```ts
+import { lookup } from "node:dns/promises";
+import { createMcpDestinationPolicy, createMcpHttpClient } from "@zhivex-ai/sdk/mcp-http";
+
+const destinationPolicy = createMcpDestinationPolicy({
+  allowedHostSuffixes: ["example.com"],
+  resolveHost: async (host) => (await lookup(host, { all: true })).map(({ address }) => address)
+});
+const client = createMcpHttpClient({ url: "https://mcp.example.com/mcp", destinationPolicy });
+```
+
+- `allowedHosts` and `allowedHostSuffixes` restrict destinations to known hosts. For OAuth, include the issuer host.
+- `allowLoopback: true` permits loopback for development. `allowedPrivateHosts` exempts exact internal hosts.
+- `resolveHost` checks every resolved address and fails closed. Without it, only the literal host name is inspected.
+- `policy` adds your own check after these rules.
+
+The resolved address is not pinned for the connection. Keep network egress
+controls, or a `fetch` that connects to the validated address, to resist DNS rebinding.
 
 ## OAuth and host responsibilities
 

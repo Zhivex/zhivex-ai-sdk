@@ -141,7 +141,7 @@ Durable subagent calls derive a stable child idempotency key when the configured
 
 The `read-only` tool policy only auto-approves tools that explicitly declare read permissions; missing permission metadata is denied. Run ledgers omit replay timelines, metadata, messages, tool payloads, approval arguments, and output text unless their corresponding opt-in is enabled. Included ledger fields, including run errors, tool errors, and cancellation reasons, are passed through the configured redaction policy.
 
-Approval queue tokens are cryptographically random opaque values. Persist the queue item and token server-side, authorize the caller in the application, and use `controlPlane.resumeApproval()` to validate token, expiry, request fingerprint, and pending state before atomically consuming the approval through the durable run store. Never treat `resumeUrl` alone as authorization.
+Approval queue tokens are cryptographically random opaque values. Persist the queue item and token server-side, authorize the caller in the application, and use `controlPlane.resumeApproval()` to validate token, expiry, request fingerprint, and pending state before atomically consuming the approval through the durable run store. Never treat `resumeUrl` alone as authorization. Rejections carry a stable `code` readable with `getAgentApprovalQueueErrorCode()`; see the [code list](../AGENTS.md#human-in-the-loop).
 
 ## Declarative Workflows
 
@@ -928,7 +928,7 @@ Agent stream events currently include:
 - `agent-approval-resolved`
 - `agent-run-finish`
 
-Those events are exposed through `streamAgent().eventStream`. UI/SSE helpers such as `toUIMessageStream()`, `toUIMessageStreamResponse()`, `toUIAgentStreamResponse()`, and `toUIRunnerStreamResponse()` project `agent-step-finish` to a status summary and omit `agent-run-finish` unless `includeAgentRunFinish` is set.
+Those events are exposed through `streamAgent().eventStream`. UI/SSE helpers such as `toUIMessageStream()`, `toUIMessageStreamResponse()`, `toUIAgentStreamResponse()`, and `toUIRunnerStreamResponse()` project `agent-step-finish` to a status summary and omit `agent-run-finish` unless `includeAgentRunFinish` is set. `projection: "public"` additionally reduces approvals and replaces errors; see [server-side chat](../SERVER_CHAT.md).
 
 When you need to reason about provider-specific agent features at runtime, inspect `model.capabilities.agentCapabilities` or use helpers such as `getAgentCapabilities()`, `getAgentSupportTier()`, `inspectProviderAgentSupport()`, `createProviderSupportMatrix()`, `renderProviderSupportMatrix()`, `createProviderSupportDriftReport()`, and `getHostedToolClass()`. Hosted tools now carry a normalized `toolClass` like `web-search`, `file-search`, `remote-mcp`, `computer-use`, `code-execution`, `shell`, `apply-patch`, `tool-search`, `web-extraction`, or `skill`.
 

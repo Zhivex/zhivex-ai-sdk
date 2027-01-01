@@ -103,7 +103,7 @@ These APIs are the supported public contract for application code and production
 - MCP integration: `createMcpToolSet`, plus the opt-in HTTP/OAuth entrypoints described in [MCP HTTP](docs/MCP_HTTP.md). `MCP_HTTP_API_STABILITY_MANIFEST` classifies every runtime export of those entrypoints; their exported types are Stable and covered by declaration snapshots.
 - Gateway: `createGateway` and its documented request/response surface
 - Middleware helpers for caching, circuit breaking, telemetry, and model wrapping
-- UI and SSE helpers exported from `@zhivex-ai/sdk` and `@zhivex-ai/core`
+- UI and SSE helpers exported from `@zhivex-ai/sdk` and `@zhivex-ai/core`, including `parseChatRequest`, `validateChatRequest`, `ChatRequestError`, `createChatHandler`, and the public UI projection. Calling `parseUIMessageRequest` without `allowedRoles` is deprecated for untrusted input and keeps working in 1.x; see [server-side chat](docs/SERVER_CHAT.md).
 - React chat state, transport, and component APIs exported from `@zhivex-ai/react`
 - Core shared types that are exported from package entrypoints
 

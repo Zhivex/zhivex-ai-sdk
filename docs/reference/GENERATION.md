@@ -223,6 +223,9 @@ const result = streamText({
 return toUIMessageStreamResponse(result);
 ```
 
+Pass `projection: "public"` when the client is untrusted, and read client input
+with `parseChatRequest()`. See [server-side chat](../SERVER_CHAT.md).
+
 Existing AI SDK UI applications can keep `useChat` and their message reducer by
 using the Beta `@zhivex-ai/react/compat` entrypoint. It certifies `ai` 7.x with
 `@ai-sdk/react` 4.x, maps Zhivex events to the AI SDK UI v1 stream protocol, and

@@ -13,10 +13,18 @@ import type {
 } from "./types.js";
 import { serializeJsonValue } from "./messages.js";
 import { createSecureId } from "#secure-id";
+import { projectChunks, projectParts, resolvePublicProjection, type UIProjection } from "./ui-projection.js";
+
+export type { UIProjection, UIPublicErrorSource, UIPublicProjectionOptions } from "./ui-projection.js";
 
 const randomId = () => createSecureId("msg");
 
-export interface UIMessageStreamOptions {
+export interface UIMessageOptions {
+  /** Opt-in public projection for untrusted clients. Defaults to `"full"`. */
+  projection?: UIProjection;
+}
+
+export interface UIMessageStreamOptions extends UIMessageOptions {
   messageId?: string;
   includeAgentRunFinish?: boolean;
 }
@@ -73,13 +81,24 @@ const toUIMessageGeneratedMedia = (media: GeneratedMedia): UIMessageGeneratedMed
 const isInternalToolUsage = (data: JsonValue) => data !== null && typeof data === "object" && !Array.isArray(data) &&
   data.type === "hosted-tool-usage" && data.audience === "internal";
 
-export const toUIMessage = (message: ModelMessage, id: string = randomId()): UIMessage => ({
-  id,
-  role: message.role,
-  parts: message.parts.filter(part => !(part.type === "provider-data" && isInternalToolUsage(part.data)))
-});
+export const toUIMessage = (message: ModelMessage, id: string = randomId(), options?: UIMessageOptions): UIMessage => {
+  const projection = resolvePublicProjection(options?.projection);
+  return {
+    id,
+    role: message.role,
+    parts: projection
+      ? projectParts(message.parts, projection)
+      : message.parts.filter(part => !(part.type === "provider-data" && isInternalToolUsage(part.data)))
+  };
+};
 
-export const toUIMessages = (messages: ModelMessage[]): UIMessage[] => messages.map((message) => toUIMessage(message));
+/** With the public projection, `system` messages are omitted. */
+export const toUIMessages = (messages: ModelMessage[], options?: UIMessageOptions): UIMessage[] => {
+  const projection = resolvePublicProjection(options?.projection);
+  return projection
+    ? messages.filter((message) => message.role !== "system").map((message) => toUIMessage(message, undefined, { projection }))
+    : messages.map((message) => toUIMessage(message));
+};
 
 export const fromUIMessage = (message: UIMessage): ModelMessage => ({
   role: message.role,
@@ -91,17 +110,40 @@ export const fromUIMessages = (messages: UIMessage[]): ModelMessage[] => message
 export const serializeUIMessage = (message: UIMessage): string => JSON.stringify(message);
 export const deserializeUIMessage = (value: string): UIMessage => JSON.parse(value) as UIMessage;
 
+type UIMessageStreamSource = StreamTextResult | { eventStream: AsyncIterable<AgentStreamEvent> } | AsyncIterable<AgentStreamEvent>;
+
+/**
+ * Maps generation or agent events to UI chunks. With the public projection, a
+ * failure thrown by the source becomes one generic `error` chunk.
+ */
 export const toUIMessageStream = (
-  source: StreamTextResult | { eventStream: AsyncIterable<AgentStreamEvent> } | AsyncIterable<AgentStreamEvent>,
+  source: UIMessageStreamSource,
   messageIdOrOptions: string | UIMessageStreamOptions = {}
 ): AsyncIterable<UIMessageChunk> => {
-  const options = typeof messageIdOrOptions === "string"
+  const options: UIMessageStreamOptions = typeof messageIdOrOptions === "string"
     ? { messageId: messageIdOrOptions }
     : messageIdOrOptions;
   const messageId = options.messageId ?? randomId();
   const includeAgentRunFinish = options.includeAgentRunFinish ?? false;
   const eventStream = "eventStream" in source ? source.eventStream : source;
+  const projection = resolvePublicProjection(options.projection);
+  if (!projection) return mapUIMessageStream(eventStream, messageId, includeAgentRunFinish);
 
+  let lastError: unknown;
+  const observed = (async function* () {
+    for await (const event of eventStream) {
+      if (event.type === "error") lastError = event.error;
+      yield event;
+    }
+  })();
+  return projectChunks(mapUIMessageStream(observed, messageId, includeAgentRunFinish), projection, messageId, () => lastError);
+};
+
+const mapUIMessageStream = (
+  eventStream: AsyncIterable<AgentStreamEvent>,
+  messageId: string,
+  includeAgentRunFinish: boolean
+): AsyncIterable<UIMessageChunk> => {
   return (async function* () {
     for await (const event of eventStream) {
       if (event.type === "agent-run-update") yield event;
@@ -240,5 +282,5 @@ export const toUIMessageStream = (
   })();
 };
 
-export const collectUIMessage = (result: GenerateTextOutput, messageId: string = randomId()): UIMessage =>
-  toUIMessage(result.messages.at(-1) ?? { role: "assistant", parts: [] }, messageId);
+export const collectUIMessage = (result: GenerateTextOutput, messageId: string = randomId(), options?: UIMessageOptions): UIMessage =>
+  toUIMessage(result.messages.at(-1) ?? { role: "assistant", parts: [] }, messageId, options);

@@ -2,6 +2,8 @@
 
 This guide is the React stage of the canonical [Quickstart](./QUICKSTART.md). The source of truth is the executable [`examples/next-runner`](../examples/next-runner/README.md) starter.
 
+For a ready-made endpoint that validates client input, keeps history in the session, and streams a public view, see [server-side chat](./SERVER_CHAT.md).
+
 ## Install
 
 ```bash

@@ -9,6 +9,7 @@ export {
   createAgentRunLedger,
   createAgentToolPolicy,
   diffAgentRunLedgers,
+  getAgentApprovalQueueErrorCode,
   inspectAgentCapsule,
   inspectAgentControlPlane,
   migrateAgentApprovalQueueItem,
@@ -21,6 +22,8 @@ export {
   selectAgentModel
 } from "./agent-control-plane.js";
 export type {
+  AgentApprovalQueueError,
+  AgentApprovalQueueErrorCode,
   AgentApprovalQueueItem,
   AgentApprovalQueueOptions,
   AgentCapabilityRequirements,

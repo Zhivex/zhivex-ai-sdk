@@ -200,6 +200,21 @@ Context is ephemeral and must be supplied again on resume. Use `contextSchema` t
 
 For app-facing queues, import `createAgentApprovalQueue()` from `@zhivex-ai/agents/control-plane` to turn pending requests into redacted items with cryptographically random approval tokens, fingerprints, expiration, and resume URLs. Persist the queue item and token server-side, authorize the caller in the application, then call `controlPlane.resumeApproval()`; it validates the token, expiry, request fingerprint, and durable pending state before using store CAS to consume the approval exactly once. The SDK does not provide an HTTP authorization boundary.
 
+Rejections from the approval queue remain `ValidationError` instances with their existing messages and also carry a stable `code`. Read it with `getAgentApprovalQueueErrorCode(error)` from `@zhivex-ai/sdk`, `@zhivex-ai/core`, or `@zhivex-ai/core/control-plane`:
+
+| Code | Meaning |
+| --- | --- |
+| `APPROVAL_QUEUE_ITEM_INVALID` | The queue item is malformed. |
+| `APPROVAL_TOKEN_INVALID` | The token is missing or does not match. |
+| `APPROVAL_DECISION_INVALID` | `approve`, `reason`, or `now` is invalid. |
+| `APPROVAL_EXPIRED` | The queue item has expired. |
+| `APPROVAL_STORE_REQUIRED` | The agent has no run store. |
+| `APPROVAL_RUN_NOT_FOUND` | The run does not exist in this scope. |
+| `APPROVAL_ALREADY_CONSUMED` | The approval is no longer pending. |
+| `APPROVAL_AGENT_MISMATCH`, `APPROVAL_REQUEST_MISMATCH`, `APPROVAL_FINGERPRINT_MISMATCH`, `APPROVAL_KIND_MISMATCH` | The queue item does not match the persisted request. |
+
+A concurrent resume can still raise `ConflictError`, which has no approval code.
+
 Tool execution timeouts abort the `AbortSignal` passed as the second argument to `tool.execute(input, context)`. Tools that perform I/O should forward `context.abortSignal` to their client so cancellation stops the underlying work; timeout cancellation is cooperative for tools that ignore the signal.
 
 Child approvals are promoted to the parent as `kind: "subagent"` requests. The parent embeds the waiting child checkpoint in `state.childRuns`; after the parent decision is collected, `resumeAgent()` re-enters the same unresolved subagent tool and resumes the same child run. Child provider-approval messages remain isolated from the parent model transcript.
@@ -218,11 +233,11 @@ for await (const text of stream.textStream) {
 const final = await stream.collect();
 ```
 
-Use `toUIAgentStreamResponse()` for server routes that need UI stream chunks with agent lifecycle events, approval requests, and tool progress. Step chunks are status summaries, and terminal `agent-run-finish` state is omitted unless `includeAgentRunFinish` is set on `toUIMessageStream`, `toUIMessageStreamResponse`, or `toUIAgentStreamResponse`.
+Use `toUIAgentStreamResponse()` for server routes that need UI stream chunks with agent lifecycle events, approval requests, and tool progress. Step chunks are status summaries, and terminal `agent-run-finish` state is omitted unless `includeAgentRunFinish` is set on `toUIMessageStream`, `toUIMessageStreamResponse`, or `toUIAgentStreamResponse`. For untrusted clients, pass `projection: "public"` to reduce approvals, drop provider data, and hide internal errors; see [server-side chat](./SERVER_CHAT.md).
 
 ## Sessions
 
-`Agent` runs are single-run primitives. For multi-turn applications, use `Runner + SessionService` from `@zhivex-ai/sdk`. The [session recipes](./reference/AGENTS.md#runner-and-sessions) contain the complete two-turn example, storage choices, schema migration and revision semantics. Use Postgres sessions for production serverless deployments.
+`Agent` runs are single-run primitives. For multi-turn applications, use `Runner + SessionService` from `@zhivex-ai/sdk`. The [session recipes](./reference/AGENTS.md#runner-and-sessions) contain the complete two-turn example, storage choices, schema migration and revision semantics. Use Postgres sessions for production serverless deployments. `createChatHandler()` exposes a Runner as a chat endpoint; see [server-side chat](./SERVER_CHAT.md).
 
 ## Multi-Agent Patterns
 
