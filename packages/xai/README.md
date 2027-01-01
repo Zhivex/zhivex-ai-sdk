@@ -1,6 +1,6 @@
 # @zhivex-ai/xai
 
-xAI Grok adapter for Zhivex AI SDK. It uses the xAI Responses API by default and supports Chat Completions as an explicit compatibility mode for models that still accept it. `grok-4.7` is Responses-only.
+xAI Grok adapter for Zhivex AI SDK. It uses the xAI Responses API by default and supports Chat Completions as an explicit compatibility mode for models that still accept it. `grok-5-beta` and `grok-4.7` require Responses.
 
 ## Install
 
@@ -32,7 +32,29 @@ const result = await generateText({
 console.log(result.text);
 ```
 
-The adapter defaults to `https://api.x.ai/v1` and reads `XAI_API_KEY` when no API key is passed explicitly.
+The adapter reads `XAI_API_KEY` when no API key is passed explicitly. The default endpoint is `https://api.x.ai/v1` except for Grok 5 Beta.
+
+## Grok 5 Beta
+
+[Access](https://docs.grok.com/developers/grok-5-beta) is limited to selected enterprise teams. Use the exact model ID `grok-5-beta`. The adapter sends it to `https://api.grok.com/v1/responses` by default, respects a custom `baseURL`, and rejects `region: "us"` and Chat Completions.
+
+```ts
+import { generateText } from "@zhivex-ai/core";
+import { createXAI } from "@zhivex-ai/xai";
+
+const xai = createXAI();
+const result = await generateText({
+  model: xai("grok-5-beta"),
+  prompt: "Review this retry policy for duplicate writes.",
+  reasoning: { effort: "max" }
+});
+
+console.log(result.text);
+```
+
+Reasoning is always active. Choose `low`, `medium` (the provider default), `high`, or `max`. The model accepts text and images, supports structured output, function calls, Web Search, X Search, and code execution, and returns text. The adapter rejects multiple samples (`n > 1`), penalties, and stop sequences.
+
+The combined context window is 576,000 tokens. The default output budget is 128,000 tokens. `maxTokens` includes reasoning and function calls, so leave room for the answer. The provider exempts requests with server-side tools or file attachments from this cap. For stateless conversations, set `providerOptions: { store: false }` and carry over the returned messages with their encrypted reasoning parts.
 
 ## Supported Grok 4.7, 4.6, and 4.5 features
 

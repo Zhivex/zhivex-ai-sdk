@@ -9,7 +9,7 @@ export type { ModelCatalogProviderSnapshotMetadata } from "./catalog/fragment.js
 export const listDefaultModelCatalogFragments = (): ModelCatalogProviderSnapshotMetadata[] =>
   defaultModelCatalogFragments.map(snapshotMetadata);
 
-const snapshotVersion = "2026-12-31";
+const snapshotVersion = "2027-01-01";
 
 /**
  * Release-managed model inventory owned by @zhivex-ai/sdk.

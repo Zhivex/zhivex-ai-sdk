@@ -164,26 +164,29 @@ const isGrok43 = (modelId: string) => /^grok-4\.3(?:[-@]|$)/.test(normalizedMode
 const isGrok45 = (modelId: string) => /^grok-4\.5(?:[-@]|$)/.test(normalizedModelId(modelId));
 const isGrok46 = (modelId: string) => /^grok-4\.6(?:[-@]|$)/.test(normalizedModelId(modelId));
 const isGrok47 = (modelId: string) => /^grok-4\.7(?:[-@]|$)/.test(normalizedModelId(modelId));
+const isGrok5Beta = (modelId: string) => normalizedModelId(modelId) === "grok-5-beta";
 const isGrok420MultiAgent = (modelId: string) => /^grok-4\.20(?:-\d{4})?-multi-agent(?:[-@]|$)/.test(normalizedModelId(modelId));
 const isNonReasoningModel = (modelId: string) => /non-reasoning/.test(normalizedModelId(modelId));
 const isGrokXHighReasoning = (modelId: string) => isGrok46(modelId) || isGrok47(modelId);
-const isAlwaysReasoningModel = (modelId: string) => isGrok45(modelId) || isGrokXHighReasoning(modelId);
+const isAlwaysReasoningModel = (modelId: string) => isGrok5Beta(modelId) || isGrok45(modelId) || isGrokXHighReasoning(modelId);
+
+const reasoningEfforts = (modelId: string): ModelCapabilities["reasoningEfforts"] => {
+  if (isNonReasoningModel(modelId)) return undefined;
+  if (isGrok5Beta(modelId)) return ["low", "medium", "high", "max"];
+  if (isAlwaysReasoningModel(modelId) || isGrok420MultiAgent(modelId)) return ["low", "medium", "high", "xhigh"];
+  if (isGrok43(modelId)) return ["none", "low", "medium", "high", "xhigh"];
+  return ["none", "low", "medium", "high"];
+};
 
 const modelCapabilities = (modelId: string): ModelCapabilities => {
-  // The grok-4.7 model page and developer guide do not list file search.
+  // Neither the Grok 4.7 nor the Grok 5 Beta guide lists file search.
   // Collections search docs still show file_search on grok-4.7, so requests are not rejected.
-  const fileSearch = !isGrok47(modelId);
+  const fileSearch = !isGrok47(modelId) && !isGrok5Beta(modelId);
   return {
     ...baseCapabilities,
     fileSearch,
     reasoning: !isNonReasoningModel(modelId),
-    reasoningEfforts: isNonReasoningModel(modelId)
-      ? undefined
-      : isGrokXHighReasoning(modelId) || isGrok45(modelId) || isGrok420MultiAgent(modelId)
-        ? ["low", "medium", "high", "xhigh"]
-        : isGrok43(modelId)
-          ? ["none", "low", "medium", "high", "xhigh"]
-          : ["none", "low", "medium", "high"],
+    reasoningEfforts: reasoningEfforts(modelId),
     agentCapabilities: {
       ...baseCapabilities.agentCapabilities!,
       hostedFileSearch: fileSearch
@@ -243,7 +246,8 @@ const remapToolsForOpenAITransport = (tools: ToolSet | undefined): ToolSet | und
 
 const isUsRegionalEndpoint = (baseURL: string) => {
   try {
-    return new URL(baseURL).hostname === "us.api.x.ai";
+    const { hostname } = new URL(baseURL);
+    return hostname === "us.api.x.ai" || hostname === "us.api.grok.com";
   } catch {
     return false;
   }
@@ -252,7 +256,7 @@ const isUsRegionalEndpoint = (baseURL: string) => {
 const validateXAIInput = (modelId: string, input: ModelGenerateInput<XAILanguageModelOptions>, baseURL: string) => {
   if (isUsRegionalEndpoint(baseURL) && !isGrok46(modelId) && !isGrok47(modelId)) {
     throw new UnsupportedFeatureError(
-      `Provider "xai" US regional endpoint currently serves grok-4.7 and grok-4.6 only. Model "${modelId}" is not available at https://us.api.x.ai/v1.`
+      `Provider "xai" US regional endpoint currently serves grok-4.7 and grok-4.6 only. Model "${modelId}" is not available there.`
     );
   }
   const reasoning = input.reasoning;
@@ -271,19 +275,27 @@ const validateXAIInput = (modelId: string, input: ModelGenerateInput<XAILanguage
     throw new UnsupportedFeatureError(`Provider "xai" model "${modelId}" does not support reasoning.`);
   }
 
-  const effort = reasoning?.effort;
-  const supportedEfforts = modelCapabilities(modelId).reasoningEfforts;
-  if (effort && supportedEfforts && !supportedEfforts.includes(effort)) {
+  const providerOptions = input.providerOptions;
+  const rawReasoning = providerOptions?.reasoning;
+  const betaEffort = isGrok5Beta(modelId) && rawReasoning && typeof rawReasoning === "object" && "effort" in rawReasoning
+    ? rawReasoning.effort
+    : undefined;
+  const effort = reasoning?.effort ?? betaEffort;
+  const supportedEfforts = reasoningEfforts(modelId);
+  if (effort !== undefined && supportedEfforts && !supportedEfforts.some(value => value === effort)) {
     throw new UnsupportedFeatureError(
       `Provider "xai" model "${modelId}" does not support reasoning effort "${effort}". Supported efforts: ${supportedEfforts.join(", ")}.`
     );
   }
 
-  const providerOptions = input.providerOptions;
-  if (isGrok47(modelId) && providerOptions?.apiMode === "chat") {
+  if ((isGrok47(modelId) || isGrok5Beta(modelId)) && providerOptions?.apiMode !== undefined && providerOptions.apiMode !== "responses") {
+    const guide = isGrok5Beta(modelId) ? "https://docs.grok.com/developers/grok-5-beta" : "https://docs.x.ai/developers/grok-4-7";
     throw new UnsupportedFeatureError(
-      `Provider "xai" model "${modelId}" accepts the Responses API only. Omit apiMode or set it to "responses". See https://docs.x.ai/developers/grok-4-7.`
+      `Provider "xai" model "${modelId}" accepts the Responses API only. Omit apiMode or set it to "responses". See ${guide}.`
     );
+  }
+  if (isGrok5Beta(modelId) && providerOptions?.n !== undefined && providerOptions.n !== 1) {
+    throw new UnsupportedFeatureError(`Provider "xai" model "${modelId}" only supports a single sample (n = 1).`);
   }
   if (
     providerOptions?.apiMode === "chat" &&
@@ -688,12 +700,15 @@ export const createXAI = (
       ([key]) => !["authorization", "content-type", "content-length", "host", "connection", "transfer-encoding"].includes(key.toLowerCase())
     )
   );
-  const languageModel = (modelId: string) =>
-    new XAILanguageModel(modelId, createOpenAI({
-      apiKey, baseURL, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints,
+  const useGlobalDefault = options.baseURL === undefined && options.region !== "us";
+  const languageModel = (modelId: string) => {
+    const endpoint = useGlobalDefault && isGrok5Beta(modelId) ? "https://api.grok.com/v1" : baseURL;
+    return new XAILanguageModel(modelId, createOpenAI({
+      apiKey, baseURL: endpoint, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints,
       // This delegate implements the wire protocol; xAI owns model feature policy.
       modelCapabilities: { [modelId]: modelCapabilities(modelId) },
-    }).languageModel(modelId), defaultHeaders, baseURL);
+    }).languageModel(modelId), defaultHeaders, endpoint);
+  };
   const media = createXAIMedia({ apiKey, baseURL, fetcher, responseLimits: options.responseLimits });
 
   return createProviderAdapter({

@@ -130,7 +130,7 @@ Postgres gate, run `bun run test:integration:agents` as documented in
 | Provider | Required environment |
 | --- | --- |
 | `openai` | `OPENAI_API_KEY`; optional `OPENAI_INTEGRATION_MODEL` (defaults to `gpt-5.6-luna`) and `OPENAI_INTEGRATION_EMBEDDING_MODEL` |
-| `xai` | `XAI_API_KEY` |
+| `xai` | `XAI_API_KEY`. Set `XAI_INTEGRATION_MODEL=grok-5-beta` only for teams with beta access. The default stays `grok-4.6`. Leave `XAI_BASE_URL` unset for automatic global routing. |
 | `meta` | `MODEL_API_KEY`; optional `META_BASE_URL` and `META_INTEGRATION_MODEL`. Smoke defaults to `muse-ember-1.1` in Standard mode. |
 | `azure-openai` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` |
 | `anthropic` | `ANTHROPIC_API_KEY` |
