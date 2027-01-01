@@ -27,8 +27,12 @@ export interface McpDestinationPolicyOptions {
 
 const internalSuffixes = ["local", "internal", "localdomain", "intranet", "lan", "corp", "home", "home.arpa", "private"];
 
-const normalize = (hostname: string) =>
-  hostname.trim().toLowerCase().replace(/^\[/, "").replace(/\]$/, "").replace(/\.+$/, "");
+const normalize = (hostname: string) => {
+  const value = hostname.trim().toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
+  let end = value.length;
+  while (end > 0 && value[end - 1] === ".") end -= 1;
+  return value.slice(0, end);
+};
 
 const matchesDomain = (hostname: string, domain: string) => hostname === domain || hostname.endsWith(`.${domain}`);
 
@@ -43,7 +47,9 @@ const isLiteral = (hostname: string) => hostname.includes(":") || ipv4(hostname)
 /** Canonicalizes an IP literal through the URL parser, or returns undefined. */
 const canonicalAddress = (value: unknown): string | undefined => {
   if (typeof value !== "string") return undefined;
-  const address = normalize(value).replace(/%.*$/, "");
+  const normalized = normalize(value);
+  const zone = normalized.indexOf("%");
+  const address = zone === -1 ? normalized : normalized.slice(0, zone);
   if (!isLiteral(address) || /[^0-9a-f:.]/.test(address)) return undefined;
   try {
     return normalize(new URL(`https://${address.includes(":") ? `[${address}]` : address}`).hostname);

@@ -298,11 +298,20 @@ export const toUIRunnerStreamResponse = (
   const { messageId: requestedId, includeAgentRunFinish, projection, ...responseInit } = init;
   const publicProjection = resolvePublicProjection(projection);
   const messageId = publicProjection ? requestedId ?? createSecureId("msg") : requestedId;
+  let lastError: unknown;
+  const events = publicProjection
+    ? (async function* () {
+        for await (const event of source.eventStream) {
+          if (event.type === "error") lastError = event.error;
+          yield event;
+        }
+      })()
+    : source.eventStream;
   const uiStream = (async function* (): AsyncGenerator<UIMessageChunk> {
     let hasStreamError = false;
     let streamError: unknown;
     try {
-      for await (const chunk of toUIMessageStream(source.eventStream, {
+      for await (const chunk of toUIMessageStream(events, {
         messageId,
         includeAgentRunFinish: includeAgentRunFinish ?? false
       })) {
@@ -326,7 +335,7 @@ export const toUIRunnerStreamResponse = (
   })();
 
   return toUIMessageStreamResponse(
-    publicProjection ? projectChunks(uiStream, publicProjection, messageId!) : uiStream,
+    publicProjection ? projectChunks(uiStream, publicProjection, messageId!, () => lastError) : uiStream,
     responseInit
   );
 };

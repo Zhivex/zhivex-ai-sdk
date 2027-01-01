@@ -191,15 +191,13 @@ describe("createChatHandler", () => {
     await vi.waitFor(async () => expect((await handler(post(say("again", { sessionId: "s" })))).status).toBe(202));
   });
 
-  it("supports a deferred custom response", async () => {
+  it("rejects a custom response that starts after returning", async () => {
     let start!: (signal?: AbortSignal) => AsyncIterable<UIMessageChunk>;
     const { handler, seen } = setup([], { respond: (context) => { start = context.start; return new Response(null); } });
     await handler(post(say("hi")));
     expect(seen).toHaveLength(0);
-    const chunks: UIMessageChunk[] = [];
-    for await (const chunk of start()) chunks.push(chunk);
-    expect(finish(chunks).status).toBe("completed");
     expect(() => start()).toThrow(/already started/);
+    expect(seen).toHaveLength(0);
   });
 
   it("aborts the run when the client cancels", async () => {

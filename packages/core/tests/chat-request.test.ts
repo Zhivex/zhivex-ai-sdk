@@ -195,5 +195,11 @@ describe("public UI projection", () => {
     const text = await toUIRunnerStreamResponse(runner, { projection: "public" }).text();
     expect(text).toContain("The request could not be completed.");
     expect(text).not.toMatch(/hidden|internal/);
+    const failure = new Error("quota");
+    const emitted = { eventStream: events([{ type: "error", error: failure }]), collect: async () => { throw failure; } } as unknown as RunnerStreamResult;
+    const custom = await toUIRunnerStreamResponse(emitted, {
+      projection: { errorMessage: (error) => error === failure ? "Quota exceeded." : undefined }
+    }).text();
+    expect(custom).toContain("Quota exceeded.");
   });
 });

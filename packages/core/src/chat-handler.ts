@@ -49,9 +49,9 @@ export type ChatHandlerRunOptions<TModel extends LanguageModel = LanguageModel> 
 
 export interface ChatHandlerResponseContext extends ChatHandlerContext {
   /**
-   * Starts the run once and returns its UI chunks. Nothing runs until it is
-   * called. The session is persisted even if the consumer stops reading.
-   * Abort `signal` to stop the run.
+   * Starts the run once and returns its UI chunks. Call it before `respond`
+   * returns; nothing runs otherwise. The session is persisted even if the
+   * consumer stops reading. Abort `signal` to stop the run.
    */
   start(signal?: AbortSignal): AsyncIterable<UIMessageChunk>;
 }
@@ -270,11 +270,7 @@ export const createChatHandler = <TModel extends LanguageModel = LanguageModel>(
       const lockKey = JSON.stringify([userId, sessionId]);
       if (activeSessions.has(lockKey)) throw new ChatRequestError("Another request is active for this session.", "SESSION_BUSY");
       activeSessions.add(lockKey);
-      let held = true;
-      const unlock = () => {
-        if (held) activeSessions.delete(lockKey);
-        held = false;
-      };
+      const unlock = () => { activeSessions.delete(lockKey); };
       release = unlock;
 
       const session = body.sessionId ? await runner.loadSession({ userId, sessionId }) : undefined;
@@ -290,7 +286,7 @@ export const createChatHandler = <TModel extends LanguageModel = LanguageModel>(
 
       let started = false;
       const begin = (signal: AbortSignal | undefined) => {
-        if (started) throw new ConflictError("This chat request has already started.");
+        if (started) throw new ConflictError("This chat request has already started or its response was returned.");
         started = true;
         const abort = createMergedAbortSignal(signal, prepared.abortSignal as AbortSignal | undefined);
         const input = {
@@ -313,22 +309,12 @@ export const createChatHandler = <TModel extends LanguageModel = LanguageModel>(
       };
 
       if (options.respond) {
-        const start = (signal?: AbortSignal) => {
-          if (!started && !held) {
-            // A lazy consumer claims the session again when it starts reading.
-            if (activeSessions.has(lockKey)) throw new ChatRequestError("Another request is active for this session.", "SESSION_BUSY");
-            activeSessions.add(lockKey);
-            held = true;
-          }
-          return begin(signal).chunks;
-        };
         try {
-          return await options.respond({ ...context, start });
-        } catch (error) {
-          started = true;
-          throw error;
+          return await options.respond({ ...context, start: (signal) => begin(signal).chunks });
         } finally {
-          if (!started) release();
+          // The validated snapshot is only trustworthy while the lock is held.
+          started = true;
+          if (!running) unlock();
         }
       }
 
