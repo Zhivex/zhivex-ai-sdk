@@ -12,6 +12,8 @@ bun add @zhivex-ai/sdk @zhivex-ai/openai
 
 Install only the provider packages your application uses. Install `@zhivex-ai/sdk` from the npm `latest` tag, or pin an exact version. The `next` dist-tag can lag `latest`, so it does not track the newest stable release. Use a provider prerelease only when that provider was published in the same prerelease and the tag is newer than `latest`.
 
+Authenticated WebSockets work out of the box on Node.js and Bun. If you use Vertex gRPC prediction streams, also install `@google-cloud/aiplatform@^7.10.1`.
+
 ## Quick Start
 
 ```ts

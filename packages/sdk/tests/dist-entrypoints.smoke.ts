@@ -9,6 +9,10 @@ import * as runtime from "@zhivex-ai/sdk/runtime";
 import * as ui from "@zhivex-ai/sdk/ui";
 import * as workflows from "@zhivex-ai/sdk/workflows";
 
+const rawSchema = { type: "object", properties: { id: { type: "integer" } }, required: ["id"] };
+const lookup = sdk.tool({ name: "lookup", inputSchema: sdk.jsonSchema(rawSchema), execute: () => null });
+assert.deepEqual(lookup.schema.jsonSchema, rawSchema);
+assert.equal(lookup.schema.safeParse({ id: "bad" }).success, false);
 assert.equal(typeof sdk.generateText, "function");
 assert.equal(typeof beta.createMergedAbortSignal, "function");
 assert.equal(typeof beta.createModelResolver, "function");

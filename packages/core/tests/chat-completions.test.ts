@@ -55,6 +55,7 @@ describe("hosted Chat Completions transport", () => {
     expect(body.messages[2]).toEqual({ role: "tool", tool_call_id: "call-1", content: '{"found":true}' });
     expect(body.tool_choice.function.name).toBe("lookup");
     expect(body.response_format.type).toBe("json_schema");
+    expect(body.response_format.json_schema.schema).toEqual(z.toJSONSchema(z.object({ ok: z.boolean() })));
     expect(result.messages![0].parts[1]).toMatchObject({ provider: "host", data: { reasoningContent: "trace" } });
     expect(result.usage).toMatchObject({ inputTokens: 5, reasoningTokens: 2 });
   });

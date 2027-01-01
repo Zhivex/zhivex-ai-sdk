@@ -82,6 +82,8 @@ console.log(createAgentRunLedger(result.state));
 
 Server runtimes only: Node.js, Bun, route handlers, or workers. Browser clients call your backend. Bedrock requires Node.js 20+, and Vertex requires Node.js 22+. See [SUPPORT.md](./SUPPORT.md).
 
+The base installation includes authenticated WebSockets for Node.js and Bun. Only [Vertex gRPC prediction streams](./packages/vertex/README.md) require the extra Google client. Install it with `npm install '@google-cloud/aiplatform@^7.10.1'` if you use those streams.
+
 ## Why Zhivex
 
 1. **Configurable governance.** Use `applySafetyPolicyToAgent` to enable the production preset. Add an approval queue with `createAgentApprovalQueue` (stable), audit records with `createAgentAuditRecord` (beta), or an egress allowlist with `createEgressPolicy` (experimental). See the [Governance kit](./docs/GOVERNANCE.md).

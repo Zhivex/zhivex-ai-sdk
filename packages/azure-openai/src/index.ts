@@ -1,4 +1,4 @@
-import { toJSONSchema, z } from "zod";
+import { z } from "zod";
 import {
   capabilities,
   groundedCapabilities,
@@ -32,6 +32,7 @@ import {
   encodeAudioFrame,
   encodeMediaFrame,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   isHostedToolDefinition,
   normalizeFinishReason,
   streamSSE,
@@ -69,16 +70,6 @@ import {
   type TranscriptionModel,
   type TranscriptionResult
 } from "@zhivex-ai/core/provider";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 export interface AzureOpenAIDeploymentConfig {
   /**
@@ -646,7 +637,7 @@ const mapTools = (input: ModelGenerateInput["tools"]) =>
             function: {
               name: tool.name,
               description: tool.description,
-              parameters: toolInputSchema(tool.schema)
+              parameters: toolInputJsonSchema(tool.schema)
             }
           };
         }
@@ -680,7 +671,7 @@ const mapResponsesTools = (input: ModelGenerateInput["tools"]) =>
             type: "function",
             name: tool.name,
             description: tool.description,
-            parameters: toolInputSchema(tool.schema)
+            parameters: toolInputJsonSchema(tool.schema)
           };
         }
 
@@ -902,7 +893,7 @@ const mapStructuredOutput = (input: ModelGenerateInput) => {
     json_schema: {
       name: input.structuredOutput.name ?? "response",
       strict: true,
-      schema: toJSONSchema(input.structuredOutput.schema)
+      schema: toolInputJsonSchema(input.structuredOutput.schema)
     }
   };
 };
@@ -917,7 +908,7 @@ const mapResponsesStructuredOutput = (input: ModelGenerateInput) => {
       type: "json_schema",
       name: input.structuredOutput.name ?? "response",
       strict: true,
-      schema: toJSONSchema(input.structuredOutput.schema)
+      schema: toolInputJsonSchema(input.structuredOutput.schema)
     }
   };
 };

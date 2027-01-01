@@ -1,5 +1,5 @@
 import { withManualRedirect } from "./manual-redirect.js";
-import { z, toJSONSchema } from "zod";
+import { z } from "zod";
 
 import {
   ConfigurationError,
@@ -9,6 +9,7 @@ import {
   assertTrustedEndpoint,
   createProviderAdapter,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   createMergedAbortSignal,
   normalizeFinishReason,
   openAICompatibleJsonHeaders,
@@ -33,16 +34,6 @@ import {
   type StreamEvent,
   type ToolSet
 } from "@zhivex-ai/core/provider";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 export interface KimiProviderOptions {
   apiKey?: string;
@@ -208,7 +199,7 @@ const kimiToolMetadata = (definition: { formulaUri: string; parameters?: JsonVal
 });
 
 const kimiFormulaToolSchema = (toolDefinition: { metadata?: Record<string, JsonValue>; schema: z.ZodTypeAny }) =>
-  toolDefinition.metadata?.["kimi.tool_schema"] ?? toolInputSchema(toolDefinition.schema);
+  toolDefinition.metadata?.["kimi.tool_schema"] ?? toolInputJsonSchema(toolDefinition.schema);
 
 const resolveFormulaConfig = (options: KimiFormulaToolOptions) => {
   const apiKey = options.apiKey ?? process.env.KIMI_API_KEY ?? process.env.MOONSHOT_API_KEY;
@@ -449,7 +440,7 @@ const mapStructuredOutput = (input: ModelGenerateInput) => {
     json_schema: {
       name: input.structuredOutput.name ?? "response",
       strict: true,
-      schema: toJSONSchema(input.structuredOutput.schema)
+      schema: toolInputJsonSchema(input.structuredOutput.schema)
     }
   };
 };

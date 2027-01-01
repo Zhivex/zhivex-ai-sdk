@@ -1,5 +1,4 @@
-import { toJSONSchema } from "zod";
-import { UnsupportedFeatureError, isHostedToolDefinition } from "@zhivex-ai/core/provider";
+import { UnsupportedFeatureError, isHostedToolDefinition, toolInputJsonSchema } from "@zhivex-ai/core/provider";
 import type { ModelCapabilities, ModelGenerateInput, ModelMessage } from "@zhivex-ai/core/contracts";
 import {
   GEMINI_4_NEON, GEMINI_HELIUM, heliumThinkingLevels, neonThinkingLevels,
@@ -280,7 +279,7 @@ export const generationConfig = (modelId: string, input: ModelGenerateInput) => 
   ...(input.structuredOutput?.mode === "native"
     ? {
         responseMimeType: "application/json",
-        responseSchema: toGeminiSchema(toJSONSchema(input.structuredOutput.schema))
+        responseSchema: toGeminiSchema(toolInputJsonSchema(input.structuredOutput.schema))
       }
     : {})
 });
