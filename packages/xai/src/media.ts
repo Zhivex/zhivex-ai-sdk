@@ -598,7 +598,7 @@ export class XAITranscriptionModel implements TranscriptionModel<XAITranscriptio
     } else {
       const bytes = bytesFromAudio(input.audio);
       const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      form.set("file", new File([copy], input.audio.filename ?? "audio", { type: input.audio.mediaType }));
+      form.set("file", new Blob([copy], { type: input.audio.mediaType }), input.audio.filename ?? "audio");
     }
     const { signal, cleanup } = withTimeoutSignal(input);
     try {

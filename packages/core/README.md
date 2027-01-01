@@ -17,7 +17,7 @@ inventory and all future snapshot updates live in `@zhivex-ai/sdk`.
 bun add @zhivex-ai/core @zhivex-ai/openai
 ```
 
-On Node.js and Bun, realtime connections with custom headers use the included `ws` transport. Connections without custom headers use the global `WebSocket`. You can supply a `realtimeConnectionFactory` to customize the transport.
+On Node.js and Bun, realtime connections with custom headers use the included `ws` transport. Connections without custom headers use the global `WebSocket`, or `ws` on Node.js 18 and 20, which have no global `WebSocket`. You can supply a `realtimeConnectionFactory` to customize the transport.
 
 ## Usage
 

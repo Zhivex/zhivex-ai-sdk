@@ -1,3 +1,4 @@
+import { getWebCrypto } from "#secure-id";
 import { z } from "zod";
 import { checkMcpDestination, McpHttpError, mcpPositiveInteger, readMcpJson, withMcpAbort, type McpAuthorizationChallenge, type McpDestinationPolicy } from "./mcp-http-common.js";
 import type { McpHttpAuthProvider } from "./mcp-http-common.js";
@@ -120,9 +121,10 @@ export function createMcpOAuthProvider(options: McpOAuthOptions): McpOAuthProvid
     async beginAuthorization(input = {}) {
       return withMcpAbort(async signal => {
       const endpoints = await discover(signal, input.wwwAuthenticate, input.challenge);
-      const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
-      const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-      const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+      const webCrypto = getWebCrypto();
+      const state = base64url(webCrypto.getRandomValues(new Uint8Array(32)));
+      const verifier = base64url(webCrypto.getRandomValues(new Uint8Array(32)));
+      const challenge = base64url(new Uint8Array(await webCrypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
       signal.throwIfAborted();
       pending = { state, verifier, expiresAt: Date.now() + 10 * 60_000, generation };
       const url = new URL(endpoints.authorization_endpoint);

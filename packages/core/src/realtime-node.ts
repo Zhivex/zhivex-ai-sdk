@@ -230,3 +230,29 @@ export const openAuthenticatedWebSocketConnection: RealtimeConnectionFactory = a
 
   return connection;
 };
+
+/** Stands in for the global WebSocket on Node 18 and 20, so it keeps that transport's JSON-only contract. */
+export const openFallbackWebSocketConnection: RealtimeConnectionFactory = async (url, headers, options) => {
+  const connection = await openAuthenticatedWebSocketConnection(url, headers, options);
+  let closedByClient = false;
+  return {
+    sendJson: (payload) => connection.sendJson(payload),
+    async recvJson() {
+      if (closedByClient) return undefined;
+      let frame: unknown;
+      try {
+        frame = await connection.recvFrame!();
+      } catch (error) {
+        if (closedByClient) return undefined;
+        throw error;
+      }
+      if (closedByClient) return undefined;
+      // Some servers, including Gemini Live, send JSON in binary frames.
+      return frame instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(frame)) as unknown : frame;
+    },
+    close() {
+      closedByClient = true;
+      return connection.close();
+    }
+  };
+};

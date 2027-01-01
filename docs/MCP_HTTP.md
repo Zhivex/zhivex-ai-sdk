@@ -86,6 +86,10 @@ fetch implementation and isolate credential stores by tenant, issuer, resource
 and client. HTTPS is mandatory for network destinations; callback URIs additionally
 allow IP loopback HTTP. Dynamic client registration is outside this implementation.
 
+PKCE uses `webcrypto` from `node:crypto` on Node.js and Bun, including Node.js 18,
+where the global `crypto` object is absent. Browser and other runtimes use the
+global Web Crypto API.
+
 Refresh is singleflight within a provider instance, and callers can cancel their
 own wait. A refresh credential is removed from the host store before a potentially
 rotating exchange. If the response is lost or persistence fails, fresh authorization
@@ -110,12 +114,13 @@ The official MCP TypeScript SDK **1.32.0** is a pinned development dependency;
 it is not shipped as a runtime dependency of the SDK.
 
 ```sh
+bun run build
 bun run test:mcp:interop
 bun run smoke:packages:mcp
 ```
 
-The first command tests the official server in-process in JSON and SSE modes.
-The second builds and packs Core and SDK with Bun, installs the candidate tarballs
+`test:mcp:interop` needs a prior build and tests the official server in-process in
+JSON and SSE modes. `smoke:packages:mcp` builds and packs Core and SDK with Bun, installs the candidate tarballs
 in a temporary consumer, and runs both public entrypoints under Node and Bun
 against an actual loopback HTTPS server. TLS certificate verification stays enabled
 using a temporary private test CA. The fixture checks:

@@ -852,6 +852,12 @@ console.log("INSTALLED_REALTIME_LIVE_SMOKE_OK");
     execFileSync(runtime, [searchSourcesPath], { cwd: consumerDirectory, env: commandEnvironment, stdio: "inherit" });
   }
 
+  const node18CompatPath = join(consumerDirectory, "node18-compat-consumer.mjs");
+  writeFileSync(node18CompatPath, readFileSync(join(scriptDirectory, "../fixtures/node18-compat-consumer.mjs"), "utf8"));
+  for (const runtime of ["node", "bun"]) {
+    execFileSync(runtime, [node18CompatPath], { cwd: consumerDirectory, env: commandEnvironment, stdio: "inherit" });
+  }
+
   const metaUsagePath = join(consumerDirectory, "meta-usage.mjs");
   writeFileSync(metaUsagePath, readFileSync(join(scriptDirectory, "../fixtures/meta-usage-consumer.mjs"), "utf8"));
   for (const runtime of ["node", "bun"]) {

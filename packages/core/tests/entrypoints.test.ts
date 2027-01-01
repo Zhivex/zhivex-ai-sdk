@@ -236,7 +236,7 @@ describe("core public entrypoints", () => {
     });
   });
 
-  it.each(["contracts.ts", "runtime-entry.ts", "workflows-entry.ts", "ui-entry.ts"])(
+  it.each(["contracts.ts", "runtime-entry.ts", "workflows-entry.ts", "ui-entry.ts", "mcp-http.ts"])(
     "keeps %s free of transitive node built-in imports",
     async (entry) => {
       await expect(collectRuntimeDependencies(entry)).resolves.toBeInstanceOf(Set);
