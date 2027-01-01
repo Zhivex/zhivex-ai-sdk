@@ -94,7 +94,7 @@ const postgresMemoryClient = (): PostgresClientLike => {
       if ((text.includes("INSERT INTO zhivex_agent_runs_tool_journal") || text.includes("UPDATE zhivex_agent_runs_tool_journal")) && text.includes("EXISTS")) {
         const key = journalKey(String(params[0]), String(params[1]));
         const current = journal.get(key);
-        const expected = text.includes("revision =") ? Number(params[5]) : undefined;
+        const expected = text.includes("AND revision =") ? Number(params[5]) : undefined;
         const owner = String(params[params.length - 2]);
         const now = Number(params[params.length - 1]);
         const lease = leases.get(String(params[0]));
@@ -188,6 +188,14 @@ describe("external effect reconciliation", () => {
     await store.releaseLease!("run", "worker");
     const lost: AgentRunStore = { ...store, renewLease: () => undefined };
     await expect(reconcileAgentToolExecution({ store: lost, evidence, verifyEvidence: () => true })).rejects.toThrow("ownership");
+    await store.acquireLease!("run", { ownerId: "worker", ttlMs: 10000 });
+    const fresh = { runId: "run", toolCallId: "fresh", toolName: "mutate", idempotencyKey: "run:fresh", input: { operation_id: "op2" }, status: "running" as const, revision: 0, updatedAt: Date.now() };
+    await Promise.resolve().then(() => store.saveToolCall!(fresh, { leaseOwnerId: "worker" }));
+    expect((await store.loadToolCall!("run", "fresh"))?.toolCallId).toBe("fresh");
+    await store.releaseLease!("run", "worker");
+    await store.acquireLease!("run", { ownerId: "other", ttlMs: 10000 });
+    await expect(Promise.resolve().then(() => store.saveToolCall!({ ...fresh, toolCallId: "stale", idempotencyKey: "run:stale" }, { leaseOwnerId: "worker" }))).rejects.toThrow("ownership");
+    expect(await store.loadToolCall!("run", "stale")).toBeUndefined();
   });
   it("does not classify an ordinary recoverable tool error as indeterminate", async () => {
     const state = base();

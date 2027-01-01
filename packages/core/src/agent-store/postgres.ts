@@ -576,7 +576,8 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
         ? journalOptions?.expectedRevision === undefined
           ? await options.client.query<{ revision?: number | string }>(
             `INSERT INTO ${journalTableName} (run_key, tool_call_id, entry_json, revision, updated_at_ms)
-             VALUES ($1, $2, $3::jsonb, $4, $5)
+             SELECT $1, $2, $3::jsonb, $4, $5
+             WHERE EXISTS (SELECT 1 FROM ${leaseTableName} WHERE run_key = $1 AND owner_id = $6 AND expires_at_ms > $7)
              ON CONFLICT(run_key, tool_call_id) DO UPDATE SET
                entry_json = EXCLUDED.entry_json,
                revision = EXCLUDED.revision,
