@@ -1,10 +1,10 @@
 import { ConflictError, type AgentRunOutput, type LanguageModel } from "@zhivex-ai/core/generation";
 import { gatewayMessagesToModelMessages } from "./compat.js";
 import { validateGatewayMessages } from "./history.js";
-import { historyAbortSignal, type CreateRoute, type RouteContext } from "./route.js";
+import { guardPrepareStep, historyAbortSignal, resolveStreamBuffer, type CreateRoute, type RouteContext } from "./route.js";
 import {
   GatewayError, type GatewayAgentRequest, type GatewayAgentResponse, type GatewayAgentStreamResult,
-  type GatewayConfig, type GatewayModelTarget
+  type GatewayConfig, type GatewayModelTarget, type GatewayRequest
 } from "./types.js";
 
 const deferIterable = <T>(open: () => Promise<AsyncIterable<T>>): AsyncIterable<T> => ({
@@ -114,7 +114,7 @@ const agentHistoryStore = (store: GatewayAgentRequest["store"], context: RouteCo
 const createAgentMessages = (request: GatewayAgentRequest) =>
   request.messages ? gatewayMessagesToModelMessages(request.messages, undefined) : undefined;
 
-const createAgentRunInput = (request: GatewayAgentRequest) => {
+const createAgentRunInput = (request: GatewayAgentRequest, streamBuffer?: GatewayAgentRequest["streamBuffer"]) => {
   const source =
     request.prompt !== undefined
       ? { prompt: request.prompt }
@@ -137,7 +137,12 @@ const createAgentRunInput = (request: GatewayAgentRequest) => {
     toolExecution: request.toolExecution,
     toolApprovalPolicy: request.toolApprovalPolicy,
     maxSteps: request.maxSteps,
+    stopWhen: request.stopWhen,
+    prepareStep: guardPrepareStep(request.prepareStep),
+    redaction: request.redaction,
+    streamBuffer,
     temperature: request.temperature,
+    topP: request.topP,
     maxTokens: request.maxTokens,
     reasoning: request.reasoning,
     providerOptions: request.providerOptions,
@@ -219,9 +224,15 @@ export const createAgentOperations = (
   };
 
   const prepare = (input: GatewayAgentRequest, streaming: boolean) => {
+    if ((input as GatewayRequest).output !== undefined) {
+      throw new GatewayError('Agent requests do not accept "output". Set outputSchema on the configured agent.', false);
+    }
     const request = prepareAgentHistoryRequest(configuredAgentRequest(input));
     if (request.providerOptions) request.providerOptions = { ...request.providerOptions };
-    const route = createStandardRoute(request, {
+    // Route selection sees inherited redaction so it can bypass the cache.
+    const routeRequest = request.redaction === undefined && request.agent?.redaction !== undefined
+      ? { ...request, redaction: request.agent.redaction } : request;
+    const route = createStandardRoute(routeRequest, {
       defaultIntent: "tool-heavy",
       extraRequiredCapabilities: streaming ? { streaming: true } : undefined,
       getSkipReason: (model) =>
@@ -260,7 +271,8 @@ export const createAgentOperations = (
       const { request, route } = prepare(input, true);
       const pending = loadGatewayAgents().then(({ createAgent, streamAgent: streamCoreAgent }) => {
         const agent = createAgent(gatewayAgentDefinition(request, route));
-        return streamCoreAgent(agent, createAgentRunInput(request));
+        return streamCoreAgent(agent, createAgentRunInput(request,
+          resolveStreamBuffer(config.streamBuffer, request.agent?.streamBuffer, request.streamBuffer)));
       });
       void pending.catch(() => undefined);
 

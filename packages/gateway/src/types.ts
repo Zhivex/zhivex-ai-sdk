@@ -16,26 +16,25 @@ import type {
   AgentSupportTier,
   AgentTelemetryObserver,
   GenerateObjectOutput,
+  GenerateTextOptions,
   GenerateTextOutput,
   JsonValue,
+  LanguageModel,
   ModelCatalog,
   ModelCostValuation,
   ModelMessage,
   ProviderAdapter,
-  ReasoningConfig,
   StreamObjectResult,
   StreamTextResult,
   StructuredOutputConfig,
   TokenUsage,
-  ToolApprovalPolicy,
-  ToolChoice,
-  ToolExecutionOptions,
   ToolSet
 } from "@zhivex-ai/core";
 import type { GatewayMetricsStore } from "./metrics.js";
 import type { GatewayCircuitBreaker } from "./circuit-breaker.js";
 import type { GatewayAdaptiveCandidate, GatewayAdaptiveRoutingPolicy, GatewayQualityProfile } from "./adaptive-routing.js";
 
+/** Built-in provider IDs keep autocompletion; custom IDs must be registered on the gateway. */
 export type GatewayProviderId =
   | "openai"
   | "xai"
@@ -51,7 +50,8 @@ export type GatewayProviderId =
   | "bedrock"
   | "ollama"
   | "azure-openai"
-  | "openrouter";
+  | "openrouter"
+  | (string & {});
 export type GatewayRoutingMode = "speed" | "balanced" | "quality";
 export type GatewayTaskIntent = "chat" | "reasoning" | "tool-heavy";
 export type GatewayUnknownCostPolicy = "reject" | "allow";
@@ -116,22 +116,51 @@ export interface GatewayDeployment {
   endpoint?: string;
 }
 
-export interface GatewayRequest {
+/** Core generation options the gateway forwards. Model selection, retries and egress stay with the gateway. */
+type GatewayGenerationOption =
+  | "temperature"
+  | "topP"
+  | "maxTokens"
+  | "tools"
+  | "toolChoice"
+  | "toolExecution"
+  | "toolApprovalPolicy"
+  | "maxSteps"
+  | "stopWhen"
+  | "prepareStep"
+  | "output"
+  | "redaction"
+  | "streamBuffer"
+  | "reasoning"
+  | "providerOptions"
+  | "abortSignal"
+  | "timeoutMs";
+
+type GatewayGenerationOptions = Pick<GenerateTextOptions<LanguageModel, any>, GatewayGenerationOption>;
+
+export interface GatewayRequest extends GatewayGenerationOptions {
   messages: GatewayInputMessage[];
   systemPrompt?: string;
-  temperature?: number;
-  maxTokens?: number;
   tools?: ToolSet;
-  toolChoice?: ToolChoice;
-  toolExecution?: ToolExecutionOptions;
   maxSteps?: number;
-  reasoning?: ReasoningConfig;
-  providerOptions?: Record<string, unknown>;
+  /**
+   * Per-step override of tools, tool choice, system or messages.
+   * Returning a different `model` is rejected; choose models through `primary` and `fallbacks`.
+   * Requests with this hook bypass the gateway cache.
+   */
+  prepareStep?: GatewayGenerationOptions["prepareStep"];
+  /** Requests with stop conditions bypass the gateway cache. */
+  stopWhen?: GatewayGenerationOptions["stopWhen"];
+  /** Requests with an approval policy bypass the gateway cache. */
+  toolApprovalPolicy?: GatewayGenerationOptions["toolApprovalPolicy"];
+  /** An active redaction policy bypasses the gateway cache. */
+  redaction?: GatewayGenerationOptions["redaction"];
+  /** Overrides individual fields of `GatewayConfig.streamBuffer` for this request. */
+  streamBuffer?: GatewayGenerationOptions["streamBuffer"];
   requiredCapabilities?: Partial<Record<"streaming" | "tools" | "structuredOutput" | "jsonMode" | "vision" | "reasoning", boolean>>;
   maxCostPer1kTokens?: number;
   routingMode?: GatewayRoutingMode;
   taskIntent?: GatewayTaskIntent;
-  abortSignal?: AbortSignal;
   /** Total operation deadline, including tools, retries and observers. */
   timeoutMs?: number;
   /** Trusted application budget scope; never accept directly from an untrusted client. */
@@ -144,7 +173,7 @@ export interface GatewayRequest {
   fallbacks?: GatewayModelTarget[];
 }
 
-export interface GatewayAgentRequest extends Omit<GatewayRequest, "messages" | "systemPrompt"> {
+export interface GatewayAgentRequest extends Omit<GatewayRequest, "messages" | "systemPrompt" | "output"> {
   /** Reuse a configured definition while routing its model through the existing Core loop. */
   agent?: AgentDefinition;
   context?: AgentRunInput["context"];
@@ -167,7 +196,6 @@ export interface GatewayAgentRequest extends Omit<GatewayRequest, "messages" | "
   memory?: AgentMemoryStore;
   onTelemetryEvent?: AgentTelemetryObserver;
   hookFailurePolicy?: AgentHookFailurePolicy;
-  toolApprovalPolicy?: ToolApprovalPolicy;
   policy?: AgentRunPolicy;
   requiredAgentCapabilities?: Partial<Omit<AgentCapabilities, "supportTier">> & {
     supportTier?: AgentSupportTier;
@@ -217,11 +245,15 @@ export interface GatewayResponse {
   steps: GenerateTextOutput["steps"];
   messages: GenerateTextOutput["messages"];
   toolResults: GenerateTextOutput["toolResults"];
+  /** Pending local approvals. Resume durable approvals through `runAgent()` or `streamAgent()`. */
+  approvalRequests?: GenerateTextOutput["approvalRequests"];
+  /** Present when the request set `output` and the call produced a terminal result. */
+  output?: GenerateTextOutput["output"];
 }
 
 export type GatewayObjectSchema = StructuredOutputConfig["schema"];
 
-export interface GatewayGenerateObjectRequest<TSchema extends GatewayObjectSchema> extends GatewayRequest {
+export interface GatewayGenerateObjectRequest<TSchema extends GatewayObjectSchema> extends Omit<GatewayRequest, "output"> {
   schema: TSchema;
   mode?: "auto" | "native" | "prompted";
   schemaName?: string;
@@ -319,6 +351,8 @@ export interface GatewayConfig {
   maxTotalAttempts?: number;
   attemptTimeoutMs?: number;
   attemptTimeoutsMs?: Partial<Record<GatewayProviderId, number>>;
+  /** Default replay and subscriber limits for text, object and agent streams. */
+  streamBuffer?: GatewayGenerationOptions["streamBuffer"];
   /** Maximum wait between provider stream events. Defaults to 60 seconds; set false to disable. */
   streamIdleTimeoutMs?: number | false;
   streamIdleTimeoutsMs?: Partial<Record<GatewayProviderId, number | false>>;

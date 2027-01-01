@@ -6,9 +6,9 @@ import { GatewayCircuitOpenError } from "./circuit-breaker.js";
 import { createRouteDecision } from "./compat.js";
 import { validateGatewayMessages } from "./history.js";
 import { catalogRoutingRate, validateRoutingPolicy } from "./routing-policy.js";
-import { sameTarget, targetKey } from "./target.js";
+import { isCustomProviderId, sameTarget, targetKey } from "./target.js";
 import {
-  abortReason, boundedInteger, createAttempt, estimateTokens, getInputText, historySkipReason,
+  abortReason, boundedInteger, bypassesCache, createAttempt, estimateTokens, getInputText, historySkipReason,
   modelForCall, redactSensitiveErrorMessage, requestHasImages, requestHasToolHistory, supportsReasoning,
   type RouteCandidate, type RouteContext, type RouteOptions, type RouteRequest, type RouteRequiredCapabilities
 } from "./route.js";
@@ -105,12 +105,18 @@ const getObserverTimeoutMs = (config: GatewayConfig) => {
   return timeoutMs;
 };
 
-const validateTarget = (providers: ReadonlySet<GatewayProviderId>, target: GatewayModelTarget, label: string) => {
+const isRegisteredCustomProvider = (config: GatewayConfig, provider: string) =>
+  isCustomProviderId(provider) && (
+    (config.adapters != null && Object.prototype.hasOwnProperty.call(config.adapters, provider) && config.adapters[provider] != null) ||
+    Object.values(config.deployments ?? {}).some(deployment => deployment?.provider === provider)
+  );
+
+const validateTarget = (providers: ReadonlySet<GatewayProviderId>, config: GatewayConfig, target: GatewayModelTarget, label: string) => {
   if (
     !target ||
     typeof target !== "object" ||
     typeof target.provider !== "string" ||
-    !providers.has(target.provider as GatewayProviderId)
+    !(providers.has(target.provider) || isRegisteredCustomProvider(config, target.provider))
   ) {
     throw new GatewayError(`${label} contains an unsupported provider.`, false);
   }
@@ -145,9 +151,9 @@ const validateRouteRequest = (providers: ReadonlySet<GatewayProviderId>, config:
   for (const target of [request.primary, ...fallbacks]) {
     if (target.deploymentId !== undefined && (typeof target.deploymentId !== "string" || !/^[a-zA-Z0-9_.-]{1,128}$/.test(target.deploymentId))) throw new GatewayError("Invalid deploymentId.", false);
   }
-  validateTarget(providers, request.primary, "Gateway primary target");
+  validateTarget(providers, config, request.primary, "Gateway primary target");
   fallbacks.forEach((target, index) =>
-    validateTarget(providers, target, `Gateway fallback target at index ${index}`)
+    validateTarget(providers, config, target, `Gateway fallback target at index ${index}`)
   );
 
   if (
@@ -530,7 +536,8 @@ export const createRouter = (config: GatewayConfig, providers: ReadonlySet<Gatew
 
     const context: RouteContext = {
       budgetScope: request.budgetScope,
-      cacheScope: request.cacheScope,
+      cacheScope: bypassesCache(request) ? undefined : request.cacheScope,
+      preparedSteps: request.prepareStep !== undefined,
       inputText,
       toolHistory: requestHasToolHistory(request),
       attempts,

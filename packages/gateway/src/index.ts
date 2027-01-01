@@ -5,7 +5,8 @@ import { createRouter } from "./routing.js";
 import { createAgentOperations } from "./agent-routing.js";
 import { createRoutedLanguageModel } from "./routed-model.js";
 import {
-  estimateTokens, getInputText, historyAbortSignal, requestHasToolHistory, targetForResult, type CreateRoute
+  estimateTokens, getInputText, guardPrepareStep, historyAbortSignal, requestHasToolHistory, resolveStreamBuffer,
+  targetForResult, type CreateRoute, type RouteOptions
 } from "./route.js";
 import { gatewayMessagesToModelMessages } from "./compat.js";
 import {
@@ -96,9 +97,9 @@ const normalizeUsage = (
   };
 };
 
-const objectCapabilitySkipReason = <TSchema extends GatewayObjectSchema>(
+const objectCapabilitySkipReason = (
   model: LanguageModel,
-  request: GatewayGenerateObjectRequest<TSchema>
+  request: { mode?: GatewayGenerateObjectRequest<GatewayObjectSchema>["mode"] }
 ): string | undefined => {
   const mode = request.mode ?? "auto";
 
@@ -114,14 +115,29 @@ const objectCapabilitySkipReason = <TSchema extends GatewayObjectSchema>(
   return undefined;
 };
 
-const createTextOptions = (model: LanguageModel, request: GatewayRequest): GenerateTextOptions => ({
+const objectSkip = (request: { mode?: GatewayGenerateObjectRequest<GatewayObjectSchema>["mode"] }): RouteOptions["getSkipReason"] =>
+  (model) => {
+    const message = objectCapabilitySkipReason(model, request);
+    return message ? { reasonCode: "operation-skip", message } : undefined;
+  };
+
+const createTextOptions = (
+  model: LanguageModel, request: GatewayRequest, streamBuffer?: GatewayRequest["streamBuffer"]
+): GenerateTextOptions<LanguageModel, any> => ({
   model,
   messages: gatewayMessagesToModelMessages(request.messages, request.systemPrompt),
   tools: request.tools,
   toolChoice: request.toolChoice,
   toolExecution: request.toolExecution,
+  toolApprovalPolicy: request.toolApprovalPolicy,
   maxSteps: request.maxSteps,
+  stopWhen: request.stopWhen,
+  prepareStep: guardPrepareStep(request.prepareStep),
+  output: request.output,
+  redaction: request.redaction,
+  streamBuffer,
   temperature: request.temperature,
+  topP: request.topP,
   maxTokens: request.maxTokens,
   reasoning: request.reasoning,
   providerOptions: request.providerOptions,
@@ -177,11 +193,28 @@ export const createGateway = (config: GatewayConfig) => {
     return { context, model: createRoutedLanguageModel(config, executor, context) };
   };
 
+  const createTextRoute = (request: GatewayRequest, options: RouteOptions) => {
+    const output = request.output?.type === "object" ? request.output : undefined;
+    const route = createStandardRoute(request, output ? { ...options, getSkipReason: objectSkip(output) } : options);
+    if (output) route.context.autoObject = (output.mode ?? "auto") === "auto";
+    return route;
+  };
+  const createObjectRoute = <TSchema extends GatewayObjectSchema>(
+    request: GatewayGenerateObjectRequest<TSchema>, options: RouteOptions
+  ) => {
+    if ((request as GatewayRequest).output !== undefined) {
+      throw new GatewayError('Object requests use "schema". Pass "output" to generate() or streamText().', false);
+    }
+    const route = createStandardRoute(request, { ...options, getSkipReason: objectSkip(request) });
+    route.context.autoObject = (request.mode ?? "auto") === "auto";
+    return route;
+  };
+
   const gateway = {
     ...createAgentOperations(config, createStandardRoute, loadGatewayAgents),
 
     async generate(request: GatewayRequest): Promise<GatewayResponse> {
-      const route = createStandardRoute(request, { measureInputText: true });
+      const route = createTextRoute(request, { measureInputText: true });
       const result = await generateText(createTextOptions(route.model, request));
       return enrichTextResult(
         request,
@@ -195,11 +228,11 @@ export const createGateway = (config: GatewayConfig) => {
     },
 
     streamText(request: GatewayRequest): GatewayStreamTextResult {
-      const route = createStandardRoute(request, {
+      const route = createTextRoute(request, {
         measureInputText: true,
         extraRequiredCapabilities: { streaming: true }
       });
-      const streamResult = streamText(createTextOptions(route.model, request));
+      const streamResult = streamText(createTextOptions(route.model, request, resolveStreamBuffer(config.streamBuffer, request.streamBuffer)));
 
       return {
         eventStream: streamResult.eventStream,
@@ -222,14 +255,7 @@ export const createGateway = (config: GatewayConfig) => {
     async generateObject<TSchema extends GatewayObjectSchema>(
       request: GatewayGenerateObjectRequest<TSchema>
     ): Promise<GatewayObjectResponse<TSchema>> {
-      const route = createStandardRoute(request, {
-        measureInputText: true,
-        getSkipReason: (model) => {
-          const message = objectCapabilitySkipReason(model, request);
-          return message ? { reasonCode: "operation-skip", message } : undefined;
-        }
-      });
-      route.context.autoObject = (request.mode ?? "auto") === "auto";
+      const route = createObjectRoute(request, { measureInputText: true });
       const result = await generateObject({
         ...createTextOptions(route.model, request),
         schema: request.schema,
@@ -254,17 +280,12 @@ export const createGateway = (config: GatewayConfig) => {
     streamObject<TSchema extends GatewayObjectSchema>(
       request: GatewayGenerateObjectRequest<TSchema>
     ): GatewayStreamObjectResult<TSchema> {
-      const route = createStandardRoute(request, {
+      const route = createObjectRoute(request, {
         measureInputText: true,
-        extraRequiredCapabilities: { streaming: true },
-        getSkipReason: (model) => {
-          const message = objectCapabilitySkipReason(model, request);
-          return message ? { reasonCode: "operation-skip", message } : undefined;
-        }
+        extraRequiredCapabilities: { streaming: true }
       });
-      route.context.autoObject = (request.mode ?? "auto") === "auto";
       const streamResult = streamObject({
-        ...createTextOptions(route.model, request),
+        ...createTextOptions(route.model, request, resolveStreamBuffer(config.streamBuffer, request.streamBuffer)),
         schema: request.schema,
         mode: request.mode,
         schemaName: request.schemaName,
