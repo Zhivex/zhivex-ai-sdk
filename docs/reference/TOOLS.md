@@ -163,7 +163,7 @@ const result = await generateText({
 
 `qwen3.8-omni-flash` supports text/image/audio/video input and text-only output over both Chat Completions and Responses, with streaming and non-streaming generation. Audio/video can use Responses alongside hosted `web_search`; other hosted tools and audio output are rejected. Use `AudioPart` for audio and a `video/*` `FilePart` for video, in user messages. Hybrid reasoning and prompted structured output are supported. The SDK catalog records $0.15/M input, $0.47/M output, and $0.016/M implicit-cache input tokens. See the [Qwen Omni guide](../../packages/qwen/README.md#qwen38-omni-flash) for examples and the opt-in live test command.
 
-Qwen automatically selects between DashScope-compatible Responses and Chat Completions. Responses is used for hosted web search, web extraction, code interpreter, file search, remote MCP, image search, OCR file input, and response continuation; Chat is selected for structured output, audio/video input on earlier models, `maxTokens`, `reasoning.budgetTokens`, or `providerOptions.tool_stream`. You can force a compatible path with `providerOptions.apiMode`. Current catalog examples include production `qwen3.8-flash` and `qwen3.8-max` for standard Model Studio multimodal reasoning, the retired Token Plan compatibility ID `qwen3.8-max-preview`, `qwen3.7-plus`, `qwen3.7-max`, and `qwen-image-2.0-pro` for image generation. Production Qwen 3.8 Max/Flash models use either a regular Model Studio key with a compatible standard/workspace endpoint or a dedicated Token Plan key with the plan endpoint, support hybrid reasoning, image/video understanding, parallel tools, and structured output, and keep thinking enabled by default. Flash has a 1M-token context window, native JSON Schema output, and cataloged QwenCloud rates of $0.16/M input, $0.47/M output, and $0.016/M implicit-cache input tokens. Video is represented by a `FilePart` with a `video/*` MIME type and routed to Chat `video_url`; generic document files are rejected for these production models. Token Plan uses a dedicated `sk-sp-` key plus the exported `QWEN_TOKEN_PLAN_BASE_URL` (`https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`); the previous Singapore endpoint remains accepted explicitly for compatibility. Use `qwen3.8-max` or `qwen3.8-flash` for current plan traffic. QwenCloud redirects the retired preview ID to Max; the SDK preserves its legacy thinking-only restrictions and rejects pay-as-you-go/workspace endpoints for that ID before fetch. Token Plan terms restrict those credentials to interactive programming and agent tools. The default international endpoint uses `tongyi-embedding-vision-plus` for multimodal embeddings; `qwen3-vl-embedding` requires a Beijing workspace. Text reranking uses the DashScope-native endpoint so both the global international host and workspace-specific hosts work. Authenticated realtime sessions use a Node/Bun WebSocket transport by default.
+Qwen automatically selects between DashScope-compatible Responses and Chat Completions. Responses is used for hosted web search, web extraction, code interpreter, file search, remote MCP, image search, OCR file input, and response continuation; Chat handles [native structured output](./PROVIDERS.md#provider-compatibility), audio/video input on earlier models, `reasoning.budgetTokens` and `providerOptions.tool_stream`. Support for `maxTokens` on Responses varies by model. You can force a compatible path with `providerOptions.apiMode`. Current catalog examples include production `qwen3.8-flash` and `qwen3.8-max` for standard Model Studio multimodal reasoning, the retired Token Plan compatibility ID `qwen3.8-max-preview`, `qwen3.7-plus`, `qwen3.7-max`, and `qwen-image-2.0-pro` for image generation. Production Qwen 3.8 Max/Flash models use either a regular Model Studio key with a compatible standard/workspace endpoint or a dedicated Token Plan key with the plan endpoint, support hybrid reasoning, image/video understanding, parallel tools, and structured output, and keep thinking enabled by default. Flash has a 1M-token context window, native JSON Schema output, and cataloged QwenCloud rates of $0.16/M input, $0.47/M output, and $0.016/M implicit-cache input tokens. Video is represented by a `FilePart` with a `video/*` MIME type and routed to Chat `video_url`; generic document files are rejected for these production models. Token Plan uses a dedicated `sk-sp-` key plus the exported `QWEN_TOKEN_PLAN_BASE_URL` (`https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`); the previous Singapore endpoint remains accepted explicitly for compatibility. Use `qwen3.8-max` or `qwen3.8-flash` for current plan traffic. QwenCloud redirects the retired preview ID to Max; the SDK preserves its legacy thinking-only restrictions and rejects pay-as-you-go/workspace endpoints for that ID before fetch. Token Plan terms restrict those credentials to interactive programming and agent tools. The default international endpoint uses `tongyi-embedding-vision-plus` for multimodal embeddings; `qwen3-vl-embedding` requires a Beijing workspace. Text reranking uses the DashScope-native endpoint so both the global international host and workspace-specific hosts work. Authenticated realtime sessions use a Node/Bun WebSocket transport by default.
 
 ```ts
 import { generateText } from "@zhivex-ai/sdk";
@@ -201,6 +201,27 @@ const result = await generateText({
 
 console.log(result.text);
 ```
+
+## Tools with External Effects
+
+Set `externalEffects: true` on a tool that changes state outside the runtime, such as a payment or a write to another service. If `toolExecution.timeoutMs` expires or the call is cancelled after execution starts, or if the returned output cannot be recorded, the run stops with an error carrying `outcome: "unknown"`, `effectsPossible: true`, and `retryable: false`. `onError` is not called, the model receives no tool result, and an agent journal entry stays open for reconciliation. Errors thrown by `execute` before an interruption remain ordinary tool failures. When `execute` cannot tell whether the effect happened, throw an `Error` with the same three fields, for example `Object.assign(new Error("Charge outcome unknown", { cause }), { outcome: "unknown", effectsPossible: true, retryable: false })`. Triggered output guardrails still raise `GuardrailTriggeredError`. The `metadata["openai.responses_tool_type"] = "computer"` marker used by `openAIComputerTool` remains an alias for this behavior; `externalEffects` does not enable native computer execution.
+
+```ts
+import { tool } from "@zhivex-ai/sdk";
+import { z } from "zod";
+
+const charge = tool({
+  name: "charge",
+  description: "Charge a customer once",
+  externalEffects: true,
+  requiresApproval: true,
+  schema: z.object({ customerId: z.string(), amount: z.number().int().positive() }),
+  execute: async ({ customerId, amount }, context) =>
+    payments.charge({ customerId, amount }, { idempotencyKey: context?.idempotencyKey, signal: context?.abortSignal })
+});
+```
+
+`payments` is an application-owned client. Forward `context.idempotencyKey` and `context.abortSignal` to it. See [external effect reconciliation](../AGENTS.md#external-effect-reconciliation-beta) for resolving an interrupted agent tool call.
 
 ## MCP
 

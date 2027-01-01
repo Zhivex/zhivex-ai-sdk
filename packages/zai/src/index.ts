@@ -1,5 +1,4 @@
 import { withManualRedirect } from "./manual-redirect.js";
-import { toJSONSchema } from "zod";
 
 import {
   ConfigurationError,
@@ -10,6 +9,7 @@ import {
   assertTrustedEndpoint,
   createProviderAdapter,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   normalizeFinishReason,
   providerDataPart,
   openAICompatibleJsonHeaders,
@@ -29,16 +29,6 @@ import {
   type ModelMessage,
   type StreamEvent
 } from "@zhivex-ai/core/provider";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 export const ZAI_GENERAL_BASE_URL = "https://api.z.ai/api/paas/v4";
 export const ZAI_CODING_BASE_URL = "https://api.z.ai/api/coding/paas/v4";
@@ -272,7 +262,7 @@ const ensureJsonOutputInstruction = (
   if (responseFormat?.type !== "json_object") {
     return messages;
   }
-  const schema = structuredOutput?.mode === "native" ? JSON.stringify(toJSONSchema(structuredOutput.schema)) : undefined;
+  const schema = structuredOutput?.mode === "native" ? JSON.stringify(toolInputJsonSchema(structuredOutput.schema)) : undefined;
   if (!schema && messages.some((message) => /\bjson\b/i.test(textContentFromMessage(message)))) {
     return messages;
   }
@@ -315,7 +305,7 @@ const mapTools = (tools: ModelGenerateInput["tools"]) => {
       function: {
         name: tool.name,
         description: tool.description ?? tool.name,
-        parameters: toolInputSchema(tool.schema)
+        parameters: toolInputJsonSchema(tool.schema)
       }
     };
   });

@@ -1,5 +1,17 @@
 # @zhivex-ai/vertex
 
+## 1.7.0
+
+### Minor Changes
+
+- 916cf85: Support Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking, computer and browser toolsets, and streaming thinking titles. Opus 5.6 also accepts `speed: "fast"` on Google Cloud at premium rates.
+
+### Patch Changes
+
+- Updated dependencies [916cf85]
+  - @zhivex-ai/core@1.42.0
+  - @zhivex-ai/anthropic@0.17.0
+
 ## 1.6.0
 
 ### Minor Changes

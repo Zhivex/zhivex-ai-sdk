@@ -4,6 +4,7 @@ import { ConflictError, ValidationError } from "../errors.js";
 import type {
   AgentMemoryContext,
   AgentMemoryStore,
+  AgentRunLease,
   AgentRunPage,
   AgentRunState,
   AgentRunStore,
@@ -24,6 +25,8 @@ import {
   resolveScope,
   getRecordField,
   assertExpectedRevision,
+  assertLeaseOwner,
+  leaseFromRow,
   nextStoredState,
   listStates,
   validateLeaseOptions,
@@ -212,6 +215,9 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
     }
   };
 
+  const loadLease = (runId: string, scope?: AgentStoreScope): AgentRunLease | undefined =>
+    leaseFromRow(runId, loadLeaseStatement.get([physicalKey(runId, scope)]));
+
   const findByIdempotencyKey = (idempotencyKey: string, scope?: AgentStoreScope): AgentRunState | undefined => {
     const targetScope = resolveScope(options.scope, scope);
     for (const key of [dbKey(idempotencyKey, scope), legacyScopedKey(targetScope, idempotencyKey)]) {
@@ -225,6 +231,7 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
   };
 
   return {
+    reconciliationFencing: true,
     ...(history ? {
       checkpointBytes: (state: AgentRunState) => new TextEncoder().encode(JSON.stringify(historyCheckpoint(state))).byteLength,
       loadHistory: (runId: string, page: { field: "steps" | "toolResults" | "compactions"; offset?: number; limit?: number }, scope?: AgentStoreScope) =>
@@ -313,6 +320,7 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
       options.db.exec("BEGIN IMMEDIATE");
       try {
         const scope = resolveScope(options.scope, state.scope);
+        assertLeaseOwner(loadLease(state.runId, scope), saveOptions?.leaseOwnerId);
         const currentRow = loadStatement.get([physicalKey(state.runId, scope)]);
         const currentJson = getRecordField(currentRow, ["state_json", "stateJson"]);
         const current = typeof currentJson === "string"
@@ -461,6 +469,7 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
     saveToolCall(entry, journalOptions) {
       options.db.exec("BEGIN IMMEDIATE");
       try {
+        assertLeaseOwner(loadLease(entry.runId, entry.scope), journalOptions?.leaseOwnerId);
         const current = this.loadToolCall?.(entry.runId, entry.toolCallId, entry.scope) as AgentToolCallJournalEntry | undefined;
         assertJournalRevision(current, journalOptions?.expectedRevision);
         const scope = resolveScope(options.scope, entry.scope);

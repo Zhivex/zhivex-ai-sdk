@@ -1,11 +1,13 @@
 # December 2026 model support
 
-The December 20 SDK catalog includes 355 entries across 15 providers. Some entries retain historical lifecycle data. A model ID identifies a deployment on a particular host. Its capabilities, prices and account requirements can differ on another host.
+The December 30 SDK catalog includes 364 entries across 15 providers. Some entries retain historical lifecycle data. A model ID identifies a deployment on a particular host. Its capabilities, prices and account requirements can differ on another host.
 
 ## Choosing a route
 
 | Host | Model IDs | SDK entry point and limits |
 | --- | --- | --- |
+| [Anthropic](../../packages/anthropic/README.md#claude-opus-56-and-sonnet-56) and [Vertex](../../packages/vertex/README.md#claude-on-vertex) | `claude-opus-5-6`, `claude-sonnet-5-6` | Always-on adaptive thinking, default effort `medium`. Keep signed history intact. Only Vertex exposes Opus 5.6 fast mode here. |
+| [Bedrock](../../packages/bedrock/README.md) | `global.anthropic.claude-opus-5-6`, `global.anthropic.claude-sonnet-5-6` | Use Converse with adaptive reasoning and automatic tool choice. |
 | [MiniMax](../../packages/minimax/README.md) | `MiniMax-M4`, `MiniMax-M4-Highspeed` | `createMiniMax()` uses Chat Completions. Text, images, callable tools, streaming and reasoning. |
 | [Meta](../../packages/meta/README.md) | `muse-ember-1.1`, `muse-ember-1.0` | Standard mode through Chat Completions and Responses. Choose 1.1 for new work. |
 | Meta | `muse-image-2.0`, `muse-video-2.0` | `imageGenerationModel` and `videoGenerationModel`. Image edits use references. Video jobs are polled and downloaded as MP4. |
@@ -16,7 +18,7 @@ The December 20 SDK catalog includes 355 entries across 15 providers. Some entri
 | [Gemini](../../packages/gemini/README.md#gemini-helium) and [Vertex](../../packages/vertex/README.md#gemini-helium) | `gemini-helium` | Use `generateText` or `streamText` with `minimal`, `low`, `medium`, `high` (default) or `xhigh` reasoning. Vertex supports `global` and `us`. |
 | Gemini and Vertex | `gemini-nano-banana-3` | `imageGenerationModel` supports text prompts and reference images. On Vertex use the global endpoint. Set `providerOptions.generationConfig.imageConfig.background` to `"TRANSPARENT"` for PNG output. |
 | [Vertex](../../packages/vertex/README.md) | `gemini-4-carbon` | Low, medium or high thinking. Omit sampling overrides and explicit cache references. |
-| [Qwen](../../packages/qwen/README.md) | `qwen4-35b-a3b`, `qwen-audio-3.1-understanding` | Qwen4 uses Chat or Responses. Audio Understanding uses the native international endpoint by default or an explicit workspace. |
+| [Qwen](../../packages/qwen/README.md) | `qwen4-35b-a3b`, `qwen-audio-3.1-understanding`, `qwen-image-3.5` | [Image 3.5](../providers/qwen/QWEN_CLOUD_MEDIA.md#qwen-image-35) supports generation, iterative editing and transparent output. Qwen4 uses Chat or Responses. Audio Understanding uses the native international endpoint by default or an explicit workspace. |
 | [Azure OpenAI](../../packages/azure-openai/README.md) | `gpt-6.2-astra` | Pass the deployment ID. For a custom deployment name specify the base model and API mode explicitly. |
 | [Bedrock](../../packages/bedrock/README.md) | `us.zai.glm-5.4`, `global.zai.glm-5.4` | Converse maps low, high or max effort to additional request fields. |
 | [Ollama](../../packages/ollama/README.md) | `qwen4`, `qwen4:35b-a3b`, `deepseek-v4.1-flash:cloud`, `deepseek-v4.1-flash:1214-cloud` | Use the exact local or cloud tag. Account access is required for cloud inference. |
@@ -28,6 +30,7 @@ The following [OpenRouter](../../packages/openrouter/README.md) routes have expl
 
 | Route | Reasoning control | Native JSON schema |
 | --- | --- | --- |
+| `anthropic/claude-opus-5.6`, `anthropic/claude-sonnet-5.6` | low, medium, high, xhigh, max | Yes |
 | `openai/gpt-6.3-astra` | low, medium, high, xhigh, max | Yes |
 | `minimax/minimax-m4` | low, medium, high, xhigh, max | No |
 | `deepseek/deepseek-v4.1-flash-1214` | none, low, high, max | Yes |

@@ -13,10 +13,9 @@ import {
   type GenerateObjectOptions, type GenerateObjectOutput, type GenerateTextOptions, type GenerateTextOutput,
   type LanguageModel, type StreamObjectResult, type TokenUsage
 } from "@zhivex-ai/core/generation";
-import type { ZodTypeAny } from "zod";
 import {
   GatewayError, type GatewayAgentRequest, type GatewayAttempt, type GatewayConfig, type GatewayGenerateObjectRequest,
-  type GatewayModelTarget, type GatewayObjectResponse, type GatewayProviderId, type GatewayRequest, type GatewayResponse,
+  type GatewayModelTarget, type GatewayObjectResponse, type GatewayObjectSchema, type GatewayProviderId, type GatewayRequest, type GatewayResponse,
   type GatewayStreamObjectResult, type GatewayStreamTextResult
 } from "./types.js";
 
@@ -97,7 +96,7 @@ const normalizeUsage = (
   };
 };
 
-const objectCapabilitySkipReason = <TSchema extends ZodTypeAny>(
+const objectCapabilitySkipReason = <TSchema extends GatewayObjectSchema>(
   model: LanguageModel,
   request: GatewayGenerateObjectRequest<TSchema>
 ): string | undefined => {
@@ -147,7 +146,7 @@ const enrichTextResult = (
   routeDecision
 });
 
-const enrichObjectResult = <TSchema extends ZodTypeAny>(
+const enrichObjectResult = <TSchema extends GatewayObjectSchema>(
   request: GatewayRequest,
   target: GatewayModelTarget,
   attempts: GatewayAttempt[],
@@ -220,7 +219,7 @@ export const createGateway = (config: GatewayConfig) => {
       };
     },
 
-    async generateObject<TSchema extends ZodTypeAny>(
+    async generateObject<TSchema extends GatewayObjectSchema>(
       request: GatewayGenerateObjectRequest<TSchema>
     ): Promise<GatewayObjectResponse<TSchema>> {
       const route = createStandardRoute(request, {
@@ -252,7 +251,7 @@ export const createGateway = (config: GatewayConfig) => {
       );
     },
 
-    streamObject<TSchema extends ZodTypeAny>(
+    streamObject<TSchema extends GatewayObjectSchema>(
       request: GatewayGenerateObjectRequest<TSchema>
     ): GatewayStreamObjectResult<TSchema> {
       const route = createStandardRoute(request, {
@@ -353,10 +352,10 @@ export const createGateway = (config: GatewayConfig) => {
     flushObservers: router.flushObservers,
     diagnostics: () => ({ ...router.diagnostics(), ...executor.diagnostics() }),
     generate: (request: GatewayRequest) => managedCall(request, gateway.generate),
-    generateObject: <TSchema extends ZodTypeAny>(request: GatewayGenerateObjectRequest<TSchema>) => managedCall(request, gateway.generateObject<TSchema>),
+    generateObject: <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema>) => managedCall(request, gateway.generateObject<TSchema>),
     runAgent: (request: GatewayAgentRequest) => managedCall(request, gateway.runAgent),
     streamText: (request: GatewayRequest) => managedStream(request, gateway.streamText),
-    streamObject: <TSchema extends ZodTypeAny>(request: GatewayGenerateObjectRequest<TSchema>) => managedStream(request, gateway.streamObject<TSchema>),
+    streamObject: <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema>) => managedStream(request, gateway.streamObject<TSchema>),
     streamAgent: (request: GatewayAgentRequest) => managedStream(request, gateway.streamAgent)
   };
 };

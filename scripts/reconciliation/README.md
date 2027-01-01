@@ -1,6 +1,6 @@
 # SDK-TS external-effect reconciliation regression
 
-This fixture derives from ZHX-EXP-001 v0.3 A3/A4, baseline source
+This fixture tests approval recovery (A3) and external effects (A4) against baseline
 `6577e2aefc0d80ebf1e996a656508a766b508734`. The original experiment directory
 and baseline are unchanged. The synthetic order service uses SQLite WAL/FULL,
 holds the HTTP response after committing the mutation, and kills the Node worker

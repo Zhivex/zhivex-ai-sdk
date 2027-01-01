@@ -429,6 +429,22 @@ export interface ToolDefinition<
   name: string;
   /** Application assertion that this tool may overlap with other independent tools. */
   independent?: boolean;
+  /**
+   * Application assertion that executing this tool changes state outside the
+   * runtime, such as a payment or a write to another service.
+   *
+   * In the generation and agent loops, a timeout or cancellation after
+   * execution starts, or a failure while recording the returned output, stops
+   * the run with an unknown outcome (`outcome: "unknown"`,
+   * `effectsPossible: true`, `retryable: false`) and leaves any journal entry
+   * open for reconciliation. `execute` can report the same outcome by throwing
+   * an `Error` with those three fields; other errors it throws before an
+   * interruption remain ordinary tool failures. Live agents keep their usual cancellation
+   * behavior, which also leaves the journal entry open.
+   *
+   * `metadata["openai.responses_tool_type"] = "computer"` is a legacy alias.
+   */
+  externalEffects?: boolean;
   description?: string;
   schema: TSchema;
   metadata?: Record<string, JsonValue>;

@@ -22,12 +22,13 @@ const nativeTools = new Set([
 const vertexBetas = new Set(["computer-use-2025-01-24", "context-management-2025-06-27", "compact-2026-01-12"]);
 
 // Vertex's host contract is narrower than Anthropic's direct API.
-const assertVertexClaudeInput = (input: ModelGenerateInput) => {
+const assertVertexClaudeInput = (input: ModelGenerateInput, modelId: string) => {
   for (const tool of Object.values(input.tools ?? {})) if (!isCallableToolDefinition(tool)) {
     if ((tool.provider && !["vertex", "anthropic"].includes(tool.provider)) || !nativeTools.has(tool.type)) throw new UnsupportedFeatureError(`Claude on Vertex does not support native tool ${tool.type}.`);
   }
   const options = input.providerOptions ?? {};
   for (const key of ["speed", "fallbacks", "midConversationToolChanges", "mcp_servers", "container", "compaction", "anthropic_beta", "stream"]) {
+    if (key === "speed" && /^claude-opus-5-6(?:[-@]|$)/.test(modelId)) continue;
     if (options[key] !== undefined) {
       throw new UnsupportedFeatureError(`Claude on Vertex does not expose providerOptions.${key}.`);
     }
@@ -58,7 +59,15 @@ const validateWireRequest = (request: any, modelId: string) => {
 export const createVertexClaudeModel = (modelId: string, endpoint: string, fetcher: typeof globalThis.fetch) => {
   const claude52 = /^claude-(?:fable|mythos)-5-2(?:[-@]|$)/.test(modelId);
   const sonnet55 = /^claude-sonnet-5-5(?:[-@]|$)/.test(modelId);
-  const browserToolset = sonnet55 || /^claude-(?:opus-4-8|(?:opus|sonnet|fable|mythos)-5(?:-1)?)(?:@|$)/.test(modelId);
+  const claude56 = /^claude-(?:opus|sonnet)-5-6(?:[-@]|$)/.test(modelId);
+  const computerToolset = sonnet55 || claude52 || claude56;
+  const browserToolset = sonnet55 || claude56 || /^claude-(?:opus-4-8|(?:opus|sonnet|fable|mythos)-5(?:-1)?)(?:@|$)/.test(modelId);
+  const allowedBetas = new Set(vertexBetas);
+  if (computerToolset) {
+    allowedBetas.add("thinking-binding-controls-2026-08-01");
+    allowedBetas.add("thinking-display-updates-2026-08-18");
+  }
+  if (claude56) allowedBetas.add("thinking-display-titles-2026-12-01");
   const model = createAnthropicMessagesModel({
     modelId,
     provider: "vertex",
@@ -81,14 +90,14 @@ export const createVertexClaudeModel = (modelId: string, endpoint: string, fetch
     },
     transport: {
       async send(body, signal, withMcpToolset, withFilesApi, betas, userProfileId) {
-        if (withMcpToolset || withFilesApi || betas.some((beta) => !vertexBetas.has(beta) && !((sonnet55 || claude52) && ["thinking-binding-controls-2026-08-01", "thinking-display-updates-2026-08-18"].includes(beta)))) {
+        if (withMcpToolset || withFilesApi || betas.some(beta => !allowedBetas.has(beta))) {
           throw new UnsupportedFeatureError("Claude on Vertex does not expose this beta feature, remote MCP, or Files API IDs.");
         }
         const { model: _model, sessionId, ...request } = JSON.parse(body);
         if (sessionId !== undefined && (typeof sessionId !== "string" || !sessionId.trim() || /[\r\n]/.test(sessionId))) throw new ConfigurationError("Vertex Claude sessionId must be a nonempty single-line string.");
         validateWireRequest(request, modelId);
         if (!browserToolset && request.tools?.some((tool: any) => tool.type === "browser_toolset_20260801")) throw new UnsupportedFeatureError(`Vertex Claude model "${modelId}" does not support the browser toolset.`);
-        if (!sonnet55 && !claude52 && request.tools?.some((tool: any) => tool.type === "computer_toolset_20260801")) throw new UnsupportedFeatureError("The Vertex computer toolset is currently exposed for Claude Sonnet 5.5 and Fable/Mythos 5.2.");
+        if (!computerToolset && request.tools?.some((tool: any) => tool.type === "computer_toolset_20260801")) throw new UnsupportedFeatureError("The Vertex computer toolset is currently exposed for Claude Opus/Sonnet 5.6, Sonnet 5.5 and Fable/Mythos 5.2.");
         const betaFeatures = new Set(betas);
         if (request.context_management !== undefined) {
           const edits = request.context_management?.edits;
@@ -100,7 +109,7 @@ export const createVertexClaudeModel = (modelId: string, endpoint: string, fetch
             seen.add(edit.type);
             if (edit.type === "clear_thinking_20251015" && index !== 0) throw new ConfigurationError("Claude thinking clearing must precede other context edits.");
             if (edit.type === "compact_20260112") {
-              if (!sonnet55 && !/^claude-(?:(?:opus|sonnet)-4-[6-8]|(?:opus|sonnet|fable|mythos)-5(?:-1)?)(?:@|$)/.test(modelId)) throw new UnsupportedFeatureError(`Vertex Claude model "${modelId}" does not support automatic compaction.`);
+              if (!sonnet55 && !claude56 && !/^claude-(?:(?:opus|sonnet)-4-[6-8]|(?:opus|sonnet|fable|mythos)-5(?:-1)?)(?:@|$)/.test(modelId)) throw new UnsupportedFeatureError(`Vertex Claude model "${modelId}" does not support automatic compaction.`);
               if (edit.trigger !== undefined && (edit.trigger.type !== "input_tokens" || !Number.isInteger(edit.trigger.value) || edit.trigger.value < 50_000)) throw new ConfigurationError("Claude compaction trigger requires at least 50000 input tokens.");
               betaFeatures.add("compact-2026-01-12");
             } else betaFeatures.add("context-management-2025-06-27");
@@ -133,7 +142,7 @@ export const createVertexClaudeModel = (modelId: string, endpoint: string, fetch
     }
   });
   const validate = (input: ModelGenerateInput) => {
-    assertVertexClaudeInput(input);
+    assertVertexClaudeInput(input, modelId);
     if (!model.capabilities.structuredOutput && (input.structuredOutput?.mode === "native" || (input.providerOptions as AnthropicLanguageModelOptions | undefined)?.output_config?.format)) {
       throw new UnsupportedFeatureError(`Claude on Vertex model "${modelId}" does not support native structured output.`);
     }

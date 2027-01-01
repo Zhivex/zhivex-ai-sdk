@@ -1420,3 +1420,24 @@ describe("realtime helpers", () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 });
+
+it("keeps the original live claim when a duplicate arrives during initialization", async () => {
+  const store = createInMemoryAgentRunStore();
+  const started = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+  const connect = vi.fn(async () => { throw new Error("original connection reached"); });
+  const agent = {
+    store,
+    model: { provider: "test", modelId: "live-model", capabilities: liveCapabilities, connect },
+    memory: { load: async () => { started.resolve(); await ready.promise; return []; } }
+  };
+  const input = { runId: "live", idempotencyKey: "same", prompt: "go" };
+  const first = streamLiveAgent(agent, input);
+  await started.promise;
+  const claimed = await store.load(input.runId);
+  await expect(streamLiveAgent(agent, input).collect()).rejects.toThrow("already running");
+  expect(await store.load(input.runId)).toEqual(claimed);
+  ready.resolve();
+  await expect(first.collect()).rejects.toThrow("original connection reached");
+  expect(connect).toHaveBeenCalledOnce();
+});

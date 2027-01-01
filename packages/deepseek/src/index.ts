@@ -1,5 +1,4 @@
 import { withManualRedirect } from "./manual-redirect.js";
-import { toJSONSchema } from "zod";
 
 import {
   ConfigurationError,
@@ -9,6 +8,7 @@ import {
   assertTrustedEndpoint,
   createProviderAdapter,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   normalizeFinishReason,
   providerDataPart,
   openAICompatibleJsonHeaders,
@@ -30,16 +30,6 @@ import {
 } from "@zhivex-ai/core/provider";
 
 import { createDeepSeekClients, type DeepSeekClients } from "./clients.js";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 export * from "./clients.js";
 
@@ -289,7 +279,7 @@ const ensureJsonOutputInstruction = (
 
   const schema =
     structuredOutput?.mode === "native"
-      ? JSON.stringify(toJSONSchema(structuredOutput.schema))
+      ? JSON.stringify(toolInputJsonSchema(structuredOutput.schema))
       : undefined;
 
   if (!schema && messages.some((message) => /\bjson\b/i.test(textContent(message)))) {
@@ -516,7 +506,7 @@ const mapTools = (tools: ModelGenerateInput["tools"], strict: boolean) =>
             );
           }
 
-          const parameters = toolInputSchema(tool.schema);
+          const parameters = toolInputJsonSchema(tool.schema);
           if (strict) {
             assertDeepSeekStrictSchema(parameters, tool.name);
           }

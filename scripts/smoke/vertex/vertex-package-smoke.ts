@@ -27,7 +27,7 @@ if (versioned) {
   // Version only a disposable manifest cohort. Never change the working release state.
   execFileSync("git", ["init", "-q"], { cwd: sourceRoot });
   execFileSync("bun", [join(root, "node_modules/@changesets/cli/bin.js"), "version"], { cwd: sourceRoot, stdio: "pipe" });
-  for (const name of ["core", "sdk", "anthropic", "openai", "vertex"]) {
+  for (const name of ["core", "sdk", "anthropic", "gemini", "openai", "vertex"]) {
     cpSync(join(root, "packages", name, "dist"), join(sourceRoot, "packages", name, "dist"), { recursive: true });
     cpSync(join(root, "packages", name, "README.md"), join(sourceRoot, "packages", name, "README.md"));
   }
@@ -40,9 +40,14 @@ if (versioned) {
   const vertexManifest = JSON.parse(readFileSync(join(sourceRoot, "packages/vertex/package.json"), "utf8"));
   if (Bun.semver.satisfies(oldAnthropic, vertexManifest.dependencies["@zhivex-ai/anthropic"])) throw new Error("Versioned Vertex still permits Anthropic without browser toolset replay support.");
 }
-const dependencies: Record<string, string> = {};
+// This fixture exercises authenticated WebSockets and supplies the installed
+// consumer for vertex-grpc-transport-smoke.ts.
+const { devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+const dependencies: Record<string, string> = {
+  "@google-cloud/aiplatform": devDependencies["@google-cloud/aiplatform"]
+};
 const packages = new Map<string, { manifest: any; tarball: string }>();
-for (const name of ["core", "sdk", "anthropic", "openai", "vertex"]) {
+for (const name of ["core", "sdk", "anthropic", "gemini", "openai", "vertex"]) {
   const directory = join(sourceRoot, "packages", name);
   const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
   const tarball = join(packs, `${name}.tgz`);
@@ -53,7 +58,7 @@ for (const name of ["core", "sdk", "anthropic", "openai", "vertex"]) {
 // Pin the unreleased cohort: Bun otherwise resolves registry copies for transitive ranges.
 // --versioned additionally checks Changesets dependency minima and installs without overrides.
 writeFileSync(join(consumer, "package.json"), JSON.stringify({ name: "vertex-installed-consumer", private: true, type: "module", dependencies,
-  devDependencies: { "@types/node": JSON.parse(readFileSync(join(root, "package.json"), "utf8")).devDependencies["@types/node"] },
+  devDependencies: { "@types/node": devDependencies["@types/node"] },
   ...(!versioned ? { overrides: dependencies } : {}) }));
 // An isolated registry serves the unpublished versioned artifacts without overrides.
 // All non-Zhivex dependencies still resolve from the configured public registry.

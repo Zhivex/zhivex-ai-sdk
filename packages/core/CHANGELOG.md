@@ -1,5 +1,25 @@
 # @zhivex-ai/core
 
+## 1.43.1
+
+### Patch Changes
+
+- a8c28c2: Require ws 8.23.4 or later in the 8.x line to address GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525 in Node WebSocket sessions.
+
+## 1.43.0
+
+### Minor Changes
+
+- 19efb76: Add scoped control-plane and run-tree reads. Share the execution lifecycle across run and stream, validate terminal responses before publishing success, and recover pending validation without another provider request.
+
+  Preserve winning checkpoints, partial approvals, step receipts and budgets on resume. Journal dynamically prepared tools, isolate duplicate realtime requests, release worker leases on cleanup failures and reduce repeated subagent tree lookups.
+
+## 1.42.0
+
+### Minor Changes
+
+- 916cf85: Add the optional `preserveStreamPartOrder` capability for replaying signed histories. Object helpers reject a provider error finish even when the returned text is valid JSON.
+
 ## 1.41.4
 
 ### Patch Changes

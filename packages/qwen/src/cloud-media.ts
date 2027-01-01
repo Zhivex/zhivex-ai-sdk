@@ -1,4 +1,4 @@
-import { ConfigurationError, ProviderHTTPError, readJsonWithLimit, withTimeoutSignal } from "@zhivex-ai/core";
+import { ConfigurationError, ProviderHTTPError, readJsonWithLimit, withTimeoutSignal } from "@zhivex-ai/core/provider";
 
 export interface QwenCloudRequestOptions { abortSignal?: AbortSignal; timeoutMs?: number }
 export function requireCloudText(value: unknown, name: string, max = 10000): asserts value is string {
@@ -77,6 +77,14 @@ export interface QwenImage30Parameters {
 }
 export interface QwenHappyHorseMedia { type: "first_frame" | "reference_image" | "video"; url: string }
 export interface QwenHappyHorseParameters { resolution?: "480P" | "720P" | "1080P"; ratio?: string; duration?: number; watermark?: boolean; seed?: number; audio_setting?: "auto" | "origin" }
+export function validateImageDimensions(version: string, count: unknown, size: unknown): void {
+  if (count !== undefined && (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 6)) throw new ConfigurationError(`Qwen Image ${version} count must be an integer from 1 to 6.`);
+  if (size !== undefined) {
+    const match = typeof size === "string" ? /^(\d+)\*(\d+)$/.exec(size) : null;
+    const w = Number(match?.[1]), h = Number(match?.[2]);
+    if (!match || !Number.isFinite(w * h) || w * h < 512 * 512 || w * h > 2048 * 2048 || w / h < 1 / 8 || w / h > 8) throw new ConfigurationError(`Qwen Image ${version} size requires width*height, 512²–2048² pixels and ratio 1:8–8:1.`);
+  }
+}
 export function validateQwenImage21(input: { prompt: string; images?: unknown[]; count?: number; size?: string; negativePrompt?: string }, parameters: Record<string, unknown>): void {
   if (input.negativePrompt !== undefined || parameters.negative_prompt !== undefined) {
     throw new ConfigurationError("Qwen Image 2.1 does not support negative_prompt. Only the qwen-image-3.0 series accepts it.");
@@ -85,28 +93,14 @@ export function validateQwenImage21(input: { prompt: string; images?: unknown[];
   if ((input.images?.length ?? 0) > 10) throw new ConfigurationError("Qwen Image 2.1 accepts at most 10 reference images.");
   if (parameters.prompt_extend_mode !== undefined && !["direct", "agent"].includes(String(parameters.prompt_extend_mode))) throw new ConfigurationError("Invalid Image 2.1 prompt_extend_mode.");
   if (parameters.prompt_extend_mode === "agent" && input.images?.length) throw new ConfigurationError("Image 2.1 agent enhancement is text-to-image only.");
-  const count = input.count ?? parameters.n;
-  if (count !== undefined && (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 6)) throw new ConfigurationError("Qwen Image 2.1 count must be an integer from 1 to 6.");
-  const size = input.size ?? parameters.size;
-  if (size !== undefined) {
-    const match = typeof size === "string" ? /^(\d+)\*(\d+)$/.exec(size) : null;
-    const w = Number(match?.[1]), h = Number(match?.[2]);
-    if (!match || w * h < 512 * 512 || w * h > 2048 * 2048 || w / h < 1 / 8 || w / h > 8) throw new ConfigurationError("Qwen Image 2.1 size requires width*height, 512²–2048² pixels and ratio 1:8–8:1.");
-  }
+  validateImageDimensions("2.1", input.count ?? parameters.n, input.size ?? parameters.size);
 }
 export function validateQwenImage30(input: { prompt: string; images?: unknown[]; count?: number; size?: string }, parameters: Record<string, unknown>): void {
   requireCloudText(input.prompt, "prompt", 100000);
   if ((input.images?.length ?? 0) > 3) throw new ConfigurationError("Qwen Image 3.0 accepts at most three reference images.");
   if (parameters.prompt_extend_mode !== undefined && !["direct", "agent"].includes(String(parameters.prompt_extend_mode))) throw new ConfigurationError("Invalid Image 3.0 prompt_extend_mode.");
   if (parameters.prompt_extend_mode === "agent" && input.images?.length) throw new ConfigurationError("Image 3.0 agent enhancement is text-to-image only.");
-  const count = input.count ?? parameters.n;
-  if (count !== undefined && (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 6)) throw new ConfigurationError("Qwen Image 3.0 count must be an integer from 1 to 6.");
-  const size = input.size ?? parameters.size;
-  if (size !== undefined) {
-    const match = typeof size === "string" ? /^(\d+)\*(\d+)$/.exec(size) : null;
-    const w = Number(match?.[1]), h = Number(match?.[2]);
-    if (!match || w * h < 512 * 512 || w * h > 2048 * 2048 || w / h < 1 / 8 || w / h > 8) throw new ConfigurationError("Qwen Image 3.0 size requires width*height, 512²–2048² pixels and ratio 1:8–8:1.");
-  }
+  validateImageDimensions("3.0", input.count ?? parameters.n, input.size ?? parameters.size);
 }
 
 /** HappyHorse uses media[], including first-frame input; it does not accept legacy img_url. */

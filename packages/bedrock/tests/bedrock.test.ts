@@ -349,6 +349,20 @@ describe("bedrock adapter", () => {
     expect(clientMock).not.toHaveBeenCalled();
   });
 
+  it.each(["global.anthropic.claude-opus-5-6", "global.anthropic.claude-sonnet-5-6"])("uses adaptive effort on %s", async id => {
+    const model = createBedrock({ region: "us-east-1" })(id);
+    const messages = [createTextMessage("user", "Test")];
+    expect(model.capabilities.reasoningEfforts).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    await expect(model.generate({ messages, reasoning: { effort: "none" } })).rejects.toThrow("disable");
+    await expect(model.stream({ messages, providerOptions: { additionalModelRequestFields: { output_config: { effort: "none" } } } })).rejects.toThrow("effort");
+    expect(sendMock).not.toHaveBeenCalled();
+    sendMock.mockResolvedValueOnce({ stopReason: "end_turn", output: { message: { content: [{ text: "done" }] } } });
+    await model.generate({ messages, reasoning: { effort: "medium" } });
+    expect(sendMock.mock.calls[0][0].input).toMatchObject({
+      modelId: id, additionalModelRequestFields: { thinking: { type: "adaptive" }, output_config: { effort: "medium" } }
+    });
+  });
+
   it.each(["global.zai.glm-5.4", "us.zai.glm-5.4"])("maps GLM effort for %s", async id => {
     const model = createBedrock({ region: "us-east-1" })(id);
     const messages = [createTextMessage("user", "Test")];
@@ -1347,7 +1361,10 @@ describe("bedrock adapter", () => {
   });
 });
 
-it.each(["global.anthropic.claude-fable-5-2", "us.anthropic.claude-mythos-5-2"])("rejects forced tools and manual thinking on %s", async (id) => {
+it.each([
+  "global.anthropic.claude-fable-5-2", "us.anthropic.claude-mythos-5-2",
+  "global.anthropic.claude-opus-5-6", "global.anthropic.claude-sonnet-5-6"
+])("rejects forced tools and manual thinking on %s", async (id) => {
   sendMock.mockClear();
   const model = createBedrock({ region: "us-east-1" })(id);
   const messages = [{ role: "user" as const, parts: [{ type: "text" as const, text: "hello" }] }];

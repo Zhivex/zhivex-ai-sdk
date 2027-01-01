@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { defaultModelCatalog as catalog, generateText, generateImage } from "../src/index.js";
+import { createQwen } from "../../qwen/src/index.js";
 import { createVertex } from "../../vertex/src/index.js";
 import { createGemini } from "../../gemini/src/index.js";
 import { createAzureOpenAI } from "../../azure-openai/src/index.js";
@@ -11,7 +12,7 @@ const additions = {
   meta: ["muse-ember-1.0", "muse-ember-1.1", "muse-image-2.0", "muse-video-2.0"],
   openrouter: ["openai/gpt-6.3-astra", "minimax/minimax-m4", "deepseek/deepseek-v4.1-flash-1214", "qwen/qwen3.8-flash-next",
     "qwen/qwen4-35b-a3b", "google/gemini-nano-banana-3", "google/lyria-4", "meta/muse-ember-1.1"],
-  qwen: ["qwen4-35b-a3b", "qwen-audio-3.1-understanding"],
+  qwen: ["qwen4-35b-a3b", "qwen-audio-3.1-understanding", "qwen-image-3.5"],
   "azure-openai": ["gpt-6.2-astra"],
   vertex: ["gemini-4-carbon", "gemini-nano-banana-3"],
   bedrock: ["us.zai.glm-5.4", "global.zai.glm-5.4"],
@@ -83,4 +84,20 @@ it.each(["qwen4", "qwen4:35b-a3b", "deepseek-v4.1-flash:cloud", "deepseek-v4.1-f
   expect(model.capabilities.reasoning).toBe(true);
   await generateText({ model, prompt: "hi", reasoning: { effort: "high" } });
   expect(JSON.parse(fetch.mock.calls[0][1].body).model).toBe(id);
+});
+
+it("uses the Qwen Image 3.5 catalog ID through the shared image API", async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({
+    output: { choices: [{ message: { content: [{ image: "data:image/png;base64,AQI=" }] } }] }
+  }));
+  const qwen = createQwen({ apiKey: "test", fetch });
+  const model = qwen.imageGenerationModel("qwen-image-3.5");
+  expect(model.capabilities).toMatchObject({ imageGeneration: true, vision: true, embeddings: false });
+  expect(() => qwen(model.modelId)).toThrow("dedicated");
+  const result = await generateImage({
+    model, prompt: "Transparent logo",
+    providerOptions: { parameters: { force_rgba: true, response_format: "b64_json" } }
+  });
+  expect(result.images[0]).toEqual({ data: Uint8Array.of(1, 2), mediaType: "image/png" });
+  expect(result.prompt).toBe("Transparent logo");
 });

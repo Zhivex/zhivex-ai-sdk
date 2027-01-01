@@ -6,6 +6,7 @@ import { appliesLongContextPricing, type LongContextPricing } from "./pricing.js
 import { createRedactionPolicy, type RedactionPolicy, type RedactionPolicyOptions } from "./safety-policy.js";
 import type {
   AgentRunStore,
+  AgentStoreScope,
   AgentRunState,
   AgentStatus,
   AgentStep,
@@ -466,16 +467,12 @@ const requireParentLookup = (store: AgentRunStore) => {
   }
 };
 
-const loadRunTree = async (
-  store: AgentRunStore,
-  runId: string,
-  visited = new Set<string>()
-): Promise<AgentRunState | undefined> => {
-  if (visited.has(runId)) {
-    return undefined;
-  }
-  visited.add(runId);
-  return store.load(runId);
+const loadChildren = async (store: AgentRunStore, state: AgentRunState) => {
+  const children = await store.findByParentRunId?.(state.runId, state.scope) ?? [];
+  return children.filter(child => child.parentRunId === state.runId &&
+    child.scope?.tenantId === state.scope?.tenantId &&
+    child.scope?.namespace === state.scope?.namespace &&
+    child.scope?.userId === state.scope?.userId);
 };
 
 const buildTreeNode = async (
@@ -483,12 +480,10 @@ const buildTreeNode = async (
   state: AgentRunState,
   visited: Set<string>
 ): Promise<AgentRunTreeNode> => {
-  const childStates = await store.findByParentRunId?.(state.runId) ?? [];
+  const childStates = await loadChildren(store, state);
   const children: AgentRunTreeNode[] = [];
   for (const childState of childStates) {
-    if (visited.has(childState.runId)) {
-      continue;
-    }
+    if (visited.has(childState.runId)) continue;
     visited.add(childState.runId);
     children.push(await buildTreeNode(store, childState, visited));
   }
@@ -512,10 +507,11 @@ const countTreeNodes = (node: TreeCountNode): number =>
 
 export const createAgentRunTreeSnapshot = async (
   store: AgentRunStore,
-  runId: string
+  runId: string,
+  scope?: AgentStoreScope
 ): Promise<AgentRunTreeSnapshot | undefined> => {
   requireParentLookup(store);
-  const rootState = await loadRunTree(store, runId);
+  const rootState = await store.load(runId, scope);
   if (!rootState) {
     return undefined;
   }
@@ -533,12 +529,10 @@ const buildTraceNode = async (
   options: AgentTraceOptions,
   visited: Set<string>
 ): Promise<HierarchicalAgentTraceNode> => {
-  const childStates = await store.findByParentRunId?.(state.runId) ?? [];
+  const childStates = await loadChildren(store, state);
   const children: HierarchicalAgentTraceNode[] = [];
   for (const childState of childStates) {
-    if (visited.has(childState.runId)) {
-      continue;
-    }
+    if (visited.has(childState.runId)) continue;
     visited.add(childState.runId);
     children.push(await buildTraceNode(store, childState, options, visited));
   }
@@ -552,10 +546,11 @@ const buildTraceNode = async (
 export const createHierarchicalAgentTrace = async (
   store: AgentRunStore,
   runId: string,
-  options: AgentTraceOptions = {}
+  options: AgentTraceOptions = {},
+  scope?: AgentStoreScope
 ): Promise<HierarchicalAgentTrace | undefined> => {
   requireParentLookup(store);
-  const rootState = await loadRunTree(store, runId);
+  const rootState = await store.load(runId, scope);
   if (!rootState) {
     return undefined;
   }

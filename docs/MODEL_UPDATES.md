@@ -2,6 +2,35 @@
 
 Dated notes on catalog and adapter changes. Package READMEs hold the full setup for each provider. Release notes for every version are on [GitHub Releases](https://github.com/Zhivex/zhivex-ai-sdk/releases).
 
+## January 1, 2027 · Grok 5 Beta
+
+Teams with [Grok 5 Beta access](../packages/xai/README.md#grok-5-beta) can use
+`xai("grok-5-beta")` on the global Responses API. Reasoning defaults to `medium`
+and supports `max`. The [catalog](./MODEL_CATALOG.md) records the promotional
+rates and the 576,000-token combined context window.
+
+## December 31, 2026 · Qwen Audio 4
+
+The SDK catalog adds [Qwen Audio 4](./providers/qwen/QWEN_CLOUD_AUDIO.md#qwen-audio-4)
+for speech synthesis, recorded and streaming transcription, and Live conversations.
+These models are priced by character or duration. Existing token rates are unchanged.
+
+## December 30, 2026 · Qwen Image 3.5
+
+The `2026-12-30` SDK catalog adds `qwen-image-3.5`. Use
+[`qwen.imageGenerationModel("qwen-image-3.5")`](./providers/qwen/QWEN_CLOUD_MEDIA.md#qwen-image-35)
+for generation and editing. The catalog leaves token prices unset for this
+image model. Existing token rates are unchanged.
+
+## December 21, 2026 · Claude Opus 5.6 and Sonnet 5.6
+
+Use `claude-opus-5-6` or `claude-sonnet-5-6` on [Anthropic](../packages/anthropic/README.md#claude-opus-56-and-sonnet-56)
+and Vertex. The [December model guide](reference/DECEMBER_MODELS.md) lists the Bedrock and OpenRouter IDs.
+Both models use adaptive thinking with default effort `medium`. When migrating from Sonnet 5.5,
+replace `none` or `between_tools` with `low`. Keep signed thinking blocks in their original order.
+Check for `schema_enforcement_failed` before consuming structured output or acting on a tool call.
+Review the [Opus retention requirements](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide) before switching.
+
 ## December 20, 2026 · Gemini Helium
 
 Use `gemini-helium` with [Gemini](../packages/gemini/README.md#gemini-helium)

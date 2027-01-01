@@ -66,7 +66,11 @@ Pricing metadata establishes currency, unit, and snapshot scope. Catalog prices 
 
 The December 2026 snapshot uses standard rates for GPT-5.6 Sol and Gemini 4 Carbon and Argon. The Vertex Argon estimate is for the global endpoint. The Gemini API Argon model retires on December 15, but its API ID continues to route to Carbon at the same rates; that redirect does not apply to Vertex. The SDK records the Gemini API lifecycle without rewriting the requested model ID.
 
-`longContextPricing` multiplies input, cached input, cache-write, and output rates after the request crosses `inputTokenThreshold`. The comparison is exclusive (`inputTokens > threshold`) unless `inputTokenThresholdInclusive` is `true`, which bills the threshold itself at the higher rate (`>=`). Omitting the flag preserves catalogs that already used the exclusive comparison. The xAI snapshot encodes the documented inclusive 200,000-token tier as an exclusive threshold of 199,999. Integer token counts then match `>= 200,000`, and the snapshot stays readable by published core releases that reject unknown long-context fields.
+`longContextPricing` multiplies input, cached input, cache-write, and output rates after the request crosses `inputTokenThreshold`. The comparison is exclusive (`inputTokens > threshold`) unless `inputTokenThresholdInclusive` is `true`, which bills the threshold itself at the higher rate (`>=`). Omitting the flag preserves catalogs that already used the exclusive comparison. The xAI snapshot uses exclusive thresholds of 199,999 for Grok 4 and 255,999 for Grok 5 Beta. This preserves the inclusive tiers for integer token counts on older core releases.
+
+The [Grok 5 Beta promotional rates](https://docs.grok.com/developers/pricing) are USD 1 per million input tokens, USD 0.10 per million cached input tokens, and USD 3 per million output tokens. All three rates double for the entire request at 256,000 prompt tokens. The catalog records the combined 576,000-token context window. The provider describes 128,000 output tokens as a configurable default, so the catalog leaves `maxOutputTokens` unset.
+
+For [context limits and auxiliary model selection](./CATALOG_COMPACTION.md), check evidence on the individual entry. Use [durable compaction](./DURABLE_COMPACTION.md) to manage reservations and recovery during a run.
 
 ## Capability Boundary
 

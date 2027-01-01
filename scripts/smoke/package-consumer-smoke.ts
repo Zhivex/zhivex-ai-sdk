@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -118,7 +118,7 @@ try {
     join(optionalPeerConsumerDirectory, "package.json"),
     `${JSON.stringify({ name: "zhivex-optional-otel-peer-smoke", private: true, type: "module" }, null, 2)}\n`
   );
-  console.log("Installing @zhivex-ai/core without optional OpenTelemetry peers...");
+  console.log("Installing @zhivex-ai/core without optional peers...");
   execFileSync(
     "npm",
     [
@@ -137,7 +137,28 @@ try {
 import assert from "node:assert/strict";
 
 await assert.rejects(import("@opentelemetry/api"), /Cannot find package|module not found/i);
-const { createOtelObserver } = await import("@zhivex-ai/core");
+const { createOtelObserver, openWebSocketConnection } = await import("@zhivex-ai/core");
+// The consumer installs only Core. Exercise the default Node transport without a direct ws dependency.
+const { createRequire } = await import("node:module");
+const { once } = await import("node:events");
+const requireFromCore = createRequire(new URL("./node_modules/@zhivex-ai/core/package.json", import.meta.url));
+const { WebSocketServer } = requireFromCore("ws");
+const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+try {
+  await once(server, "listening");
+  let authorization;
+  server.once("connection", (_, request) => { authorization = request.headers.authorization; });
+  const connection = await openWebSocketConnection(
+    "ws://127.0.0.1:" + server.address().port,
+    { authorization: "Bearer test" },
+    { timeoutMs: 5000 }
+  );
+  await connection.close();
+  assert.equal(authorization, "Bearer test");
+} finally {
+  for (const socket of server.clients) socket.terminate();
+  await new Promise(resolve => server.close(resolve));
+}
 const spans = [];
 const observer = await createOtelObserver({
   tracer: {
@@ -243,6 +264,22 @@ import {
   InMemorySpanExporter,
   SimpleSpanProcessor
 } from "@opentelemetry/sdk-trace-base";
+
+await assert.rejects(import("@google-cloud/aiplatform"), { code: "ERR_MODULE_NOT_FOUND" });
+const { createVertex } = await import("@zhivex-ai/vertex");
+const vertexWithoutGrpc = createVertex({
+  projectId: "test", accessToken: "test",
+  fetch: async () => Response.json({
+    candidates: [{ content: { role: "model", parts: [{ text: "ok" }] }, finishReason: "STOP" }]
+  })
+});
+assert.equal((await vertexWithoutGrpc("gemini-2.0-flash").generate({
+  messages: [{ role: "user", parts: [{ type: "text", text: "test" }] }]
+})).text, "ok");
+const grpc = vertexWithoutGrpc.endpoints.serverStreamingPredict({ endpoint: "endpoints/test", inputs: [] });
+await assert.rejects(grpc[Symbol.asyncIterator]().next(), {
+  name: "ConfigurationError", message: /Install "@google-cloud[/]aiplatform@/
+});
 
 const specifiers = ${JSON.stringify(specifiers)};
 const providerEvidence = ${JSON.stringify(integrationProviderStatuses.map((provider) => ({
@@ -850,6 +887,23 @@ console.log("INSTALLED_REALTIME_LIVE_SMOKE_OK");
     env: commandEnvironment,
     stdio: "inherit"
   });
+  // Reproduce the layout npm creates when an adapter needs a different core version.
+  const duplicateDirectory = join(consumerDirectory, "duplicate-core");
+  const duplicateScope = join(duplicateDirectory, "node_modules", "@zhivex-ai");
+  for (const name of ["core", "qwen", "azure-openai"]) {
+    cpSync(join(consumerDirectory, "node_modules", "@zhivex-ai", name), join(duplicateScope, name), { recursive: true, dereference: true });
+  }
+  writeFileSync(join(duplicateDirectory, "load.mjs"), [
+    'export * as core from "@zhivex-ai/core";',
+    'export * as qwen from "@zhivex-ai/qwen";',
+    'export * as azure from "@zhivex-ai/azure-openai";',
+    ""
+  ].join("\n"));
+  const duplicateSmokePath = join(consumerDirectory, "duplicate-core-consumer.mjs");
+  writeFileSync(duplicateSmokePath, readFileSync(join(scriptDirectory, "../fixtures/duplicate-core-consumer.mjs"), "utf8"));
+  for (const runtime of ["node", "bun"]) {
+    execFileSync(runtime, [duplicateSmokePath], { cwd: consumerDirectory, env: commandEnvironment, stdio: "inherit" });
+  }
 } catch (error) {
   console.error(`Package consumer smoke failed in ${temporaryDirectory}.`);
   throw error;

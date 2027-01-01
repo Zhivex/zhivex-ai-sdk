@@ -22,7 +22,7 @@ Use this runbook to validate the product timing claims with a person who has not
 
 ## Redacted Evidence Record
 
-Store a record with this shape. Do not include keys, prompts, response text, user identity, or session contents.
+The sample below illustrates the record format. Replace all values with observed data for each trial. Do not include keys, prompts, response text, user identity, or session contents.
 
 ```json
 {
@@ -42,8 +42,8 @@ Store a record with this shape. Do not include keys, prompts, response text, use
 }
 ```
 
-Mark the HU `Listo` only after the installed-package smoke, applicable repository gates, and at least one passing first-time-user record are linked. A skipped live run or a deterministic smoke is not live-provider certification.
+A timing claim requires the installed-package smoke, applicable repository checks and at least one passing first-time-user trial.
 
 ## Trial records
 
-Record participant trials and follow-up in the [internal historical archive in Notion](https://www.notion.so/418777b104f681a089c1c27e90679725). Keep this runbook and evidence format versioned here. The archive migration did not include individual trial results; do not interpret it as a passing trial.
+Keep individual trial records and follow-up private. Publish only a redacted summary including the tested revision, runtime, elapsed times and unresolved blockers.

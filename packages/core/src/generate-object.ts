@@ -68,9 +68,13 @@ const withStructuredPrompt = <TSchema extends ZodTypeAny>(
 };
 
 const parseObject = <TSchema extends ZodTypeAny>(
-  text: string,
+  result: GenerateTextOutput,
   schema: TSchema
 ): GenerateObjectOutput<TSchema>["object"] => {
+  if (result.finishReason === "error") {
+    throw new ValidationError(`Provider failed to produce structured output (${result.providerFinishReason ?? "error"}).`);
+  }
+  const { text } = result;
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(text);
@@ -261,7 +265,7 @@ export const generateObject = async <TSchema extends ZodTypeAny>(
 ): Promise<GenerateObjectOutput<TSchema>> => {
   const { objectMode, request } = createObjectOptions(withResolvedModel(options));
   const textResult = await generateText(request);
-  const object = parseObject(textResult.text, options.schema);
+  const object = parseObject(textResult, options.schema);
 
   return {
     ...textResult,
@@ -324,7 +328,7 @@ export const streamObject = <TSchema extends ZodTypeAny>(options: GenerateObject
     if (pendingDelta) await publishSnapshot();
 
     const textResult = await streamResult.collect();
-    const object = parseObject(textResult.text, options.schema);
+    const object = parseObject(textResult, options.schema);
 
     await broadcast.publish({ type: "object-complete", object }, { terminal: true });
 

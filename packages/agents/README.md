@@ -174,6 +174,8 @@ Run stores claim an `idempotencyKey` before model or tool execution and persist 
 
 SQLite and Postgres support renewable worker leases, expired-run recovery, model/tool checkpoints, paginated run queries, retention cleanup, and a durable tool journal. The journal reuses completed results and refuses to repeat an indeterminate effect. Forward `context.idempotencyKey` and `context.abortSignal` from every side-effecting tool to the external API. The file store is a local-development backend with best-effort cross-process coordination.
 
+Set `policy: { leaseMode: "required" }` to reject a run with `ConfigurationError` unless its store implements `acquireLease`, `renewLease`, and `releaseLease`. The check runs before any state is written or resumed. When `leaseMode` is omitted, leases are used only if the store supports them; `"disabled"` skips them. A failure to save a tool result after the tool returned leaves the journal entry indeterminate for reconciliation. Set `externalEffects: true` on side-effecting tools to apply the same rule when a timeout or cancellation interrupts them.
+
 Store keys are canonical opaque digests of the full identity tuple, so delimiter-containing tenant, user, session, workflow, artifact, run, and memory identifiers remain isolated. File stores create new directories and files with private permissions (`0700`/`0600`). Matching legacy delimiter-based records remain readable and are removed after a successful migrated write.
 
 Active workers observe durable cancellation and abort in-flight provider/tool work. Streams and persisted state are bounded: stream overflow is explicit, step request snapshots are incremental, and `policy.maxStateBytes` defaults to 4 MiB. Telemetry and memory failures are isolated by default and can be reported through `hookFailurePolicy.onError`.
@@ -183,6 +185,12 @@ Read-only governance is fail-closed: a tool must declare a non-empty explicit pe
 New states use `AGENT_RUN_STATE_SCHEMA_VERSION`. `normalizeAgentRunState()` accepts legacy states without a version or revision, while rejecting unknown future schema versions; `migrateAgentRunState()` is the explicit application-boundary helper.
 
 Capsules created through `createAgentCapsule()` bind a canonical harness fingerprint to the run. Agents may also define `executionEnvironment` to acquire and authorize an app-owned boundary, plus `compaction` to replace an old context prefix with a durable summary before a provider request. The environment adapter is responsible for real isolation. This package does not start containers. The experimental reference Docker adapter lives in `@zhivex-ai/sandbox-docker`.
+
+### Reading a scoped run
+
+Pass the original scope to `controlPlane.getRun(runId, scope)`, `getTrace(runId, scope)` and `getRunTree(runId, scope)`. Tree lookups use that scope for every descendant. When an approval batch has several items, each call to `resumeApproval()` persists one decision. The agent waits for the remaining decisions before dispatch.
+
+A run remains `running` while its terminal response is being validated. The durable checkpoint can contain provisional messages. Publish the final answer after checking the returned status. See [agent recovery](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#recovering-agent-runs).
 
 ## Provider Tiers
 
@@ -245,7 +253,7 @@ Use `@zhivex-ai/agents` when you want a narrow stable runtime, and opt into `/op
 
 ## React execution summaries
 
-`streamAgent()` now emits `agent-run-update` summaries for the root and nested subagent runs. `AgentRunView` contains identity, parent relationship, lifecycle, usage and budget counters without internal messages or tool arguments. `toUIMessageStream()` forwards these summaries; `@zhivex-ai/react` consumes them in its bounded execution panel. Existing lifecycle and terminal events remain supported. See the [React guide](../react/README.md#agent-execution-views).
+`streamAgent()` now emits `agent-run-update` summaries for the root and nested subagent runs. `AgentRunView` contains identity, parent relationship, lifecycle, usage and budget counters without internal messages or tool arguments. `toUIMessageStream()` forwards these summaries; `@zhivex-ai/react` consumes them in its bounded execution panel. Existing lifecycle and terminal events remain supported. See the [React guide](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/packages/react/README.md#agent-execution-views).
 
 ## Typed context and operational errors
 
@@ -253,4 +261,4 @@ Use `@zhivex-ai/agents` when you want a narrow stable runtime, and opt into `/op
 
 Import runtime errors such as `ConflictError`, `ValidationError`, `GuardrailTriggeredError`, and `ProviderHTTPError` directly from `@zhivex-ai/agents`. They are the same constructors exported by core, so `instanceof` works across facades.
 
-Set `streamBuffer: { maxHistory: 4096, replayOverflow: "drop-oldest" }` on the agent or invocation to support long streams with bounded tail replay. Active subscribers retain ordered delivery and backpressure; late subscribers see only the retained tail. The default preserves full replay and errors when its limit is exceeded. `policy.maxStreamEvents` takes precedence over `streamBuffer.maxHistory` for the agent event stream. After consuming `textStream`, await `collect()` and inspect the returned status; text completion alone does not establish run success. `maxSteps` must be a positive safe integer.
+Set `streamBuffer: { maxHistory: 4096, replayOverflow: "drop-oldest" }` on the agent or invocation to support long streams with bounded tail replay. Active subscribers retain ordered delivery and backpressure; late subscribers see only the retained tail. The default preserves full replay and errors when its limit is exceeded. `policy.maxStreamEvents` takes precedence over `streamBuffer.maxHistory` for the agent event stream. After consuming `textStream`, await `collect()` and inspect the returned status; text completion alone does not establish run success. Use a positive safe integer for `maxSteps` or opt in to `"unlimited"` for an uncapped step count.

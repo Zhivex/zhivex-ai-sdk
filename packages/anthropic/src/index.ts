@@ -1,13 +1,8 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { toJSONSchema } from "zod";
-
-import { resolveCredentialsFromConfig, defaultCredentials } from "@anthropic-ai/sdk/lib/credentials/credential-chain";
-import { TokenCache } from "@anthropic-ai/sdk/lib/credentials/token-cache";
-import {
-  OAUTH_API_BETA_HEADER,
-  type AccessTokenProvider,
-  type CredentialResult
-} from "@anthropic-ai/sdk/lib/credentials/types";
+import type Anthropic from "@anthropic-ai/sdk";
+import { getAnthropicClient } from "#anthropic-client";
+import type { defaultCredentials } from "@anthropic-ai/sdk/lib/credentials/credential-chain";
+import type { TokenCache } from "@anthropic-ai/sdk/lib/credentials/token-cache";
+import type { AccessTokenProvider, CredentialResult } from "@anthropic-ai/sdk/lib/credentials/types";
 import type { AnthropicConfig } from "@anthropic-ai/sdk/core/credentials";
 
 import {
@@ -19,6 +14,7 @@ import {
   assertTrustedEndpoint,
   createProviderAdapter,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   hostedTool,
   normalizeFinishReason,
   providerDataPart,
@@ -36,16 +32,6 @@ import {
   type ModelMessage,
   type StreamEvent
 } from "@zhivex-ai/core/provider";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 const ANTHROPIC_API_VERSION_2023_06_01 = "2023-06-01";
 const ANTHROPIC_API_VERSION_2026_10_21 = "2026-10-21";
@@ -148,7 +134,7 @@ export interface AnthropicLanguageModelOptions {
   betas?: string[];
   /**
    * Preserves prompt-cache prefixes when an application changes its tool list between turns.
-   * Supported by Claude Opus 5 and Fable/Mythos 5.2.
+   * Supported by Claude Opus 5, Sonnet 5.6 and Fable/Mythos 5.2.
    */
   midConversationToolChanges?: boolean;
   /**
@@ -163,7 +149,7 @@ export interface AnthropicLanguageModelOptions {
 export interface AnthropicThinkingConfig {
   type: "adaptive" | "between_tools" | "disabled" | "enabled";
   budget_tokens?: number;
-  display?: "omitted" | "summarized" | "updates";
+  display?: "omitted" | "summarized" | "updates" | "titles";
   block_binding?: { prefix_mismatch_behavior: "error" | "drop_block" };
 }
 
@@ -258,15 +244,17 @@ const isClaudeSonnet55Model = (modelId: string) => /^claude-sonnet-5-5(?:[-@]|$)
 
 const isClaudeHaiku55Model = (modelId: string) => /^claude-haiku-5-5(?:[-@]|$)/.test(normalizeModelId(modelId));
 
-const isClaude55ToolsetModel = (modelId: string) =>
-  isClaudeOpus55Model(modelId) || isClaudeSonnet55Model(modelId) || isClaudeHaiku55Model(modelId);
+const isClaude56Model = (modelId: string) => /^claude-(?:opus|sonnet)-5-6(?:[-@]|$)/.test(normalizeModelId(modelId));
 
-const supportsBoundThinking = (modelId: string) =>
-  isClaude51Model(modelId) || isClaude52Model(modelId) || isClaudeOpus55Model(modelId) || isClaudeSonnet55Model(modelId) || isClaudeHaiku55Model(modelId);
+const usesComputerToolset = (modelId: string) =>
+  isClaude56Model(modelId) || isClaudeOpus55Model(modelId) || isClaudeSonnet55Model(modelId) ||
+  isClaudeHaiku55Model(modelId) || isClaude52Model(modelId);
+
+const supportsBoundThinking = (modelId: string) => isClaude51Model(modelId) || usesComputerToolset(modelId);
 
 const isClaudeMythosClass5Model = (modelId: string) => isClaudeFable5Model(modelId) || isClaudeMythos5Model(modelId);
 
-const requiresAnthropicAdaptiveThinking = (modelId: string) => isClaudeMythosClass5Model(modelId) || isClaudeOpus55Model(modelId);
+const requiresAnthropicAdaptiveThinking = (modelId: string) => isClaudeMythosClass5Model(modelId) || isClaudeOpus55Model(modelId) || isClaude56Model(modelId);
 
 const supportsAnthropicModernControls = (modelId: string) =>
   isClaudeOpus47OrLaterModel(modelId) ||
@@ -376,8 +364,9 @@ const modelCapabilities = (modelId: string): ModelCapabilities => ({
   ...capabilities,
   agentCapabilities: {
     ...capabilities.agentCapabilities!,
-    computerUse: isClaudeSonnet55Model(modelId) || isClaudeHaiku55Model(modelId)
+    computerUse: isClaude56Model(modelId) || isClaudeSonnet55Model(modelId) || isClaudeHaiku55Model(modelId)
   },
+  ...(isClaude56Model(modelId) ? { preserveStreamPartOrder: true } : {}),
   structuredOutput: supportsAnthropicStructuredOutput(modelId),
   files: supportsAnthropicFiles(modelId),
   reasoningEfforts: anthropicReasoningEfforts(modelId)
@@ -530,7 +519,7 @@ interface ResolvedAnthropicAuth {
   headers: Record<string, string>;
   credential: string;
   refreshable: boolean;
-  oauthBeta: boolean;
+  oauthBeta?: string;
   extraHeaders: Record<string, string>;
   messagesBaseURL: string;
 }
@@ -548,6 +537,7 @@ class AnthropicAuthManager {
   private readonly allowUnsafeEndpoints?: boolean;
   private credentialResolution?: Promise<void>;
   private tokenCache?: TokenCache;
+  private oauthBeta?: string;
   private tokenExtraHeaders: Record<string, string> = {};
   private credentialMessagesBaseURL?: string;
 
@@ -602,7 +592,6 @@ class AnthropicAuthManager {
         headers: { "x-api-key": apiKey },
         credential: apiKey,
         refreshable: false,
-        oauthBeta: false,
         extraHeaders: this.workspaceId ? { "anthropic-workspace-id": this.workspaceId } : {},
         messagesBaseURL: this.defaultMessagesBaseURL
       };
@@ -614,7 +603,6 @@ class AnthropicAuthManager {
         headers: { Authorization: `Bearer ${authToken}` },
         credential: authToken,
         refreshable: false,
-        oauthBeta: false,
         extraHeaders: {},
         messagesBaseURL: this.defaultMessagesBaseURL
       };
@@ -626,7 +614,7 @@ class AnthropicAuthManager {
       headers: { Authorization: `Bearer ${token}` },
       credential: token,
       refreshable: true,
-      oauthBeta: true,
+      oauthBeta: this.oauthBeta,
       extraHeaders: this.tokenExtraHeaders,
       messagesBaseURL: this.credentialMessagesBaseURL ?? this.defaultMessagesBaseURL
     };
@@ -672,11 +660,16 @@ class AnthropicAuthManager {
 
   private async resolveTokenCredentials() {
     try {
+      const { TokenCache } = await import("@anthropic-ai/sdk/lib/credentials/token-cache");
+      const { OAUTH_API_BETA_HEADER } = await import("@anthropic-ai/sdk/lib/credentials/types");
+      this.oauthBeta = OAUTH_API_BETA_HEADER;
       if (this.credentials) {
         this.tokenCache = new TokenCache(this.credentials as AccessTokenProvider);
         return;
       }
 
+      const { resolveCredentialsFromConfig, defaultCredentials } =
+        await import("@anthropic-ai/sdk/lib/credentials/credential-chain");
       const result = this.config
         ? resolveCredentialsFromConfig(this.config, this.resolverOptions)
         : await defaultCredentials(this.resolverOptions, this.profile ?? undefined);
@@ -686,6 +679,7 @@ class AnthropicAuthManager {
         );
       }
       this.applyCredentialResult(result);
+      this.tokenCache = new TokenCache(result.provider);
     } catch (error) {
       if (error instanceof ConfigurationError) {
         throw error;
@@ -695,7 +689,6 @@ class AnthropicAuthManager {
   }
 
   private applyCredentialResult(result: CredentialResult) {
-    this.tokenCache = new TokenCache(result.provider);
     this.tokenExtraHeaders = { ...result.extraHeaders };
     if (!this.baseURLIsExplicit && result.baseURL) {
       this.credentialMessagesBaseURL = normalizeAnthropicBaseURL(result.baseURL, {
@@ -762,8 +755,36 @@ const mapFilePart = (modelId: string, part: Extract<ModelMessage["parts"][number
   );
 };
 
+// The stream exposes progress immediately. Only complete signed blocks belong in a replay.
+const replayThinking = (parts: ModelMessage["parts"]) => {
+  const replay: ModelMessage["parts"] = [];
+  let thinking: Record<string, JsonValue> | undefined;
+  for (const part of parts) {
+    const data = part.type === "provider-data" && part.provider === "anthropic" ? part.data : null;
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      if (data.type === "thinking") {
+        thinking = { ...data };
+        replay.push(providerDataPart("anthropic", thinking));
+        continue;
+      }
+      if (thinking && data.type === "thinking_delta" && typeof data.thinking === "string") {
+        thinking.thinking = String(thinking.thinking ?? "") + data.thinking;
+        continue;
+      }
+      if (thinking && data.type === "signature_delta" && typeof data.signature === "string") {
+        thinking.signature = String(thinking.signature ?? "") + data.signature;
+        continue;
+      }
+      if (data.type === "stop_details" || data.type === "message-thread") continue;
+    }
+    thinking = undefined;
+    replay.push(part);
+  }
+  return replay;
+};
+
 const mapBlockParts = (modelId: string, message: ModelMessage) =>
-  message.parts.map((part) => {
+  (isClaude56Model(modelId) && message.role === "assistant" ? replayThinking(message.parts) : message.parts).map((part) => {
     switch (part.type) {
       case "text":
         return { type: "text", text: part.text };
@@ -950,7 +971,7 @@ const mapTools = (tools: ModelGenerateInput["tools"]) =>
           return {
             name: tool.name,
             description: tool.description,
-            input_schema: toolInputSchema(tool.schema)
+            input_schema: toolInputJsonSchema(tool.schema)
           };
         }
 
@@ -1074,6 +1095,9 @@ const mapReasoning = (modelId: string, input: ModelGenerateInput): MappedAnthrop
       );
     }
 
+    if (isClaude56Model(modelId)) {
+      throw new UnsupportedFeatureError('Claude 5.6 requires adaptive thinking. Use effort "low" instead of "none".');
+    }
     if (requiresAnthropicAdaptiveThinking(modelId)) {
       throw new UnsupportedFeatureError(
         'Provider "anthropic" does not support disabling thinking for Claude Fable 5, Claude Mythos 5, or Claude Opus 5.5.'
@@ -1133,10 +1157,13 @@ const mapReasoning = (modelId: string, input: ModelGenerateInput): MappedAnthrop
   };
 };
 
-const parseAssistantMessage = (json: any): ModelMessage => ({
+const anthropicFinishReason = (reason: string | undefined) =>
+  reason === "schema_enforcement_failed" ? "error" : normalizeFinishReason(reason);
+
+const parseAssistantMessage = (json: any, allowToolCalls: boolean): ModelMessage => ({
   role: "assistant",
   parts:
-    json.content?.map((block: any) => {
+    json.content?.filter((block: any) => allowToolCalls || block.type !== "tool_use").map((block: any) => {
       if (block.type === "text") {
         return { type: "text", text: block.text } as const;
       }
@@ -1212,10 +1239,10 @@ const assertAnthropicRequestCompatibility = (
   }
 
   if (thinking?.display === "updates" && !supportsBoundThinking(modelId)) {
-    throw new UnsupportedFeatureError('Thinking display "updates" requires Claude Fable/Mythos 5.1/5.2, Opus 5.5, Sonnet 5.5, or Haiku 5.5.');
+    throw new UnsupportedFeatureError('Thinking display "updates" requires Claude Fable/Mythos 5.1/5.2, Opus/Sonnet 5.5 or 5.6, or Haiku 5.5.');
   }
   if (thinking?.block_binding && !supportsBoundThinking(modelId)) {
-    throw new UnsupportedFeatureError("Thinking block binding controls require Claude Fable/Mythos 5.1/5.2, Opus 5.5, Sonnet 5.5, or Haiku 5.5.");
+    throw new UnsupportedFeatureError("Thinking block binding controls require Claude Fable/Mythos 5.1/5.2, Opus/Sonnet 5.5 or 5.6, or Haiku 5.5.");
   }
   const effort = outputConfig?.effort;
   const supportedEfforts = anthropicReasoningEfforts(modelId);
@@ -1311,9 +1338,9 @@ const assertAnthropicRequestCompatibility = (
   }
 
   const fallbacks = providerOptions.fallbacks;
-  if (fallbacks === "default" && !isClaudeOpus5Model(modelId) && !isClaudeSonnet55Model(modelId)) {
+  if (fallbacks === "default" && !isClaudeOpus5Model(modelId) && !isClaudeSonnet55Model(modelId) && !isClaude56Model(modelId)) {
     throw new UnsupportedFeatureError(
-      'Provider "anthropic" only supports managed "fallbacks=default" for Claude Opus 5 or Sonnet 5.5.'
+      'Provider "anthropic" only supports managed "fallbacks=default" for Claude Opus 5 or Sonnet 5.5/5.6.'
     );
   }
 
@@ -1343,9 +1370,9 @@ const assertAnthropicRequestCompatibility = (
     }
   }
 
-  if (midConversationToolChanges && !isClaudeOpus5Model(modelId) && !isClaude52Model(modelId)) {
+  if (midConversationToolChanges && !isClaudeOpus5Model(modelId) && !isClaude56Model(modelId) && !isClaude52Model(modelId)) {
     throw new UnsupportedFeatureError(
-      'Provider "anthropic" only supports mid-conversation tool changes for Claude Opus 5 and Fable/Mythos 5.2.'
+      'Provider "anthropic" only supports mid-conversation tool changes for Claude Opus 5, Sonnet 5.6 and Fable/Mythos 5.2.'
     );
   }
 
@@ -1385,9 +1412,21 @@ const prepareAnthropicRequest = (
   modelId: string,
   input: ModelGenerateInput,
   provider = "anthropic",
-  anthropicVersion = ANTHROPIC_API_VERSION_2023_06_01
+  anthropicVersion = ANTHROPIC_API_VERSION_2023_06_01,
+  streaming = false
 ): PreparedAnthropicRequest => {
   const providerOptions = { ...(input.providerOptions ?? {}) } as AnthropicLanguageModelOptions;
+  if (providerOptions.thinking?.display === "titles" && !streaming) {
+    throw new UnsupportedFeatureError('Thinking display "titles" requires streaming.');
+  }
+  if (isClaude56Model(modelId)) {
+    if (providerOptions.thinking && (providerOptions.thinking.type !== "adaptive" || providerOptions.thinking.budget_tokens !== undefined)) {
+      throw new UnsupportedFeatureError("Claude 5.6 requires adaptive thinking without budget_tokens.");
+    }
+    if (providerOptions.speed === "fast" && (provider !== "vertex" || !isClaudeOpus5Model(modelId))) {
+      throw new UnsupportedFeatureError("Claude 5.6 fast mode requires Opus 5.6 on Google Cloud.");
+    }
+  }
   if (provider === "bedrock" && isClaude52Model(modelId) && providerOptions.speed === "fast") {
     throw new UnsupportedFeatureError("Claude Fable/Mythos 5.2 fast mode is not supported on Bedrock.");
   }
@@ -1401,16 +1440,23 @@ const prepareAnthropicRequest = (
   ) {
     throw new UnsupportedFeatureError(`Provider "anthropic" model "${modelId}" supports only automatic or disabled tool choice.`);
   }
-  if (isClaude55ToolsetModel(modelId) || isClaude52Model(modelId)) {
+  if (usesComputerToolset(modelId)) {
     for (const tool of mapTools(input.tools) ?? []) {
       if (!("type" in tool)) continue;
-      if (provider !== "bedrock" && tool.type === "computer_20251124") {
-        throw new UnsupportedFeatureError(`Model "${modelId}" requires computer_toolset_20260801 instead of computer_20251124 on this host.`);
+      if ((provider !== "bedrock" && tool.type === "computer_20251124") ||
+          (isClaude56Model(modelId) && (tool.type === "computer_20251124" || tool.type === "computer_20250124"))) {
+        throw new UnsupportedFeatureError(`Model "${modelId}" requires computer_toolset_20260801 instead of ${tool.type} on this host.`);
       }
       if ((isClaudeSonnet55Model(modelId) || isClaudeHaiku55Model(modelId)) && tool.type === "computer_20250124") {
         throw new UnsupportedFeatureError(
           `${isClaudeHaiku55Model(modelId) ? "Claude Haiku 5.5" : "Claude Sonnet 5.5"} does not support computer_20250124.`
         );
+      }
+      if (isClaude56Model(modelId) && tool.type === "advisor_20260301") {
+        const advisor = "model" in tool && typeof tool.model === "string" ? normalizeModelId(tool.model) : "";
+        const valid = /^claude-(?:opus-5(?:-[56])?|(?:fable|mythos)-5(?:-[12])?)(?:[-@]\d{8})?$/.test(advisor)
+          || (isClaudeSonnet5Model(modelId) && /^claude-sonnet-5-6(?:[-@]|$)/.test(advisor));
+        if (!valid) throw new UnsupportedFeatureError(`Unsupported advisor model for "${modelId}".`);
       }
       if (isClaude52Model(modelId) && tool.type === "advisor_20260301" &&
           !("model" in tool && typeof tool.model === "string" && isClaude52Model(tool.model))) {
@@ -1491,7 +1537,7 @@ const prepareAnthropicRequest = (
       ? {
           format: {
             type: "json_schema",
-            schema: toJSONSchema(input.structuredOutput.schema)
+            schema: toolInputJsonSchema(input.structuredOutput.schema)
           }
         }
       : undefined
@@ -1512,9 +1558,10 @@ const prepareAnthropicRequest = (
     ...betas,
     ...(thread ? ["message-threads-2026-08-12"] : []),
     ...(providerOptions.compaction || signedBlocks.length ? ["compact-2026-09-04"] : []),
+    ...(thinking?.display === "titles" ? ["thinking-display-titles-2026-12-01"] : []),
     ...(thinking?.display === "updates" ? ["thinking-display-updates-2026-08-18"] : []),
     ...(thinking?.block_binding ? ["thinking-binding-controls-2026-08-01"] : []),
-    ...(providerOptions.speed === "fast" && !isClaude52Model(modelId) ? [FAST_MODE_BETA] : []),
+    ...(providerOptions.speed === "fast" && !isClaude52Model(modelId) && !isClaude56Model(modelId) ? [FAST_MODE_BETA] : []),
     ...(outputConfig?.task_budget ? [TASK_BUDGETS_BETA] : []),
     ...(providerOptions.fallbacks === "default"
       ? [SERVER_SIDE_FALLBACK_DEFAULT_BETA]
@@ -1565,7 +1612,7 @@ class DirectAnthropicMessagesTransport implements AnthropicMessagesTransport {
     const betas = new Set([
       ...(withMcpToolset ? ["mcp-client-2025-11-20"] : []),
       ...(withFilesApi ? ["files-api-2025-04-14"] : []),
-      ...(auth.oauthBeta ? [OAUTH_API_BETA_HEADER] : []),
+      ...(auth.oauthBeta ? [auth.oauthBeta] : []),
       ...extraBetas
     ]);
 
@@ -1614,6 +1661,7 @@ class DirectAnthropicMessagesTransport implements AnthropicMessagesTransport {
 
 class AnthropicLanguageModel implements LanguageModel<AnthropicLanguageModelOptions> {
   readonly capabilities: ModelCapabilities;
+  private readonly profileId: string;
 
   constructor(
     readonly modelId: string,
@@ -1622,7 +1670,9 @@ class AnthropicLanguageModel implements LanguageModel<AnthropicLanguageModelOpti
     overrides: Partial<ModelCapabilities> = {},
     private readonly anthropicVersion = ANTHROPIC_API_VERSION_2023_06_01
   ) {
-    this.capabilities = capabilitiesForAnthropicVersion(modelId, anthropicVersion, overrides);
+    const hostModel = provider === "bedrock" ? bedrockClaudeModelId(modelId) : modelId;
+    this.profileId = isClaude56Model(hostModel) ? hostModel : modelId;
+    this.capabilities = capabilitiesForAnthropicVersion(this.profileId, anthropicVersion, overrides);
   }
 
   async generate(input: ModelGenerateInput): Promise<GenerateResult> {
@@ -1630,15 +1680,15 @@ class AnthropicLanguageModel implements LanguageModel<AnthropicLanguageModelOpti
 
     try {
       const mcpServers = mapMcpServers(input.tools);
-      const { providerOptions, thinking, outputConfig, extraBetas, userProfileId } = prepareAnthropicRequest(this.modelId, input, this.provider, this.anthropicVersion);
+      const { providerOptions, thinking, outputConfig, extraBetas, userProfileId } = prepareAnthropicRequest(this.profileId, input, this.provider, this.anthropicVersion);
       const usesFilesApi = input.messages.some((message) =>
         message.parts.some((part) => part.type === "file" && isAnthropicFileId(part.data))
       );
       const body = JSON.stringify({
         ...providerOptions,
         model: this.modelId,
-        system: providerOptions.thread?.type === "continue" ? undefined : systemPromptFromMessages(this.modelId, input.messages),
-        messages: mapRequestMessages(this.modelId, input.messages, this.anthropicVersion),
+        system: providerOptions.thread?.type === "continue" ? undefined : systemPromptFromMessages(this.profileId, input.messages),
+        messages: mapRequestMessages(this.profileId, input.messages, this.anthropicVersion),
         ...(mcpServers ? { mcp_servers: mcpServers } : {}),
         tools: mapTools(input.tools),
         tool_choice: mapToolChoice(input.toolChoice),
@@ -1655,15 +1705,21 @@ class AnthropicLanguageModel implements LanguageModel<AnthropicLanguageModelOpti
       );
 
       const json = await parseJson(response);
-      const assistantMessage = parseAssistantMessage(json);
+      const claude56 = isClaude56Model(this.profileId);
+      const assistantMessage = parseAssistantMessage(json, !claude56 || json.stop_reason === "tool_use");
+      // Server tools may precede the final JSON with commentary. Keep it for replay only.
+      if (claude56 && outputConfig?.format) {
+        const lastText = assistantMessage.parts.map(part => part.type).lastIndexOf("text");
+        assistantMessage.parts = assistantMessage.parts.map((part, index) => part.type === "text" && index !== lastText
+          ? providerDataPart("anthropic", { type: "text", text: part.text })
+          : part);
+      }
+      const text = assistantMessage.parts.filter((part) => part.type === "text").map((part) => part.text);
 
       return {
         messages: [assistantMessage],
-        text: assistantMessage.parts
-          .filter((part) => part.type === "text")
-          .map((part) => part.text)
-          .join(""),
-        finishReason: normalizeFinishReason(json.stop_reason),
+        text: text.join(""),
+        finishReason: anthropicFinishReason(json.stop_reason),
         providerFinishReason: json.stop_reason,
         usage: mapAnthropicUsage(json.usage),
         rawResponse: json
@@ -1677,15 +1733,15 @@ class AnthropicLanguageModel implements LanguageModel<AnthropicLanguageModelOpti
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
       const mcpServers = mapMcpServers(input.tools);
-      const { providerOptions, thinking, outputConfig, extraBetas, userProfileId } = prepareAnthropicRequest(this.modelId, input, this.provider, this.anthropicVersion);
+      const { providerOptions, thinking, outputConfig, extraBetas, userProfileId } = prepareAnthropicRequest(this.profileId, input, this.provider, this.anthropicVersion, true);
       const usesFilesApi = input.messages.some((message) =>
         message.parts.some((part) => part.type === "file" && isAnthropicFileId(part.data))
       );
       const body = JSON.stringify({
         ...providerOptions,
         model: this.modelId,
-        system: providerOptions.thread?.type === "continue" ? undefined : systemPromptFromMessages(this.modelId, input.messages),
-        messages: mapRequestMessages(this.modelId, input.messages, this.anthropicVersion),
+        system: providerOptions.thread?.type === "continue" ? undefined : systemPromptFromMessages(this.profileId, input.messages),
+        messages: mapRequestMessages(this.profileId, input.messages, this.anthropicVersion),
         ...(mcpServers ? { mcp_servers: mcpServers } : {}),
         tools: mapTools(input.tools),
         tool_choice: mapToolChoice(input.toolChoice),
@@ -1702,9 +1758,34 @@ class AnthropicLanguageModel implements LanguageModel<AnthropicLanguageModelOpti
         "Anthropic"
       );
 
+      const claude56 = isClaude56Model(this.profileId);
+      const serverToolOutput = claude56 && outputConfig?.format &&
+        Object.values(input.tools ?? {}).some(tool => !isCallableToolDefinition(tool));
       return (async function* () {
         try {
           const toolBuffers = new Map<number, { id: string; name: string; input: string; toolsetName?: string }>();
+          // On 5.6 an early stop can leave a strict call incomplete or invalidate the whole batch.
+          // Keep everything following a deferred call in wire order, including later thinking blocks.
+          const pending: (StreamEvent | number)[] = [];
+          const closedTools = new Set<number>();
+          function* emit(event: StreamEvent) {
+            if (pending.length) pending.push(event);
+            else yield event;
+          }
+          let structuredText = "";
+          let finished = false;
+          const toolEvent = (index: number): StreamEvent => {
+            const current = toolBuffers.get(index)!;
+            return {
+              type: "tool-call",
+              toolCall: {
+                id: current.id,
+                name: current.name,
+                input: JSON.parse(current.input || "{}"),
+                ...(current.toolsetName ? { providerMetadata: { toolset_name: current.toolsetName } } : {})
+              }
+            };
+          };
           let stopReason: string | undefined;
           let usage: GenerateResult["usage"];
 
@@ -1721,10 +1802,17 @@ class AnthropicLanguageModel implements LanguageModel<AnthropicLanguageModelOpti
               }
             }
             if (event.event === "content_block_delta" && json.delta?.type === "text_delta") {
-              yield { type: "text-delta", textDelta: json.delta.text } satisfies StreamEvent;
+              if (serverToolOutput) structuredText += json.delta.text;
+              else yield* emit({ type: "text-delta", textDelta: json.delta.text });
             }
 
+            // In native JSON mode with server tools only the final text block is the object.
+            if (event.event === "content_block_start" && structuredText) {
+              yield* emit({ type: "provider-data", provider: "anthropic", data: { type: "text", text: structuredText } });
+              structuredText = "";
+            }
             if (event.event === "content_block_start" && json.content_block?.type === "tool_use") {
+              if (claude56) pending.push(json.index);
               toolBuffers.set(json.index, {
                 id: json.content_block.id,
                 name: json.content_block.name,
@@ -1739,11 +1827,7 @@ class AnthropicLanguageModel implements LanguageModel<AnthropicLanguageModelOpti
               json.content_block.type !== "text" &&
               json.content_block.type !== "tool_use"
             ) {
-              yield {
-                type: "provider-data",
-                provider: "anthropic",
-                data: json.content_block as JsonValue
-              } satisfies StreamEvent;
+              yield* emit({ type: "provider-data", provider: "anthropic", data: json.content_block as JsonValue });
             }
 
             if (
@@ -1752,11 +1836,7 @@ class AnthropicLanguageModel implements LanguageModel<AnthropicLanguageModelOpti
               json.delta.type !== "text_delta" &&
               json.delta.type !== "input_json_delta"
             ) {
-              yield {
-                type: "provider-data",
-                provider: "anthropic",
-                data: json.delta as JsonValue
-              } satisfies StreamEvent;
+              yield* emit({ type: "provider-data", provider: "anthropic", data: json.delta as JsonValue });
             }
 
             if (event.event === "content_block_delta" && json.delta?.type === "input_json_delta") {
@@ -1774,42 +1854,38 @@ class AnthropicLanguageModel implements LanguageModel<AnthropicLanguageModelOpti
               }
 
               if (json.delta?.stop_details) {
-                yield {
-                  type: "provider-data",
-                  provider: "anthropic",
-                  data: {
-                    type: "stop_details",
-                    stop_details: json.delta.stop_details
-                  } as JsonValue
-                } satisfies StreamEvent;
+                yield* emit({
+                  type: "provider-data", provider: "anthropic",
+                  data: { type: "stop_details", stop_details: json.delta.stop_details } as JsonValue
+                });
               }
             }
 
-            if (event.event === "content_block_stop") {
-              const current = toolBuffers.get(json.index);
-              if (current) {
-                yield {
-                  type: "tool-call",
-                  toolCall: {
-                    id: current.id,
-                    name: current.name,
-                    input: JSON.parse(current.input || "{}"),
-                    ...(current.toolsetName ? { providerMetadata: { toolset_name: current.toolsetName } } : {})
-                  }
-                } satisfies StreamEvent;
-              }
+            if (event.event === "content_block_stop" && toolBuffers.has(json.index)) {
+              if (claude56) closedTools.add(json.index);
+              else yield toolEvent(json.index);
             }
 
             if (event.event === "message_stop") {
               const providerFinishReason = stopReason ?? json.stop_reason;
+              finished = true;
+              if (claude56 && providerFinishReason === "tool_use" && closedTools.size !== toolBuffers.size) {
+                throw new ValidationError("Incomplete Claude tool call.");
+              }
+              for (const item of pending) {
+                if (typeof item !== "number") yield item;
+                else if (providerFinishReason === "tool_use") yield toolEvent(item);
+              }
+              if (structuredText) yield { type: "text-delta", textDelta: structuredText } satisfies StreamEvent;
               yield {
                 type: "finish",
-                finishReason: normalizeFinishReason(providerFinishReason),
+                finishReason: anthropicFinishReason(providerFinishReason),
                 providerFinishReason,
                 ...(usage ? { usage } : {})
               } satisfies StreamEvent;
             }
           }
+          if (claude56 && !finished) throw new ValidationError("Claude stream ended before message_stop.");
         } finally {
           cleanup();
         }
@@ -1896,7 +1972,7 @@ export const createAnthropic = (
       headers.set("anthropic-version", anthropicVersion);
       const betas = new Set((headers.get("anthropic-beta") ?? "").split(",").filter(Boolean));
       betas.add("managed-agents-2026-04-01");
-      if (resolved.oauthBeta) betas.add(OAUTH_API_BETA_HEADER);
+      if (resolved.oauthBeta) betas.add(resolved.oauthBeta);
       headers.set("anthropic-beta", [...betas].join(","));
       return fetcher(`${resolved.messagesBaseURL}${url.pathname.slice(nativePrefix.length)}${url.search}`, { ...init, headers, redirect: "error" });
     };
@@ -1922,7 +1998,8 @@ export const createAnthropic = (
     rawFetch,
     get managedAgents() {
       if (!managedClient) {
-        const native = new Anthropic({
+        const Client = getAnthropicClient();
+        const native = new Client({
           apiKey: "zhivex-managed-credentials", authToken: null, baseURL: credentialBaseURL,
           fetch: managedFetch, maxRetries: 0
         });

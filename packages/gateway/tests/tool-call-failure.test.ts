@@ -46,6 +46,17 @@ describe("typed provider tool-call failures", () => {
     expect(mode === "generate" ? f.model.generate : f.model.stream).toHaveBeenCalledTimes(3);
     expect(f.attempts.slice(0, 3)).toEqual(expect.arrayContaining([expect.objectContaining({ usage })]));
   });
+  it("owns retries and disables adapter retries on the inner model call", async () => {
+    const model = createMockLanguageModel({ responses: [{ text: "ok", messages: [], usage }] });
+    const generate = vi.spyOn(model, "generate");
+    const gateway = createGateway({
+      maxRetries: 2,
+      adapters: { openai: { name: "openai", languageModel: () => model } }
+    });
+    await gateway.generate({ ...request, fallbacks: [] });
+    expect(generate).toHaveBeenCalledWith(expect.objectContaining({ maxRetries: 0 }));
+  });
+
   it("does not retry an explicitly nonretryable failure with no effects", async () => {
     const error = new ProviderToolCallError({ provider: "openai", diagnosticCode: "invalid-tool-call", reason: "invalid_json", usage });
     const f = fixture(error, "generate");

@@ -82,6 +82,8 @@ export interface ModelCapabilities {
    */
   toolHistory?: "native" | "json";
   streaming: boolean;
+  /** Collect interleaved text, tool calls and provider data in stream order for signed history. */
+  preserveStreamPartOrder?: boolean;
   tools: boolean;
   structuredOutput: boolean;
   jsonMode: boolean;

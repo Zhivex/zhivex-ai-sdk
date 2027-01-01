@@ -2,6 +2,12 @@
 
 Use this guide when moving an existing TypeScript AI integration to Zhivex without hiding production boundaries. Your application still owns auth, tenancy, billing, provider credentials, rate limits, tools, and stores.
 
+Choose your starting point.
+
+- [Vercel AI SDK Core](#from-vercel-ai-sdk-core-usage) or [an existing React useChat client](#usechat-beta)
+- [Direct provider SDKs](#from-direct-provider-sdks)
+- [Simple tool loops](#from-simple-tool-loops)
+
 The long section below is the side-by-side path from Vercel AI SDK Core (the `ai` package) to Zhivex. It was checked against the public AI SDK reference on [ai-sdk.dev](https://ai-sdk.dev/docs/reference/ai-sdk-core) and against the Zhivex contracts in this repository. Names that look similar are not always the same option. Where a Vercel call has no Zhivex equivalent, the guide says so.
 
 An offline script runs the Zhivex side of the main path without a provider key: [`examples/migration/from-vercel-ai-sdk.ts`](../examples/migration/from-vercel-ai-sdk.ts).

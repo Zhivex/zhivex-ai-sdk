@@ -17,6 +17,8 @@ inventory and all future snapshot updates live in `@zhivex-ai/sdk`.
 bun add @zhivex-ai/core @zhivex-ai/openai
 ```
 
+On Node.js and Bun, realtime connections with custom headers use the included `ws` transport. Connections without custom headers use the global `WebSocket`. You can supply a `realtimeConnectionFactory` to customize the transport.
+
 ## Usage
 
 Use `@zhivex-ai/core` when you are building custom adapters or need the lower-level shared contract directly.
@@ -45,7 +47,7 @@ If you are implementing an adapter rather than running this example, `@zhivex-ai
 `object-delta` and partial-object updates without dropping text deltas or final
 validation. `createInMemoryGenerateCache` accepts optional `maxEntries`,
 `maxBytes`, and `ttlMs` limits; no-argument calls retain their previous behavior.
-See [performance tuning](../../docs/PERFORMANCE.md) for details and measurements.
+See [performance tuning](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/PERFORMANCE.md) for details and measurements.
 
 ### Focused entry points
 
@@ -137,7 +139,21 @@ Object generation forwards the same tool approval policies, tool choice, context
 
 `generateText`, `streamText`, and `Agent` accept `toolExecution: { validationErrorMode: "tool-result" }` to return schema errors for bounded model correction. Set `maxSteps`; agents can additionally set `policy.budget.maxToolErrors`. The default is `"throw"`, regardless of `stopOnError: false`. Invalid calls receive correlated `isError` results with `error.code: "TOOL_INPUT_VALIDATION_ERROR"` and issue codes/paths, without schema messages or received values. They never execute or request approval. Corrected calls follow the normal checks. Tools with input-dependent `isEnabled` remain strict; `stopOnError: true`, guardrails, unavailable tools and cancellation are not relaxed.
 
+### Tools with external effects
+
+Set `externalEffects: true` on a tool that changes state outside the runtime, such as a payment or a write to another service. If `toolExecution.timeoutMs` expires or the call is cancelled after execution starts, or if the returned output cannot be recorded, the run stops with an error carrying `outcome: "unknown"`, `effectsPossible: true`, and `retryable: false`. `onError` is not called, the model receives no tool result, and an agent journal entry stays open for reconciliation. Errors thrown by `execute` before an interruption remain ordinary tool failures. When `execute` cannot tell whether the effect happened, throw an `Error` with the same three fields, for example `Object.assign(new Error("Charge outcome unknown", { cause }), { outcome: "unknown", effectsPossible: true, retryable: false })`. Triggered output guardrails still raise `GuardrailTriggeredError`. The `metadata["openai.responses_tool_type"] = "computer"` marker used by `openAIComputerTool` remains an alias for this behavior; `externalEffects` does not enable native computer execution.
+
+If a journaled tool returns and its output cannot be serialized or saved, the run fails with `INDETERMINATE_TOOL_EXECUTION` and the journal entry stays `running` for reconciliation. This applies to every tool. When the store confirms that the completion was saved and only its acknowledgement was lost, the entry stays `completed` and the original error is reported as before, unless the tool declares `externalEffects`. Set `policy: { leaseMode: "required" }` to reject a run with `ConfigurationError` unless its store implements `acquireLease`, `renewLease`, and `releaseLease`. The check runs before any state is written or resumed. When `leaseMode` is omitted, leases are used only if the store supports them; `"disabled"` skips them.
+
+### Errors across duplicate core copies
+
+`instanceof` checks against core error classes also recognize errors created by another installed copy of `@zhivex-ai/core`, for example when a package manager nests a second version under an adapter. Each core class carries a stable brand, and subclass relationships are preserved: a `ToolNotRegisteredError` from either copy is a `ValidationError`. Errors from older copies without the brand are recognized by `name` and their distinctive fields; classes without such fields, such as `ValidationError` and `ConflictError`, must also extend a `ZhivexAIError`. Subclasses defined outside core match their core ancestors across copies and keep exact `instanceof` identity for themselves. An older copy that performs the check itself still recognizes only its own errors.
+
 ## Streaming retention and step limits
+
+Adapters can set `capabilities.preserveStreamPartOrder` to keep text, tool calls and provider data interleaved in collected assistant messages. This matters when replaying signed history. The default keeps text first. Output redaction still collects masked text as one leading block, so a redacted transcript can invalidate signatures.
+
+`generateObject` and `streamObject().collect()` reject a final `finishReason` of `"error"` even if the received text parses as JSON. Treat partial objects as provisional.
 
 `maxSteps` must be a positive safe integer; invalid values throw `ValidationError` before generation. The default remains one step.
 

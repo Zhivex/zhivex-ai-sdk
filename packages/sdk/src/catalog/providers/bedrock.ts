@@ -7,9 +7,11 @@ const ergoEvidence = {
 
 export const bedrockCatalogFragment = defineModelCatalogFragment({
   provider: "bedrock",
-  revision: "2026-12-16",
-  verifiedAt: "2026-12-16",
+  revision: "2026-12-21",
+  verifiedAt: "2026-12-21",
   sources: [
+    "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+    "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
     "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-zai-glm-5-4.html",
     "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
     "https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2",
@@ -19,6 +21,8 @@ export const bedrockCatalogFragment = defineModelCatalogFragment({
     "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html"
   ],
   entries: [
+    { provider: "bedrock", modelId: "global.anthropic.claude-opus-5-6", recommendedFor: ["chat", "reasoning", "tools", "vision"] },
+    { provider: "bedrock", modelId: "global.anthropic.claude-sonnet-5-6", recommendedFor: ["chat", "reasoning", "tools", "vision"] },
     { provider: "bedrock", modelId: "global.zai.glm-5.4", inputCostPer1kTokens: 0.0014, outputCostPer1kTokens: 0.0044, cachedInputCostPer1kTokens: 0.00026, cacheWriteCostPer1kTokens: 0.00175, recommendedFor: ["chat", "tools", "reasoning", "vision"] },
     { provider: "bedrock", modelId: "us.zai.glm-5.4", inputCostPer1kTokens: 0.00154, outputCostPer1kTokens: 0.00484, cachedInputCostPer1kTokens: 0.000286, cacheWriteCostPer1kTokens: 0.001925, recommendedFor: ["chat", "tools", "reasoning", "vision"] },
     {

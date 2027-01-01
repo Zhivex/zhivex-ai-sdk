@@ -12,6 +12,8 @@ bun add @zhivex-ai/sdk @zhivex-ai/openai
 
 Install only the provider packages your application uses. Install `@zhivex-ai/sdk` from the npm `latest` tag, or pin an exact version. The `next` dist-tag can lag `latest`, so it does not track the newest stable release. Use a provider prerelease only when that provider was published in the same prerelease and the tag is newer than `latest`.
 
+Authenticated WebSockets work out of the box on Node.js and Bun. If you use Vertex gRPC prediction streams, also install `@google-cloud/aiplatform@^7.10.1`.
+
 ## Quick Start
 
 ```ts
@@ -97,3 +99,7 @@ const result = await stream.collect(); // Rejects on provider failure.
 ```
 
 Import `streamText` from `@zhivex-ai/sdk`; `model` is your provider-backed model. Active consumers receive ordered events; late subscribers receive only the retained tail. The default `replayOverflow: "error"` preserves full replay and fails beyond 4,096 retained events. `collect()` returns the complete result in either mode. The same `streamBuffer` options apply to object generation and agents. `maxSteps` must be a positive safe integer and defaults to one.
+
+## Tools with external effects
+
+Set `externalEffects: true` in `tool()` for operations such as payments. A timeout or cancellation after execution starts then stops the run with an unknown outcome (`effectsPossible: true`, `retryable: false`). For agents, `policy: { leaseMode: "required" }` rejects runs whose store cannot hold worker leases. See [tools with external effects](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/TOOLS.md#tools-with-external-effects).

@@ -1,5 +1,46 @@
 # @zhivex-ai/sdk
 
+## 1.49.0
+
+### Minor Changes
+
+- a061733: Support Qwen Audio 4 speech synthesis, recorded and streaming transcription, and full-duplex Live conversations on QwenCloud. Include all four model IDs in the SDK catalog.
+
+### Patch Changes
+
+- Updated dependencies [a8c28c2]
+  - @zhivex-ai/core@1.43.1
+
+## 1.48.0
+
+### Minor Changes
+
+- 4a83a54: Add Qwen Image 3.5 to the SDK catalog snapshot `2026-12-30` and Qwen adapter. Generate and edit images with up to ten references, preserve details across edits, request transparent PNGs or inline image bytes, and submit asynchronous URL jobs.
+
+## 1.47.0
+
+### Minor Changes
+
+- 19efb76: Add scoped control-plane and run-tree reads. Share the execution lifecycle across run and stream, validate terminal responses before publishing success, and recover pending validation without another provider request.
+
+  Preserve winning checkpoints, partial approvals, step receipts and budgets on resume. Journal dynamically prepared tools, isolate duplicate realtime requests, release worker leases on cleanup failures and reduce repeated subagent tree lookups.
+
+### Patch Changes
+
+- Updated dependencies [19efb76]
+  - @zhivex-ai/core@1.43.0
+
+## 1.46.0
+
+### Minor Changes
+
+- 916cf85: Add eight Claude Opus 5.6 and Sonnet 5.6 routes across Anthropic, Vertex, Bedrock and OpenRouter. The catalog includes standard token and cache pricing for Anthropic and OpenRouter. Existing model defaults stay unchanged.
+
+### Patch Changes
+
+- Updated dependencies [916cf85]
+  - @zhivex-ai/core@1.42.0
+
 ## 1.45.0
 
 ### Minor Changes

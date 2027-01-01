@@ -1,3 +1,6 @@
+import { AUDIO4_LIVE, audio4LiveCallbacks } from "./audio4-live.js";
+import { parseImage35, validateImage35, validateImage35Reference, type QwenImage35Model } from "./image-35.js";
+export type { QwenImage35Model, QwenImage35Options, QwenImage35Parameters } from "./image-35.js";
 import { isQwen4, isQwen4Max, isQwen4Preview, validateQwen4, qwen4PartOptions, encryptedReasoningFromMessage } from "./qwen4.js";
 import { withManualRedirect } from "./manual-redirect.js";
 import { createPortableQwenDecisionModel } from "./portable-decision.js";
@@ -31,7 +34,6 @@ export type { QwenVoice, QwenVoiceCreateInput, QwenVoiceRequestOptions, QwenVoic
 export type { QwenLiveTranslateProviderOptions } from "./live-translate.js";
 import { isLiveTranslate38, liveTranslateSession } from "./live-translate.js";
 import { thirdPartyProfile, thirdPartyCapabilities, validateThirdParty, thirdPartyReasoning } from "./third-party.js";
-import { toJSONSchema } from "zod";
 import {
   capabilities,
   embeddingCapabilities,
@@ -60,6 +62,7 @@ import {
   hostedTool,
   openWebSocketConnection,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   normalizeFinishReason,
   providerDataPart,
   streamSSE,
@@ -90,6 +93,7 @@ import {
   type GenerateResult,
   type GeneratedMedia,
   type ImageGenerationModel,
+  type ImageGenerationModelInput,
   type ImageGenerationResult,
   type JsonValue,
   type LanguageModel,
@@ -115,16 +119,6 @@ import {
   type VideoGenerationModel,
   type VideoGenerationResult
 } from "@zhivex-ai/core/provider";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 export interface QwenProviderOptions {
   apiKey?: string;
@@ -234,8 +228,10 @@ export interface QwenTasksClient {
 export interface QwenRealtimeModelAdapter extends RealtimeModel {
   connect(config?: RealtimeSessionConfig, options?: RealtimeConnectOptions): Promise<QwenCloudRealtimeSession>;
 }
-export type QwenProvider = Omit<CallableProviderAdapter<LanguageModel<QwenLanguageModelOptions>>, "realtimeModel"> &
+export type QwenProvider = Omit<CallableProviderAdapter<LanguageModel<QwenLanguageModelOptions>>, "realtimeModel" | "imageGenerationModel"> &
   ((modelId: string) => LanguageModel<QwenLanguageModelOptions>) & {
+  imageGenerationModel(modelId: "qwen-image-3.5"): QwenImage35Model;
+  imageGenerationModel(modelId: string): ImageGenerationModel;
   realtimeModel(modelId: string): QwenRealtimeModelAdapter;
   fileTranscriptionModel(modelId: string): QwenFileTranscriptionModel;
   rawFetch: typeof globalThis.fetch;
@@ -365,8 +361,13 @@ const appendQuery = (url: string, query: Record<string, string | number | undefi
   return parsed.toString();
 };
 
+// Lone surrogates cannot be encoded as a URL path segment by encodeURIComponent.
+const isQwenResourceId = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value !== "." && value !== ".." &&
+  !/[\\/?#\s\uD800-\uDFFF]/u.test(value);
+
 const encodeQwenResourceId = (value: string, resource: string) => {
-  if (!value || value === "." || value === ".." || /[\\/?#\s]/.test(value)) {
+  if (!isQwenResourceId(value)) {
     throw new ConfigurationError(`Qwen ${resource} ID must be a non-empty opaque identifier without path separators.`);
   }
 
@@ -764,7 +765,7 @@ const mapChatTools = (tools: ModelGenerateInput["tools"]) =>
           function: {
             name: tool.name,
             description: tool.description,
-            parameters: toolInputSchema(tool.schema)
+            parameters: toolInputJsonSchema(tool.schema)
           }
         }));
       })()
@@ -778,7 +779,7 @@ const mapResponsesTools = (tools: ModelGenerateInput["tools"]) =>
             type: "function",
             name: tool.name,
             description: tool.description,
-            parameters: toolInputSchema(tool.schema)
+            parameters: toolInputJsonSchema(tool.schema)
           };
         }
 
@@ -847,7 +848,7 @@ const mapStructuredOutput = (modelId: string, input: ModelGenerateInput) => {
       json_schema: {
         name: input.structuredOutput.name ?? "response",
         strict: true,
-        schema: toJSONSchema(input.structuredOutput.schema)
+        schema: toolInputJsonSchema(input.structuredOutput.schema)
       }
     };
   }
@@ -863,7 +864,7 @@ const withStructuredOutputMessages = (modelId: string, input: ModelGenerateInput
     return input.messages;
   }
 
-  const schema = JSON.stringify(toJSONSchema(input.structuredOutput.schema));
+  const schema = JSON.stringify(toolInputJsonSchema(input.structuredOutput.schema));
   return [
     {
       role: "system" as const,
@@ -2893,7 +2894,7 @@ class QwenImageGenerationModel implements ImageGenerationModel {
     private readonly fetcher: typeof globalThis.fetch
   ) {}
 
-  async generateImage(input: { prompt: string; images?: MediaInput[]; count?: number; aspectRatio?: string; size?: string; negativePrompt?: string; outputMimeType?: string; providerOptions?: Record<string, unknown>; abortSignal?: AbortSignal; timeoutMs?: number; maxRetries?: number; retryBackoffMs?: number }): Promise<ImageGenerationResult> {
+  protected async request(input: ImageGenerationModelInput, submit = false) {
     const providerOptions = { ...(input.providerOptions ?? {}) };
     delete providerOptions.endpoint;
     const nestedParameters =
@@ -2904,7 +2905,9 @@ class QwenImageGenerationModel implements ImageGenerationModel {
     delete providerOptions.model;
     delete providerOptions.input;
     const vidu = this.modelId === "vidu/vidu-image_reference2image";
-    const endpoint = `${this.taskBaseURL}/services/aigc/${vidu ? "image-generation" : "multimodal-generation"}/generation`;
+    const image35 = this.modelId === "qwen-image-3.5";
+    const asynchronous = vidu || submit;
+    const endpoint = `${this.taskBaseURL}/services/aigc/${asynchronous ? "image-generation" : "multimodal-generation"}/generation`;
     const sizeFromAspectRatio: Record<string, string> = vidu ? {
       "1:1": "1024*1024", "16:9": "1920*1088", "9:16": "1088*1920", "4:3": "1024*768", "3:4": "768*1024"
     } : {
@@ -2924,6 +2927,7 @@ class QwenImageGenerationModel implements ImageGenerationModel {
     if (input.negativePrompt !== undefined) parameters.negative_prompt = input.negativePrompt;
     if (/^qwen-image-2\.1(?:$|-)/.test(this.modelId)) validateQwenImage21(input, parameters);
     if (/^qwen-image-3\.0(?:$|-)/.test(this.modelId)) validateQwenImage30(input, parameters);
+    if (image35) validateImage35(input, parameters, submit);
     if (vidu) {
       parameters.n ??= 1;
       validateViduImage(input, parameters);
@@ -2934,7 +2938,7 @@ class QwenImageGenerationModel implements ImageGenerationModel {
         () =>
           this.fetcher(endpoint, {
             method: "POST",
-            headers: { ...jsonHeaders(this.apiKey), ...(vidu ? { "X-DashScope-Async": "enable" } : {}) },
+            headers: { ...jsonHeaders(this.apiKey), ...(asynchronous ? { "X-DashScope-Async": "enable" } : {}) },
             redirect: "error",
             signal,
             body: JSON.stringify({
@@ -2944,7 +2948,11 @@ class QwenImageGenerationModel implements ImageGenerationModel {
                   {
                     role: "user",
                     content: [
-                      ...(input.images ?? []).map((image) => ({ image: mediaValue(image) })),
+                      ...(input.images ?? []).map((image) => {
+                        const value = mediaValue(image);
+                        if (image35) validateImage35Reference(value, image.mediaType);
+                        return { image: value };
+                      }),
                       { text: input.prompt }
                     ]
                   }
@@ -2956,25 +2964,44 @@ class QwenImageGenerationModel implements ImageGenerationModel {
         { ...input, maxRetries: input.maxRetries ?? 0 }
       );
       const json = await parseJson(response);
+      if (image35 && (!json || typeof json !== "object")) throw new ValidationError("Invalid Qwen Image 3.5 response.");
       if (json.code || json.output?.task_status === "FAILED") throw new ProviderHTTPError("Qwen media generation failed.", response.status, { responseBody: { code: json.code ?? json.output?.code } });
-      const data =
-        json.output?.choices?.flatMap((choice: any) => choice.message?.content ?? []) ??
-        json.output?.results ??
-        json.output?.images ??
-        json.data ??
-        [];
-      if (vidu && (typeof json.output?.task_id !== "string" || !json.output.task_id)) throw new ValidationError("Vidu image submission returned no task ID.");
-      if (/^qwen-image-2\.1(?:$|-)/.test(this.modelId) && (!Array.isArray(data) || !data.length)) throw new ValidationError("Qwen Image 2.1 returned no images.");
-      if (/^qwen-image-3\.0(?:$|-)/.test(this.modelId) && (!Array.isArray(data) || !data.length)) throw new ValidationError("Qwen Image 3.0 returned no images.");
-      return {
-        images: data.map((item: any) => normalizeGeneratedMedia(item, input.outputMimeType ?? "image/png")),
-        text: json.output?.text,
-        ...(vidu ? { operationName: json.output?.task_id } : {}),
-        rawResponse: json
-      };
+      return { json, vidu };
     } finally {
       cleanup();
     }
+  }
+
+  async generateImage(input: ImageGenerationModelInput): Promise<ImageGenerationResult> {
+    const { json, vidu } = await this.request(input);
+    if (this.modelId === "qwen-image-3.5") return parseImage35(json);
+    const data =
+      json.output?.choices?.flatMap((choice: any) => choice.message?.content ?? []) ??
+      json.output?.results ??
+      json.output?.images ??
+      json.data ??
+      [];
+    if (vidu && (typeof json.output?.task_id !== "string" || !json.output.task_id)) throw new ValidationError("Vidu image submission returned no task ID.");
+    if (/^qwen-image-2\.1(?:$|-)/.test(this.modelId) && (!Array.isArray(data) || !data.length)) throw new ValidationError("Qwen Image 2.1 returned no images.");
+    if (/^qwen-image-3\.0(?:$|-)/.test(this.modelId) && (!Array.isArray(data) || !data.length)) throw new ValidationError("Qwen Image 3.0 returned no images.");
+    return {
+      images: data.map((item: any) => normalizeGeneratedMedia(item, input.outputMimeType ?? "image/png")),
+      text: json.output?.text,
+      ...(vidu ? { operationName: json.output?.task_id } : {}),
+      rawResponse: json
+    };
+  }
+}
+
+class QwenImage35GenerationModel extends QwenImageGenerationModel implements QwenImage35Model {
+  override readonly capabilities = { ...imageGenerationCapabilities, vision: true, embeddings: false };
+
+  async submit(input: Parameters<QwenImage35Model["submit"]>[0]): Promise<PredictionOperation> {
+    const { json } = await this.request(input, true);
+    if (!isQwenResourceId(json.output?.task_id)) {
+      throw new ValidationError("Qwen Image 3.5 submission returned a missing or invalid task ID.");
+    }
+    return normalizeOperation(json);
   }
 }
 
@@ -3285,7 +3312,7 @@ const mapRealtimeTools = (config: RealtimeSessionConfig) => {
       function: {
         name: tool.name,
         description: tool.description,
-        parameters: toolInputSchema(tool.schema)
+        parameters: toolInputJsonSchema(tool.schema)
       }
     };
   });
@@ -3339,6 +3366,10 @@ const encodeRealtimeData = (data: string | Uint8Array | ArrayBuffer) => {
 class QwenRealtimeModel implements RealtimeModel {
   readonly provider = "qwen";
   get capabilities(): ModelCapabilities {
+    if (this.modelId === AUDIO4_LIVE) return {
+      ...realtimeCapabilities, vision: false,
+      realtime: { ...realtimeCapabilities.realtime!, imageInput: false, fullDuplex: true, clientDelegation: true }
+    };
     if (isQwenCloudRealtime(this.modelId)) return {
       ...realtimeCapabilities, vision: !isQwenAudioRealtime(this.modelId), webSearch: true,
       agentCapabilities: {
@@ -3377,6 +3408,23 @@ class QwenRealtimeModel implements RealtimeModel {
   ) {}
 
   async connect(config: RealtimeSessionConfig = {}, options?: RealtimeConnectOptions) {
+    if (this.modelId === AUDIO4_LIVE) {
+      assertQwenRealtimeConfig(this.modelId, config);
+      const tools = (mapRealtimeTools(config) ?? []).map(tool => tool.function);
+      const callbacks = audio4LiveCallbacks(config, tools, encodeRealtimeData);
+      const endpoint = new URL(this.realtimeURL);
+      endpoint.pathname = endpoint.pathname.replace(/\/realtime\/?$/, "/live");
+      endpoint.searchParams.set("model", this.modelId);
+      const connection = await (this.connectionFactory ?? openWebSocketConnection)(
+        endpoint.toString(), { authorization: `Bearer ${this.apiKey}` }, options
+      );
+      const session = new CallbackRealtimeSession({
+        provider: this.provider, modelId: this.modelId, capabilities: this.capabilities,
+        config, connection, callbacks, initializationTimeoutMs: options?.timeoutMs ?? 15000
+      });
+      await session.initialize();
+      return extendQwenCloudRealtimeSession(session, connection);
+    }
     const liveTranslate = isLiveTranslate38(this.modelId);
     const cloudRealtime = isQwenCloudRealtime(this.modelId);
     const mapSession = liveTranslate ? liveTranslateSession : (value: RealtimeSessionConfig) => {
@@ -3549,6 +3597,14 @@ export const createQwen = (
     throw new ConfigurationError("Qwen speechAudioMaxRedirects must be an integer between 0 and 10.");
   }
 
+  function imageGenerationModel(modelId: "qwen-image-3.5"): QwenImage35Model;
+  function imageGenerationModel(modelId: string): ImageGenerationModel;
+  function imageGenerationModel(modelId: string): ImageGenerationModel {
+    return modelId === "qwen-image-3.5"
+      ? new QwenImage35GenerationModel(modelId, apiKey!, taskBaseURL, fetcher)
+      : new QwenImageGenerationModel(modelId, apiKey!, taskBaseURL, fetcher);
+  }
+
   return createProviderAdapter({
     name: "qwen",
     experimentalDecisionModel: (modelId = "decision-model-preview") => createPortableQwenDecisionModel(modelId, { apiKey, baseURL: options.decisionBaseURL ?? baseURL, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints }),
@@ -3558,6 +3614,9 @@ export const createQwen = (
           throw new ConfigurationError("Qwen Audio Understanding supports the international endpoint or a Singapore or Beijing workspace.");
         }
         return audioUnderstandingModel(apiKey, taskBaseURL, fetcher);
+      }
+      if (/^qwen-audio-4-(tts|asr|asr-streaming|live)$/.test(modelId)) {
+        throw new UnsupportedFeatureError("Use speechModel(), transcriptionModel() or realtimeModel() for Qwen Audio 4.");
       }
       assertQwenLanguageModel(modelId);
       if (isLiveTranslate38(modelId)) throw new UnsupportedFeatureError("Qwen 3.8 LiveTranslate requires realtimeModel(), not languageModel().");
@@ -3569,7 +3628,7 @@ export const createQwen = (
     fileTranscriptionModel: (modelId: string) => createQwenFileTranscriptionModel(modelId, { apiKey, taskBaseURL, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints }),
     transcriptionModel: (modelId) => {
       if (/filetrans/.test(modelId)) throw new UnsupportedFeatureError("Use fileTranscriptionModel() for asynchronous file transcription.");
-      if (modelId === "qwen-audio-3.0-asr-flash") return createQwenNativeTranscriptionModel(modelId, { apiKey, taskBaseURL, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints });
+      if (modelId === "qwen-audio-3.0-asr-flash" || modelId === "qwen-audio-4-asr") return createQwenNativeTranscriptionModel(modelId, { apiKey, taskBaseURL, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints });
       return isQwenCloudStreamingASR(modelId)
         ? new QwenCloudStreamingASRModel(modelId, apiKey, inferenceURL, options.realtimeConnectionFactory)
         : new QwenTranscriptionModel(modelId, apiKey, baseURL, fetcher, responseLimits);
@@ -3586,7 +3645,7 @@ export const createQwen = (
         options.speechAudioURLValidator,
         speechAudioMaxRedirects
       ),
-    imageGenerationModel: (modelId) => new QwenImageGenerationModel(modelId, apiKey, taskBaseURL, fetcher),
+    imageGenerationModel,
     videoGenerationModel: (modelId) => new QwenVideoGenerationModel(modelId, apiKey, taskBaseURL, fetcher),
     realtimeModel: (modelId) => new QwenRealtimeModel(modelId, apiKey, realtimeURL, options.realtimeConnectionFactory),
     files: new QwenFilesClient(apiKey, baseURL, fetcher),

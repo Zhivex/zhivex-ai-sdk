@@ -36,7 +36,7 @@ import {
   toolResultPart
 } from "./messages.js";
 import { createMergedAbortSignal, withTimeoutSignal } from "./runtime.js";
-import { isComputerEffectTool, isUnknownToolExecution, unknownToolExecution } from "./tool-execution-outcome.js";
+import { hasExternalEffects, isComputerEffectTool, isUnknownToolExecution, unknownToolExecution } from "./tool-execution-outcome.js";
 import { resolveStepCeiling, selectActiveTools, stopConditionMet } from "./loop-controls.js";
 import { resolveLanguageModel } from "./model-registry.js";
 import { applyOutputSpec, readObjectOutput, type GenerateOutputSpec } from "./output.js";
@@ -121,9 +121,9 @@ const withToolTimeout = async <T>(
   operation: (signal: AbortSignal | undefined) => Promise<T>,
   timeoutMs?: number,
   abortSignal?: AbortSignal,
-  computerEffect = false
+  externalEffects = false
 ): Promise<T> => {
-  if (computerEffect) {
+  if (externalEffects) {
     const timeout = withTimeoutSignal({ abortSignal, timeoutMs });
     let onAbort: (() => void) | undefined;
     let started = false;
@@ -743,6 +743,8 @@ const executeTools = async (
       startedAt
     });
 
+    const externalEffects = hasExternalEffects(tool);
+    let returned = false;
     try {
       // Schema and availability are deliberately rechecked immediately before
       // the side effect. Input guardrails already ran in this preflight and run
@@ -763,8 +765,9 @@ const executeTools = async (
         }),
         timeoutMs,
         context.request.abortSignal,
-        isComputerEffectTool(tool)
+        externalEffects
       );
+      returned = true;
       await runToolGuardrails(item, "output", rawOutput);
       const output = serializeJsonValue(rawOutput);
       const result = {
@@ -791,6 +794,9 @@ const executeTools = async (
     } catch (error) {
       if (error instanceof ToolExecutionSuspendedError || isUnknownToolExecution(error) || isComputerEffectTool(tool)) {
         throw error;
+      }
+      if (externalEffects && returned && !(error instanceof GuardrailTriggeredError)) {
+        throw unknownToolExecution(error);
       }
       const normalizedError = error instanceof Error ? error : new Error(String(error));
       let recoveredOutput: unknown;
@@ -936,14 +942,37 @@ const extractToolCalls = (messages: ModelMessage[]): ToolCall[] =>
   );
 
 const extractUnresolvedToolCalls = (messages: ModelMessage[]): ToolCall[] => {
-  const completed = new Set(
-    messages.flatMap((message) =>
-      message.parts
-        .filter((part) => part.type === "tool-result")
-        .map((part) => part.toolResult.toolCallId)
-    )
-  );
-  return extractToolCalls(messages).filter((call) => !completed.has(call.id));
+  // Provider call IDs can repeat across steps. A receipt resolves only a
+  // preceding occurrence, never a later call that happens to reuse its ID.
+  const pending = new Map<string, ToolCall>();
+  for (const message of messages) {
+    for (const part of message.parts) {
+      if (part.type === "tool-call") {
+        if (pending.has(part.toolCall.id)) {
+          throw new ValidationError(`Duplicate tool-call ID "${part.toolCall.id}" is not allowed.`);
+        }
+        pending.set(part.toolCall.id, part.toolCall);
+      } else if (part.type === "tool-result") {
+        pending.delete(part.toolResult.toolCallId);
+      }
+    }
+  }
+  return [...pending.values()];
+};
+
+/** Rebuild step-local tools when resuming a previously planned agent batch. */
+const recoveryTools = async (
+  options: AnyGenerateTextOptions,
+  messages: ModelMessage[],
+  tools: NonNullable<ReturnType<typeof toToolSet>>
+) => {
+  const step = options.stepOffset;
+  if (!step || !options.prepareStep) return tools;
+  const prepared = await options.prepareStep({
+    step, stepNumber: step - 1, steps: [], messages: structuredClone(messages),
+    model: options.model, tools: toToolSet(options.tools)
+  });
+  return selectActiveTools(toToolSet(prepared?.tools ?? options.tools), prepared?.activeTools ?? options.activeTools) ?? {};
 };
 
 const validateToolChoice = (options: {
@@ -1027,7 +1056,7 @@ export const generateText = async <
     const preflight = await preflightTools(pendingToolCalls, options, {
       request,
       step,
-      tools: resolvedTools
+      tools: await recoveryTools(options, allMessages, resolvedTools)
     });
     if (preflight.approvalRequests.length) {
       approvalRequests.push(...preflight.approvalRequests);
@@ -1094,8 +1123,8 @@ export const generateText = async <
     const planned = await planStep(options, allMessages, steps, absoluteStep, step, activeRedaction);
     const request = planned.request;
     const stepOptions = planned.stepOptions;
-    await options.onBeforeModelStep?.({ request, step: absoluteStep });
     await assertEgress(stepOptions);
+    await options.onBeforeModelStep?.({ request, step: absoluteStep });
     const startedAt = Date.now();
     let response: GenerateResult;
     try {
@@ -1252,7 +1281,7 @@ export const streamText = <
       const preflight = await preflightTools(pendingToolCalls, options, {
         request,
         step,
-        tools: resolvedTools
+        tools: await recoveryTools(options, allMessages, resolvedTools)
       });
       if (preflight.approvalRequests.length) {
         approvalRequests.push(...preflight.approvalRequests);
@@ -1335,14 +1364,22 @@ export const streamText = <
       if (!planned.model.stream || !planned.capabilities.streaming) {
         throw new ValidationError(`Model "${planned.model.provider}/${planned.model.modelId}" does not support streaming.`);
       }
-      await options.onBeforeModelStep?.({ request, step: absoluteStep });
       await assertEgress(stepOptions);
+      await options.onBeforeModelStep?.({ request, step: absoluteStep });
       const startedAt = Date.now();
       options.abortSignal?.throwIfAborted();
       const stream = await planned.model.stream(request);
-      const stepMessages: ModelMessage[] = [];
+      const stepParts: ModelMessage["parts"] = [];
+      // Default adapters collect text first. Signed histories must keep interleaved blocks in order.
+      const textParts: ModelMessage["parts"] = planned.capabilities.preserveStreamPartOrder ? stepParts : [];
       let textBuffer = "";
-      const annotatedText: Array<{ start: number; end: number; providerMetadata: Record<string, JsonValue> }> = [];
+      let plainTextStart = 0;
+      const flushPlainText = () => {
+        if (plainTextStart < textBuffer.length) {
+          textParts.push({ type: "text", text: textBuffer.slice(plainTextStart) });
+        }
+        plainTextStart = textBuffer.length;
+      };
       const textRedactor = activeRedaction?.output
         ? createHeldTextRedactor(
           (text) => activeRedaction.policy.redactText(text),
@@ -1375,35 +1412,19 @@ export const streamText = <
         }
 
         if (event.type === "text-delta" && !textRedactor) {
-          const start = textBuffer.length;
-          textBuffer += event.textDelta;
           if (event.providerMetadata) {
-            annotatedText.push({ start, end: textBuffer.length, providerMetadata: event.providerMetadata });
+            flushPlainText();
+            textParts.push({ type: "text", text: event.textDelta, providerMetadata: event.providerMetadata });
           }
+          textBuffer += event.textDelta;
+          if (event.providerMetadata) plainTextStart = textBuffer.length;
         }
 
-        if (event.type === "tool-call") {
-          const existingAssistant = stepMessages.find((message) => message.role === "assistant");
-          if (existingAssistant) {
-            existingAssistant.parts.push(toolCallPart(event.toolCall));
-          } else {
-            stepMessages.push({
-              role: "assistant",
-              parts: [toolCallPart(event.toolCall)]
-            });
-          }
-        }
-
-        if (event.type === "provider-data") {
-          const existingAssistant = stepMessages.find((message) => message.role === "assistant");
-          if (existingAssistant) {
-            existingAssistant.parts.push(providerDataPart(event.provider, event.data));
-          } else {
-            stepMessages.push({
-              role: "assistant",
-              parts: [providerDataPart(event.provider, event.data)]
-            });
-          }
+        if (event.type === "tool-call" || event.type === "provider-data") {
+          if (!textRedactor && textParts === stepParts) flushPlainText();
+          stepParts.push(event.type === "tool-call"
+            ? toolCallPart(event.toolCall)
+            : providerDataPart(event.provider, event.data));
         }
 
         if (event.type === "image-generation" && !event.partial) {
@@ -1425,23 +1446,14 @@ export const streamText = <
       if (pendingFinish) await publish(pendingFinish);
       recordStepTiming(request, planned.model, startedAt);
 
-      if (textBuffer) {
-        const assistant = stepMessages.find((message) => message.role === "assistant");
-        const textParts: ModelMessage["parts"] = [];
-        let cursor = 0;
-        for (const { start, end, providerMetadata } of annotatedText) {
-          if (cursor < start) textParts.push({ type: "text", text: textBuffer.slice(cursor, start) });
-          textParts.push({ type: "text", text: textBuffer.slice(start, end), providerMetadata });
-          cursor = end;
-        }
-        if (cursor < textBuffer.length) textParts.push({ type: "text", text: textBuffer.slice(cursor) });
-        if (assistant) {
-          assistant.parts.unshift(...textParts);
-        } else {
-          stepMessages.unshift({ role: "assistant", parts: textParts });
-        }
+      if (textRedactor) {
+        // Redaction can span deltas and change their lengths. Only store the final masked value.
+        if (textBuffer) stepParts.unshift({ type: "text", text: textBuffer });
+      } else {
+        flushPlainText();
       }
-
+      const parts = textParts === stepParts || !textParts.length ? stepParts : textParts.concat(stepParts);
+      const stepMessages: ModelMessage[] = parts.length ? [{ role: "assistant", parts }] : [];
       const toolCalls = extractToolCalls(stepMessages);
       const sealedStepMessages = sealModelMessages(stepMessages, activeRedaction);
       finalResult = sealGenerateResult({

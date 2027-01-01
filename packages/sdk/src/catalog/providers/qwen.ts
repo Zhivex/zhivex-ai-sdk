@@ -2,10 +2,14 @@ import { defineModelCatalogFragment } from "../fragment.js";
 
 export const qwenCatalogFragment = defineModelCatalogFragment({
   provider: "qwen",
-  revision: "2026-12-16",
-  verifiedAt: "2026-12-16",
+  revision: "2026-12-31",
+  verifiedAt: "2026-12-31",
   pricingEffectiveAt: "2026-11-04",
   sources: [
+    "https://docs.qwencloud.com/models/qwen-audio-4-live",
+    "https://docs.qwencloud.com/models/qwen-audio-4-asr-streaming",
+    "https://docs.qwencloud.com/models/qwen-audio-4-asr",
+    "https://docs.qwencloud.com/models/qwen-audio-4-tts",
     "https://www.alibabacloud.com/help/en/model-studio/newly-released-models",
     "https://docs.qwencloud.com/developer-guides/getting-started/latest-model",
     "https://docs.qwencloud.com/developer-guides/text-generation/cot-summary",
@@ -26,6 +30,7 @@ export const qwenCatalogFragment = defineModelCatalogFragment({
     "https://www.qwencloud.com/models/qwen3.8-omni-flash",
     "https://www.qwencloud.com/models/qwen3.8-flash",
     "https://docs.qwencloud.com/developer-guides/getting-started/text-generation-models",
+    "https://docs.qwencloud.com/api-reference/image-generation/qwen-image-editing",
     "https://www.alibabacloud.com/help/en/model-studio/qwen-image-generation-and-editing-api-reference",
     "https://www.alibabacloud.com/help/en/model-studio/qwen-image-2-1-turbo",
     "https://www.qwencloud.com/models/qwen-image-2.1-pro",
@@ -36,6 +41,10 @@ export const qwenCatalogFragment = defineModelCatalogFragment({
     "https://docs.qwencloud.com/api-reference/video-generation/pixverse-reference-to-video/create-task"
   ],
   entries: [
+    { provider: "qwen", modelId: "qwen-audio-4-live" },
+    { provider: "qwen", modelId: "qwen-audio-4-asr-streaming" },
+    { provider: "qwen", modelId: "qwen-audio-4-asr" },
+    { provider: "qwen", modelId: "qwen-audio-4-tts" },
     { provider: "qwen", modelId: "qwen4-35b-a3b", recommendedFor: ["chat", "tools", "reasoning", "vision"] },
     { provider: "qwen", modelId: "qwen-audio-3.1-understanding" },
     {
@@ -83,6 +92,7 @@ export const qwenCatalogFragment = defineModelCatalogFragment({
     { provider: "qwen", modelId: "qwen-audio-3.1-asr-flash-filetrans" },
     { provider: "qwen", modelId: "qwen-image-2.1-pro", recommendedFor: ["vision"] },
     { provider: "qwen", modelId: "qwen-image-2.1-turbo", recommendedFor: ["vision"] },
+    { provider: "qwen", modelId: "qwen-image-3.5", recommendedFor: ["vision"] },
     { provider: "qwen", modelId: "qwen-image-3.0-pro" },
     { provider: "qwen", modelId: "qwen-image-3.0" },
     { provider: "qwen", modelId: "qwen3.8-27b" },

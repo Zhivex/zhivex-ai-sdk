@@ -1,5 +1,16 @@
 # @zhivex-ai/openrouter
 
+## 0.9.0
+
+### Minor Changes
+
+- 916cf85: Add profiles for `anthropic/claude-opus-5.6` and `anthropic/claude-sonnet-5.6`. Both routes support images, native schemas and automatic tools. Choose a reasoning effort from `low` through `max`.
+
+### Patch Changes
+
+- Updated dependencies [916cf85]
+  - @zhivex-ai/core@1.42.0
+
 ## 0.8.0
 
 ### Minor Changes

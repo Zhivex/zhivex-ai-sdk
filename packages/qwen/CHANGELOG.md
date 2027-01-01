@@ -1,5 +1,22 @@
 # @zhivex-ai/qwen
 
+## 0.23.0
+
+### Minor Changes
+
+- a061733: Support Qwen Audio 4 speech synthesis, recorded and streaming transcription, and full-duplex Live conversations on QwenCloud. Include all four model IDs in the SDK catalog. Finalize the WAV length fields when collecting Audio 4 speech.
+
+### Patch Changes
+
+- Updated dependencies [a8c28c2]
+  - @zhivex-ai/core@1.43.1
+
+## 0.22.0
+
+### Minor Changes
+
+- 4a83a54: Add Qwen Image 3.5 to the SDK catalog snapshot `2026-12-30` and Qwen adapter. Generate and edit images with up to ten references, preserve details across edits, request transparent PNGs or inline image bytes, and submit asynchronous URL jobs.
+
 ## 0.21.0
 
 ### Minor Changes

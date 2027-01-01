@@ -6,6 +6,17 @@
 
 - Support Claude Haiku 5.5 with adaptive thinking and effort controls, computer/browser toolsets, bound thinking, local rejection of sampling/prefill/`effort=none`, catalog pricing (including the 100k long-context tier), Bedrock/Vertex host IDs, and no managed server-side fallbacks.
 
+## 0.17.0
+
+### Minor Changes
+
+- 916cf85: Support `claude-opus-5-6` and `claude-sonnet-5-6` with mandatory adaptive thinking, streaming titles and signed history replay. Use `low` instead of `none` or `between_tools`. Handle `schema_enforcement_failed` as an error and release client tool calls only after a `tool_use` stop.
+
+### Patch Changes
+
+- Updated dependencies [916cf85]
+  - @zhivex-ai/core@1.42.0
+
 ## 0.16.2
 
 ### Patch Changes

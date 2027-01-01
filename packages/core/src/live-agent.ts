@@ -1,7 +1,9 @@
 import { BoundedReplayBroadcast } from "./bounded-broadcast.js";
 import { ConflictError, GuardrailTriggeredError, ValidationError } from "./errors.js";
 import { AGENT_RUN_STATE_SCHEMA_VERSION, normalizeAgentRunState } from "./agent-state.js";
-import { normalizeMessages } from "./generate-text.js";
+import { interpretJournalClaim, isJournalExecutionCompleted, journalIndeterminateError, completeJournalExecution } from "./agent/journal.js";
+import { hasExternalEffects, isUnknownToolExecution, unknownToolExecution } from "./tool-execution-outcome.js";
+import { normalizeMessages } from "./normalize-messages.js";
 import { createTextMessage, getTextFromParts, isCallableToolDefinition, serializeJsonValue, toolResultPart } from "./messages.js";
 import { createSecureId } from "#secure-id";
 import { toToolSet } from "./tool-registry.js";
@@ -526,6 +528,8 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
     let resolvedTools: ToolSet = {};
 
     let state: AgentRunState | undefined;
+    // A duplicate or a replay can observe a run without owning its failure path.
+    let ownsRun = !agent.store;
     let session: RealtimeSession | undefined;
     let closePromise: Promise<void> | undefined;
     let runError: unknown;
@@ -595,7 +599,10 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
             lifetime.signal
           );
           if (!claim.claimed) existing = normalizeAgentRunState(claim.state);
-          else state = normalizeAgentRunState(claim.state);
+          else {
+            state = normalizeAgentRunState(claim.state);
+            ownsRun = true;
+          }
         }
         if (existing) {
           const normalized = normalizeAgentRunState(existing);
@@ -617,6 +624,7 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         }
         if (!input.idempotencyKey) {
           await checkpointState(agent, state, lifetime.signal);
+          ownsRun = true;
         }
       }
 
@@ -756,67 +764,59 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
             Promise.resolve(agent.store.claimToolExecution!(candidate)),
             executionSignal
           );
-          if (!claim.claimed) {
-            if (claim.entry.toolName !== call.name || !sameJson(claim.entry.input, serializedInput)) {
+          const decision = interpretJournalClaim(claim);
+          if (decision.kind !== "claimed") {
+            if (decision.entry.toolName !== call.name || !sameJson(decision.entry.input, serializedInput)) {
               throw new ConflictError(`Realtime tool call id "${call.id}" was reused with a different payload.`);
             }
-            if (claim.entry.status === "completed") {
+            if (decision.kind === "completed") {
               return {
                 toolCallId: call.id,
                 toolName: call.name,
-                output: claim.entry.output ?? null,
+                output: decision.entry.output ?? null,
                 isError: false
               };
             }
-            if (claim.entry.status === "failed") {
+            if (decision.kind === "failed") {
               return {
                 toolCallId: call.id,
                 toolName: call.name,
-                error: { message: claim.entry.error?.message ?? `Tool "${call.name}" previously failed.` },
+                error: { message: decision.entry.error?.message ?? `Tool "${call.name}" previously failed.` },
                 isError: true
               };
             }
-            throw new ConflictError(
-              `Tool "${call.name}" has an indeterminate durable execution. Reconcile idempotency key "${claim.entry.idempotencyKey}" before retrying.`
-            );
+            throw journalIndeterminateError(call.name, decision.entry.idempotencyKey);
           }
-          journalClaim = claim.entry;
+          journalClaim = decision.entry;
         }
 
+        const externalEffects = hasExternalEffects(definition);
+        let returned = false;
+        let committing = false;
         try {
-          const output = serializeJsonValue(
-            await withToolTimeout(
-              async (abortSignal) => definition.execute(parsedInput, {
-                abortSignal,
-                toolCall: call,
-                step: 1,
-                model: agent.model,
-                realtimeConfig,
-                runId: state!.runId,
-                agentId: state!.agentId,
-                scope: state!.scope,
-                metadata: state!.metadata,
-                idempotencyKey
-              }),
-              (input.toolExecution ?? agent.toolExecution)?.timeoutMs,
-              executionSignal
-            )
+          const rawOutput = await withToolTimeout(
+            async (abortSignal) => definition.execute(parsedInput, {
+              abortSignal,
+              toolCall: call,
+              step: 1,
+              model: agent.model,
+              realtimeConfig,
+              runId: state!.runId,
+              agentId: state!.agentId,
+              scope: state!.scope,
+              metadata: state!.metadata,
+              idempotencyKey
+            }),
+            (input.toolExecution ?? agent.toolExecution)?.timeoutMs,
+            executionSignal
           );
+          returned = true;
+          const output = serializeJsonValue(rawOutput);
           if (journalClaim) {
             if (executionSignal.aborted) throw abortError(executionSignal);
+            committing = true;
             await raceWithAbort(
-              Promise.resolve(
-                agent.store!.completeToolExecution!(
-                  {
-                    ...journalClaim,
-                    status: "completed",
-                    output,
-                    completedAt: Date.now(),
-                    updatedAt: Date.now()
-                  },
-                  { expectedRevision: journalClaim.revision }
-                )
-              ),
+              completeJournalExecution(agent.store!, journalClaim, { status: "completed", output }),
               executionSignal
             );
           }
@@ -824,24 +824,18 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         } catch (error) {
           const normalizedError = error instanceof Error ? error : new Error(String(error));
           if (executionSignal.aborted || normalizedError instanceof ToolExecutionTimeoutError) {
-            throw normalizedError;
+            throw externalEffects && !executionSignal.aborted ? unknownToolExecution(normalizedError) : normalizedError;
+          }
+          if (isUnknownToolExecution(error)) throw error;
+          if (returned && (externalEffects || (journalClaim &&
+            !(committing && await raceWithAbort(isJournalExecutionCompleted(agent.store!, journalClaim), executionSignal))))) {
+            throw unknownToolExecution(normalizedError);
           }
           if (journalClaim) {
             try {
               if (executionSignal.aborted) throw abortError(executionSignal);
               await raceWithAbort(
-                Promise.resolve(
-                  agent.store!.completeToolExecution!(
-                    {
-                      ...journalClaim,
-                      status: "failed",
-                      error: { message: normalizedError.message },
-                      completedAt: Date.now(),
-                      updatedAt: Date.now()
-                    },
-                    { expectedRevision: journalClaim.revision }
-                  )
-                ),
+                completeJournalExecution(agent.store!, journalClaim, { status: "failed", error: { message: normalizedError.message } }),
                 executionSignal
               );
             } catch {
@@ -1129,14 +1123,16 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         state = {
           ...state,
           status,
-          error: { message: normalizedError.message },
+          error: isUnknownToolExecution(normalizedError)
+            ? { message: normalizedError.message, effectsPossible: true, retryable: false, diagnosticCode: "INDETERMINATE_TOOL_EXECUTION" }
+            : { message: normalizedError.message },
           ...(status === "cancelled"
             ? { cancelledAt: Date.now(), cancellationReason: normalizedError.message }
             : {}),
           updatedAt: Date.now()
         };
         await runTerminalFailureCleanup([
-          (cleanupSignal) => persistState(agent, state!, cleanupSignal),
+          (cleanupSignal) => ownsRun ? persistState(agent, state!, cleanupSignal) : Promise.resolve(),
           (cleanupSignal) => emitRunFinishTelemetry(agent, state!, cleanupSignal),
           () => closeSession()
         ]);

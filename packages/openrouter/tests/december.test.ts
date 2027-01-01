@@ -28,3 +28,17 @@ it("collects Lyria 4 audio deltas and fails on truncated audio", async () => {
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ stream: true, modalities: ["text", "audio"], model: model.modelId });
   await expect(generateMusic({ model, prompt: "piano" })).rejects.toThrow("Incomplete");
 });
+
+it.each(["anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6"])("routes %s with mandatory reasoning", async id => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }));
+  const model = createOpenRouter({ apiKey: "test", fetch })(id);
+  expect(model.capabilities).toMatchObject({
+    reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
+    structuredOutput: true, tools: true, vision: true, parallelToolCalls: false
+  });
+  await expect(model.generate({ messages: [], reasoning: { effort: "none" } })).rejects.toThrow("effort");
+  await expect(model.stream({ messages: [], toolChoice: "required" })).rejects.toThrow("tool choice");
+  expect(fetch).not.toHaveBeenCalled();
+  await generateText({ model, prompt: "hi", reasoning: { effort: "high" } });
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ model: id, reasoning: { effort: "high" } });
+});

@@ -1,33 +1,5 @@
 # @zhivex-ai/gateway
 
-## Vertex partner routing
-
-Register one Vertex adapter with Google Cloud credentials. The publisher stays
-inside `modelId`; the gateway provider remains `vertex` for Google-hosted models.
-
-```ts
-import { createGateway } from "@zhivex-ai/gateway";
-import { createVertex } from "@zhivex-ai/vertex";
-
-const gateway = createGateway({
-  adapters: { vertex: createVertex({
-    projectId: process.env.GOOGLE_CLOUD_PROJECT,
-    location: "global"
-  }) },
-  maxRetries: 0
-});
-
-const result = await gateway.generate({
-  primary: { provider: "vertex", modelId: "openai/gpt-oss-120b-maas" },
-  fallbacks: [{ provider: "vertex", modelId: "gemini-3.7-flash" }],
-  messages: [{ role: "user", content: "Explain a binary search." }]
-});
-```
-
-This requires working ADC or another bearer credential resolved by Vertex.
-Model permissions, regional availability and quotas apply separately to each
-target. See the [Vertex provider](../vertex/README.md) for route-specific limits.
-
 Routing and fallback package for Zhivex AI SDK.
 
 The gateway now supports:
@@ -92,14 +64,43 @@ console.log(result.attempts);
 
 The gateway also supports `streamText()`, `generateObject()`, and `streamObject()` through one Core generation loop. A provider is fixed once its stream emits, while a later model step in the same tool loop can still fail over before emitting provider output. Object routes skip incompatible targets before making a provider call: native mode requires `structuredOutput`, prompted mode requires `jsonMode`, and auto mode accepts either capability. In auto mode, the gateway prepares native output or a schema prompt for each destination independently, and `objectMode` reports the mode used by the final provider.
 
+## Vertex partner routing
+
+Register one Vertex adapter with Google Cloud credentials. The publisher stays
+inside `modelId`; the gateway provider remains `vertex` for Google-hosted models.
+
+```ts
+import { createGateway } from "@zhivex-ai/gateway";
+import { createVertex } from "@zhivex-ai/vertex";
+
+const gateway = createGateway({
+  adapters: { vertex: createVertex({
+    projectId: process.env.GOOGLE_CLOUD_PROJECT,
+    location: "global"
+  }) },
+  maxRetries: 0
+});
+
+const result = await gateway.generate({
+  primary: { provider: "vertex", modelId: "openai/gpt-oss-120b-maas" },
+  fallbacks: [{ provider: "vertex", modelId: "gemini-3.7-flash" }],
+  messages: [{ role: "user", content: "Explain a binary search." }]
+});
+```
+
+This requires working ADC or another bearer credential resolved by Vertex.
+Model permissions, regional availability and quotas apply separately to each
+target. See the [Vertex provider](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/packages/vertex/README.md) for route-specific limits.
+
 ## Routing guarantees
 
-- Text, object, and agent operations retry eligible failures on the current target and then continue through the ordered fallback targets. Agent routing happens inside one `runAgent()` or `streamAgent()` execution, so a fallback does not restart the agent, duplicate its run, or replay completed tools.
+- Text, object, and agent operations retry eligible failures on the current target and then continue through the ordered fallback targets. Each inner model call sets `maxRetries: 0`, so Gateway owns retries and adapters do not retry the same attempt again. Agent routing happens inside one `runAgent()` or `streamAgent()` execution, so a fallback does not restart the agent, duplicate its run, or replay completed tools.
 - Text and object streaming fallback is resolved before the first event is exposed. Agent streams may expose lifecycle events such as `agent-run-start` first, but provider fallback is resolved before the first provider event. Once a provider stream emits an event, an error from that stream is propagated without mixing in another provider's transcript.
 - `attemptTimeoutMs` and the per-provider `attemptTimeoutsMs` do more than reject the gateway promise: they abort a non-streaming provider call or a streaming call that has not produced its first event. After the first event, `streamIdleTimeoutMs` and `streamIdleTimeoutsMs` abort a provider that stops producing events; the default is 60 seconds and `false` explicitly disables it. A request-level `abortSignal` remains active for the full operation and stops pending retries, backoff, fallback routing, observers, and active streams.
 - `ProviderToolCallError` is propagated with its original diagnostic and confirmed usage metadata, including the last provider failure when eligible retries and fallbacks are exhausted. Retry and fallback require both `retryable: true` and `effectsPossible: false`, including failures before a stream emits its first event. Failed attempts retain its reported usage. After stream output, validated usage on a tool-call error takes precedence over earlier finish counters; without it, any earlier reported usage is retained. If neither is reported, failed-attempt cost remains unknown.
 - Failed attempt callbacks preserve validated `confirmedUsage`, `usageComplete` and `providerRequestCount` both before and after stream output. When `usageComplete` is false, `confirmedUsage` is a lower bound and is not substituted for complete `usage`; the receipt remains available even without cost accounting.
 - `ProviderHTTPError` is classified by its typed HTTP status. Status `408`, `429`, and `5xx` errors are retryable on the same target. Other `4xx` errors are not retried on that target, but an eligible fallback can still handle a provider- or model-specific rejection.
+- These rules also apply when an adapter loads a different installed copy of `@zhivex-ai/core`. Gateway recognizes `ProviderToolCallError`, `ProviderHTTPError`, `ValidationError`, `ConflictError`, and `GuardrailTriggeredError` from any copy, including older supported core versions, so replay restrictions, confirmed usage, and `retryAfterMs` are preserved.
 - Stream attempts record `provider-success` only after the provider iterator completes; `latencyMs` covers the full attempt. Failures after the first event, including provider error events and cancellation, produce a failed attempt without retry/fallback. `onAgentRoute` still fires on selection after the first provider event, before the terminal attempt exists. Iterator cleanup is best-effort and never delays timeout/cancellation or replaces the original failure.
 - Retry waits use exponential backoff with full jitter. Attempt 0 has ceiling `retryBackoffMs` (default 200); later attempts double that ceiling, and each wait is `retryRandom() * min(60_000, ceiling)`. The result is then the greater of that jittered delay and a finite non-negative `ProviderHTTPError.retryAfterMs`, still capped at 60 seconds. `retryRandom` defaults to `Math.random` and is clamped to the unit interval. Caller cancellation interrupts the wait.
 - Attempt diagnostics redact credential-like URL parameters and bearer tokens before they are exposed through `attempts[].errorMessage` or observers.
@@ -539,5 +540,5 @@ Register `decisions` separately from chat adapters, then call `gateway.decide()`
 with an explicit primary and alternatives. One attempt and no fallback are the
 defaults. Capability/restriction preflight, per-question refusal preservation,
 whole-operation deadlines and request-local cost reservations are documented in
-[portable Decisions](../../docs/DECISIONS.md). Chat budgets, caches, admission and
+[portable Decisions](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/DECISIONS.md). Chat budgets, caches, admission and
 adaptive routing do not apply to this separate experimental operation.

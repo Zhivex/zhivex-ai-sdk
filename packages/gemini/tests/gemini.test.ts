@@ -24,6 +24,7 @@ import {
   googleUrlContextTool,
   hostedTool,
   importFileToFileSearchStore,
+  jsonSchema,
   predictLongRunning,
   predictRaw,
   resumeInteraction,
@@ -436,6 +437,29 @@ describe("gemini adapter", () => {
     const body = JSON.parse(String(requestInit.body)) as { topP: number; candidateCount: number };
     expect(body.topP).toBe(0.95);
     expect(body.candidateCount).toBe(1);
+  });
+
+  it("applies Gemini schema filtering to both raw JSON Schema and Zod tools", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: "ok" }] } }]
+    }));
+    const provider = createGemini({ apiKey: "test", fetch: fetchMock as typeof fetch });
+    const parameters = { type: "object", properties: { city: { type: "string" } }, required: ["city"] };
+    const raw = jsonSchema({ ...parameters, additionalProperties: false });
+    await generateText({
+      model: provider("gemini-2.0-flash"),
+      prompt: "hello",
+      tools: {
+        weather: tool({ name: "weather", inputSchema: raw }),
+        forecast: tool({ name: "forecast", schema: z.object({ city: z.string() }) })
+      }
+    });
+    const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(request.body)).tools[0].functionDeclarations).toEqual([
+      { name: "weather", parameters },
+      { name: "forecast", parameters }
+    ]);
+    expect(raw.jsonSchema.additionalProperties).toBe(false);
   });
 
   it("maps common tool choice to Gemini toolConfig", async () => {

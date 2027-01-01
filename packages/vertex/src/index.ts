@@ -33,7 +33,6 @@ import { createVertexClaudeClient, type VertexClaudeClient } from "./token-count
 export type { VertexClaudeClient, VertexClaudeTokenCountInput, VertexClaudeTokenCountResult } from "./token-counting.js";
 import { geminiImageGenerationConfig, usesGeminiThinkingLevel } from "@zhivex-ai/gemini";
 import { GoogleAuth } from "google-auth-library";
-import { toJSONSchema } from "zod";
 import {
   capabilities,
   groundedCapabilities,
@@ -60,6 +59,7 @@ import {
   encodeAudioFrame,
   encodeMediaFrame,
   isCallableToolDefinition,
+  toolInputJsonSchema,
   isHostedToolDefinition,
   normalizeFinishReason,
   openWebSocketConnection,
@@ -117,16 +117,6 @@ import {
   type VideoGenerationModel,
   type VideoGenerationResult
 } from "@zhivex-ai/core/provider";
-
-const TOOL_INPUT_JSON_SCHEMA = Symbol.for("@zhivex-ai/core/json-schema");
-
-/** Zod inputs stay on toJSONSchema so this package still loads against the oldest core in its peer range. */
-const toolInputSchema = (schema: unknown): Record<string, unknown> => {
-  if (schema !== null && typeof schema === "object" && (schema as { [TOOL_INPUT_JSON_SCHEMA]?: unknown })[TOOL_INPUT_JSON_SCHEMA] === true) {
-    return { ...(schema as { jsonSchema: Record<string, unknown> }).jsonSchema };
-  }
-  return toJSONSchema(schema as Parameters<typeof toJSONSchema>[0]) as Record<string, unknown>;
-};
 
 export interface VertexAuthClient {
   getAccessToken: () => string | null | undefined | Promise<string | null | undefined>;
@@ -646,7 +636,7 @@ const mapTools = (tools: ModelGenerateInput["tools"]) =>
           .map((tool) => ({
             name: tool.name,
             description: tool.description,
-            parameters: toVertexSchema(toolInputSchema(tool.schema))
+            parameters: toVertexSchema(toolInputJsonSchema(tool.schema))
           }));
 
         if (functionDeclarations.length) {
@@ -1392,7 +1382,7 @@ const generationConfig = (modelId: string, input: ModelGenerateInput) => ({
   ...(input.structuredOutput?.mode === "native"
     ? {
         responseMimeType: "application/json",
-        responseSchema: toVertexSchema(toJSONSchema(input.structuredOutput.schema))
+        responseSchema: toVertexSchema(toolInputJsonSchema(input.structuredOutput.schema))
       }
     : {})
 });

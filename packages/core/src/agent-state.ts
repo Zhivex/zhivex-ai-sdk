@@ -499,6 +499,12 @@ const validateAgentRunState = (value: unknown) => {
   });
   array(state.toolResults, "toolResults").forEach((entry, index) => toolResult(entry, `toolResults[${index}]`));
   integer(state.currentStep, "currentStep");
+  if (state.pendingOutputFromStep !== undefined) {
+    integer(state.pendingOutputFromStep, "pendingOutputFromStep", 1);
+    if ((state.pendingOutputFromStep as number) > stateSteps.length || !record(stateSteps.at(-1), "steps[last]").response) {
+      invalid("pendingOutputFromStep", "must reference a recorded response");
+    }
+  }
   if (state.maxSteps !== "unlimited") integer(state.maxSteps, "maxSteps", 1);
   if (state.currentStep !== stateSteps.length) invalid("currentStep", "must equal steps.length");
   if (state.maxSteps !== "unlimited" && (state.maxSteps as number) < (state.currentStep as number)) invalid("maxSteps", "must be greater than or equal to currentStep");

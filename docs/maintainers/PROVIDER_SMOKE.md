@@ -16,6 +16,8 @@ Missing credentials or opt-in service requirements are reported as `skipped_miss
 
 ## Recorded text certification
 
+**Historical result, expired December 27, 2026.** [Renew the evidence](#certification-scope-and-renewal) for each release candidate.
+
 The [protected text run](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630382965) passed all four authenticated `generateText` checks on [c86a77e](https://github.com/Zhivex/zhivex-ai-sdk/commit/c86a77ede8dc28c573eae8ae5a24e72b697d79ae) with SDK 1.45.0, Core 1.41.4 and Bun 1.4.2. Each row took one attempt. No checks failed or were skipped.
 
 | Adapter | Version | Model | Logical endpoint | Text from source |
@@ -25,7 +27,7 @@ The [protected text run](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50
 | DeepSeek | 0.7.0 | `deepseek-v4-flash` | `deepseek:model-api` | Passed |
 | Qwen | 0.21.0 | `qwen3.7-plus` | `qwen:international` | Passed |
 
-Observed 2026-12-20 13:20:38.795 UTC. The evidence expires on **2026-12-27 at 13:20:38.795 UTC** and applies only to the listed routes and commit. [Download the scope and reports](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630382965/artifacts/17367409082) within the 14-day retention period. The ZIP SHA-256 is `6e9034c991a5a349ca6c3c82fa8bba0ac1f31631a82968b7741770190b0e8c3d`.
+Observed 2026-12-20 13:20:38.795 UTC. The evidence expired on **2026-12-27 at 13:20:38.795 UTC** and applies only to the listed routes and commit. [Download the scope and reports](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630382965/artifacts/17367409082) within the 14-day retention period. The ZIP SHA-256 is `6e9034c991a5a349ca6c3c82fa8bba0ac1f31631a82968b7741770190b0e8c3d`.
 
 [Node 24 CI](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630356111/artifacts/17367697210) separately verified imports of the four locally packed adapters. The [evidence matrix](../reference/PROVIDERS.md#provider-evidence-by-adapter) distinguishes these imports from authenticated requests and durable agents. Streaming, realtime sessions and calls from published packages require separate checks.
 
@@ -128,7 +130,7 @@ Postgres gate, run `bun run test:integration:agents` as documented in
 | Provider | Required environment |
 | --- | --- |
 | `openai` | `OPENAI_API_KEY`; optional `OPENAI_INTEGRATION_MODEL` (defaults to `gpt-5.6-luna`) and `OPENAI_INTEGRATION_EMBEDDING_MODEL` |
-| `xai` | `XAI_API_KEY` |
+| `xai` | `XAI_API_KEY`. Set `XAI_INTEGRATION_MODEL=grok-5-beta` only for teams with beta access. The default stays `grok-4.6`. Leave `XAI_BASE_URL` unset for automatic global routing. |
 | `meta` | `MODEL_API_KEY`; optional `META_BASE_URL` and `META_INTEGRATION_MODEL`. Smoke defaults to `muse-ember-1.1` in Standard mode. |
 | `azure-openai` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` |
 | `anthropic` | `ANTHROPIC_API_KEY` |
@@ -224,6 +226,10 @@ Add `QWEN_WORKSPACE_ID=... QWEN_REGION=...` to target a regional workspace expli
 The common tool-loop check disables thinking only for the hybrid production IDs `qwen3.8-flash` and `qwen3.8-max`, forces the named tool on the first model step, and returns to automatic selection for the final answer. Earlier Qwen families keep their existing smoke behavior, while the thinking-only `qwen3.8-max-preview` is never assigned these overrides.
 
 Passing contract tests without this authenticated run proves adapter behavior, not live provider availability.
+
+### Inline image checks
+
+Run the opt-in cross-provider image smoke with `INLINE_IMAGE_INTEGRATION=1 bun --env-file=.env run test:integration packages/core/tests/image-input.integration.test.ts`. It checks synthetic PNG base64/data URLs, generation and streaming, and real invalid-image errors for OpenAI Chat/Responses, Qwen Chat/Responses, Meta Chat/Responses, and Anthropic Messages when their credentials are configured. This smoke accepts `MODEL_API_KEY` as a fallback for `META_API_KEY` and defaults Meta to `muse-spark-1.3` with `minimal` reasoning and a 512-token output budget; `META_INTEGRATION_MODEL` overrides the model. Missing credentials skip that provider and do not certify it. Qwen Responses can report failure inside HTTP 200 SSE; these events reject with the bounded `QWEN_RESPONSE_FAILED` diagnostic rather than resolving `collect()` with an empty result.
 
 ## No-Credentials Example
 

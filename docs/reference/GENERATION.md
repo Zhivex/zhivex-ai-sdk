@@ -112,8 +112,8 @@ Provider compatibility for the common `reasoning` option:
   - production `qwen3.8-flash` and `qwen3.8-max` are hybrid and expose all seven shared efforts in Responses; Chat normalizes them to native `low`, `medium`, or `xhigh`, while `none` disables thinking
   - production and preview Chat requests preserve `reasoning_content`, reject simultaneous effort and budget controls, cap thinking budgets at 262144, and send `maxTokens` as `max_completion_tokens`
   - while Qwen 3.8 thinking is active, forced or named tool choices are rejected; production Flash and Max can use them after thinking is disabled
-  - `qwen3.8-flash` supports native JSON Schema structured output; Omni 3.8 uses prompted structured output with local validation; other supported Qwen models retain JSON-object mode
-  - automatic API routing selects Chat for token budgets, audio/video inputs, structured output, and `tool_stream`; hosted tools, OCR files, and response continuations use Responses
+  - for structured output, check the [model and endpoint rules](./PROVIDERS.md#provider-compatibility) before choosing native Chat or prompted Responses
+  - Qwen 3.8 automatic routing selects Chat for thinking budgets and native structured output. Hosted tools and response continuations require Responses. See the [Qwen4 controls](../../packages/qwen/README.md#qwen4-max) for video and output token limits.
   - older families retain the generic Responses mapping where shared `low` becomes Qwen `minimal`
 - Kimi:
   - `kimi-k3`, `kimi-k3.1-pro`, and `kimi-k3.1-pro-highspeed` always reason and map `effort` `low`, `high`, and `max` to top-level `reasoning_effort`; other efforts are rejected. Upstream defaults to `max` when the field is omitted
@@ -287,7 +287,13 @@ console.log(final.object);
 
 ## Stream retention, context, and errors
 
-Text, object generation, and agents accept `streamBuffer: { maxHistory, maxSubscriberQueue, replayOverflow }`. Full replay remains the default and fails beyond 4,096 retained events; explicitly use `replayOverflow: "drop-oldest"` for long responses with bounded tail replay. Active subscribers receive ordered events with backpressure, late subscribers receive the retained tail, and `collect()` returns the full result. Await `collect()` after reading `textStream` to detect failures; for agents also inspect the terminal status.
+Text, object generation, and agents accept `streamBuffer: { maxHistory, maxSubscriberQueue, replayOverflow }`. Full replay remains the default and fails beyond 4,096 retained events; explicitly use `replayOverflow: "drop-oldest"` for long responses with bounded tail replay. Active subscribers receive ordered events with backpressure, late subscribers receive the retained tail, and `collect()` returns the full result. For agents, also inspect the terminal status.
+
+`streamText` can be consumed through `eventStream` or `textStream` without calling `collect()`. Internal generation failures are observed by Core, so ignoring `collect()` does not cause an unhandled promise rejection. `eventStream` still emits the terminal `error` event without a successful `finish`, and `collect()` still rejects with that error even when called later. Consumers of `textStream` that need failure details should also inspect `eventStream` or await `collect()`.
+
+`streamText()` and `streamObject()` expose `cancel(reason?)` for cooperative cancellation. Text responses and UI responses built from a `streamText()` result forward HTTP body cancellation to that generation. SSE adapters pull one item at a time instead of draining the source; for custom iterables or agent/runner streams, pass `onCancel` to `toSSEStream()`, `toSSEResponse()` or the UI response helper to abort the application's controller. Cancelling a response does not wait for an uncooperative iterator, and code that ignores its abort signal can continue running. `streamObject()` emits `object-complete` only after validating the final JSON; repaired intermediate values remain `object-partial` events.
 
 `maxSteps` rejects non-positive, fractional, non-finite, or unsafe integers with `ValidationError`. Agent context schemas infer separate raw input and parsed output types, including Zod transforms and defaults. Operational errors including `ConflictError` and `ValidationError` are available directly from `@zhivex-ai/agents`.
+
+`instanceof` checks against core error classes also recognize errors created by another installed copy of `@zhivex-ai/core`, for example when a package manager nests a second version under an adapter. Each core class carries a stable brand, and subclass relationships are preserved: a `ToolNotRegisteredError` from either copy is a `ValidationError`. Errors from older copies without the brand are recognized by `name` and their distinctive fields; classes without such fields, such as `ValidationError` and `ConflictError`, must also extend a `ZhivexAIError`. Subclasses defined outside core match their core ancestors across copies and keep exact `instanceof` identity for themselves. An older copy that performs the check itself still recognizes only its own errors.
 

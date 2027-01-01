@@ -67,3 +67,27 @@ describe("Qwen native ASR", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Audio 4 recorded speech", () => {
+  const audio = { data: new Uint8Array([1, 2]), mediaType: "audio/wav" };
+  it("maps language hints and keeps native speaker labels and timestamps", async () => {
+    const response = { text: "Hola", sentences: [{ text: "Hola", speaker_id: 0, begin_time: 20, end_time: 320 }] };
+    const fetch = vi.fn().mockResolvedValue(Response.json(response));
+    const model = createQwenNativeTranscriptionModel("qwen-audio-4-asr", { ...options, fetch });
+    expect(await model.transcribe({
+      audio, language: "es", providerOptions: { diarization_enabled: true, acoustic_scene: "near_field" }
+    })).toEqual({ text: "Hola", rawResponse: response });
+    const request = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(request.parameters).toEqual({ format: "wav", diarization_enabled: true, acoustic_scene: "near_field", language_hints: ["es"] });
+    expect(request.input.messages[0].content[0].input_audio.data).toBe("data:audio/wav;base64,AQI=");
+  });
+  it("rejects invalid combinations locally and missing accumulated text on the wire", async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ sentence: { text: "last" } }));
+    const model = createQwenNativeTranscriptionModel("qwen-audio-4-asr", { ...options, fetch });
+    for (const providerOptions of [{ language_hints: ["zh"] }, { acoustic_scene: "desk" }, { diarization_enabled: 1 }]) {
+      await expect(model.transcribe({ audio, language: "es", providerOptions })).rejects.toThrow();
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(model.transcribe({ audio })).rejects.toThrow("missing transcription");
+  });
+});

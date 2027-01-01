@@ -7,10 +7,12 @@ const heliumSource = {
 
 export const vertexCatalogFragment = defineModelCatalogFragment({
   provider: "vertex",
-  revision: "2026-12-20",
-  verifiedAt: "2026-12-20",
+  revision: "2026-12-21",
+  verifiedAt: "2026-12-21",
   pricingEffectiveAt: "2026-12-18",
   sources: [
+    "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+    "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
     heliumSource.source,
     "https://docs.cloud.google.com/gemini/platform/models/model-versions",
     "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon",
@@ -150,6 +152,8 @@ export const vertexCatalogFragment = defineModelCatalogFragment({
     // Host-specific entries: do not inherit Anthropic API pricing or recommendations.
     { provider: "vertex", modelId: "claude-sonnet-4-6" },
     { provider: "vertex", modelId: "claude-opus-4-6" },
+    { provider: "vertex", modelId: "claude-opus-5-6" },
+    { provider: "vertex", modelId: "claude-sonnet-5-6" },
     { provider: "vertex", modelId: "claude-haiku-5-5" },
     { provider: "vertex", modelId: "claude-sonnet-5-5" },
     { provider: "vertex", modelId: "claude-sonnet-5" },

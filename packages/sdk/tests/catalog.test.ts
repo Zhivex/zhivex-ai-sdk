@@ -89,10 +89,12 @@ describe("SDK model catalog ownership", () => {
     expect(rootDefaultModelCatalog).toBe(defaultModelCatalog);
     expect(defaultModelCatalog).not.toBe(coreCompatibilityCatalog);
     expect(defaultModelCatalog.metadata).toMatchObject({
-      snapshotVersion: "2026-12-20",
+      snapshotVersion: "2027-01-01",
+      publishedAt: "2027-01-01T00:00:00.000Z",
       policy: { data: "rolling", updates: "package-release" },
       pricing: {
-        version: "2026-12-20",
+        version: "2027-01-01",
+        effectiveAt: "2027-01-01",
         source: "zhivex-ai-sdk-default-catalog"
       }
     });
@@ -167,10 +169,55 @@ describe("SDK model catalog ownership", () => {
     ]);
   });
 
+  it("does not date the SDK snapshot before any included provider verification", () => {
+    const snapshotDate = Date.parse(defaultModelCatalog.metadata.snapshotVersion);
+    for (const { provider, verifiedAt } of listDefaultModelCatalogFragments()) {
+      const verificationDay = new Date(verifiedAt).toISOString().slice(0, 10);
+      expect(snapshotDate, `${provider} verified on ${verificationDay}`).toBeGreaterThanOrEqual(Date.parse(verificationDay));
+    }
+  });
+
+  it("prices all Grok 5 Beta tokens at the promotional long-context rate starting at 256k", () => {
+    const modelId = "grok-5-beta";
+    expect(defaultModelCatalog.find("xai", modelId)?.recommendedFor).toBeUndefined();
+    expect(defaultModelCatalog.find("xai", modelId)).toMatchObject({
+      contextWindowTokens: 576_000,
+      contextWindowType: "combined",
+      evidence: {
+        longContextPricing: { source: "https://docs.grok.com/developers/grok-5-beta", verifiedAt: "2027-01-01" }
+      }
+    });
+    const cost = (inputTokens: number) => calculateModelCost({
+      catalog: defaultModelCatalog,
+      provider: "xai",
+      modelId,
+      usage: { inputTokens, cachedInputTokens: 1_000, cacheWriteTokens: 0, outputTokens: 1_000 }
+    });
+    expect(cost(255_999)).toMatchObject({
+      status: "known",
+      longContext: false,
+      components: {
+        input: { ratePer1kTokens: 0.001 },
+        cachedInput: { ratePer1kTokens: 0.0001 },
+        output: { ratePer1kTokens: 0.003 }
+      }
+    });
+    expect(cost(256_000)).toMatchObject({
+      status: "known",
+      longContext: true,
+      components: {
+        input: { ratePer1kTokens: 0.002 },
+        cachedInput: { ratePer1kTokens: 0.0002 },
+        output: { ratePer1kTokens: 0.006 }
+      }
+    });
+  });
+
   it("publishes immutable provider-scoped freshness and provenance metadata", () => {
     expect(listRootFragments).toBe(listDefaultModelCatalogFragments);
     const fragments = listDefaultModelCatalogFragments();
     expect(fragments).toHaveLength(15);
+    expect(defaultModelCatalog.list()).toHaveLength(369);
     expect(fragments.reduce((total, fragment) => total + fragment.modelCount, 0)).toBe(defaultModelCatalog.list().length);
     expect(fragments.find((fragment) => fragment.provider === "openai")).toMatchObject({
       revision: "2026-12-18",
@@ -211,10 +258,10 @@ describe("SDK model catalog ownership", () => {
       modelCount: 6
     });
     expect(fragments.find((fragment) => fragment.provider === "qwen")).toMatchObject({
-      revision: "2026-12-16",
-      verifiedAt: "2026-12-16",
+      revision: "2026-12-31",
+      verifiedAt: "2026-12-31",
       pricingEffectiveAt: "2026-11-04",
-      modelCount: 89,
+      modelCount: 94,
       sources: expect.arrayContaining(["https://docs.qwencloud.com/api-reference/video-generation/pixverse-image-to-video/create-task"])
     });
     for (const id of ["pixverse/pixverse-v6-t2v", "pixverse/pixverse-v6-it2v", "pixverse/pixverse-v6-kf2v", "pixverse/pixverse-v6-r2v"]) {
@@ -224,13 +271,36 @@ describe("SDK model catalog ownership", () => {
     expect(Object.isFrozen(fragments[0]?.sources)).toBe(true);
   });
 
+  it.each([
+    ["opus", 0.004, 0.0002, 0.005, 0.02],
+    ["sonnet", 0.002, 0.0001, 0.0025, 0.01]
+  ] as const)("keeps Claude %s 5.6 pricing and model IDs host-specific", (family, input, read, write, output) => {
+    const id = `claude-${family}-5-6`;
+    for (const [host, model, source] of [
+      ["anthropic", id, `https://platform.claude.com/docs/en/models/${family}-5-6/overview`],
+      ["openrouter", `anthropic/claude-${family}-5.6`, "https://openrouter.ai/api/v1/models"]
+    ]) {
+      expect(rootDefaultModelCatalog.find(host, model)).toMatchObject({
+        modelId: model, contextWindowTokens: 1_000_000, contextWindowType: "combined", maxOutputTokens: 128_000,
+        inputCostPer1kTokens: input, cachedInputCostPer1kTokens: read,
+        cacheWriteCostPer1kTokens: write, outputCostPer1kTokens: output,
+        evidence: { inputCostPer1kTokens: { source, verifiedAt: "2026-12-21" } }
+      });
+    }
+    for (const [host, model] of [["bedrock", `global.anthropic.${id}`], ["vertex", id]]) {
+      const entry = defaultModelCatalog.find(host, model);
+      expect(entry?.modelId).toBe(model);
+      expect(entry?.inputCostPer1kTokens).toBeUndefined();
+    }
+  });
+
   it("keeps Claude served by Vertex separate from direct Anthropic entries", () => {
     const entry = defaultModelCatalog.find("vertex", "claude-sonnet-4-6");
     expect(entry).toMatchObject({ provider: "vertex", modelId: "claude-sonnet-4-6" });
     expect(entry?.inputCostPer1kTokens).toBeUndefined();
     expect(entry?.recommendedFor).toBeUndefined();
-    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "anthropic")?.revision).toBe("2026-11-11");
-    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "bedrock")?.revision).toBe("2026-12-16");
+    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "anthropic")?.revision).toBe("2026-12-21");
+    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "bedrock")?.revision).toBe("2026-12-21");
     expect(defaultModelCatalog.find("bedrock", "anthropic.claude-3-5-sonnet")).toBeUndefined();
     expect(defaultModelCatalog.find("bedrock", "anthropic.claude-sonnet-5-5")?.modelId).toBe("anthropic.claude-sonnet-5-5");
     expect(defaultModelCatalog.find("bedrock", "us.anthropic.claude-haiku-4-5-20251001-v1:0")?.modelId).toBe(
@@ -239,7 +309,7 @@ describe("SDK model catalog ownership", () => {
     expect(defaultModelCatalog.find("bedrock", "amazon.nova-2-lite-v1:0")?.modelId).toBe("amazon.nova-2-lite-v1:0");
     expect(defaultModelCatalog.find("azure-openai", "gpt-5.4-nano")?.modelId).toBe("gpt-5.4-nano");
     expect(defaultModelCatalog.find("azure-openai", "text-embedding-3-large")?.inputCostPer1kTokens).toBeUndefined();
-    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "vertex")?.revision).toBe("2026-12-20");
+    expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "vertex")?.revision).toBe("2026-12-21");
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "gemini")).toMatchObject({
       revision: "2026-12-20",
       verifiedAt: "2026-12-20",
@@ -370,10 +440,10 @@ describe("SDK model catalog ownership", () => {
     expect(defaultModelCatalog.find("openrouter", "openai/gpt-4o-mini")?.recommendedFor).toBeUndefined();
     expect(defaultModelCatalog.find("openrouter", "openai/gpt-4o-mini")?.costPer1kTokens).toBe(0.0007);
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "openrouter")).toMatchObject({
-      revision: "2026-12-16",
-      verifiedAt: "2026-12-16",
-      pricingEffectiveAt: "2026-12-03",
-      modelCount: 23,
+      revision: "2026-12-21",
+      verifiedAt: "2026-12-21",
+      pricingEffectiveAt: "2026-12-21",
+      modelCount: 25,
       sources: expect.arrayContaining([
         "https://openrouter.ai/meta/muse-spark-open",
         "https://research.meta.ai/blog/muse-spark-open",
@@ -579,11 +649,11 @@ describe("SDK model catalog ownership", () => {
       });
     }
     expect(listDefaultModelCatalogFragments().find((fragment) => fragment.provider === "xai")).toMatchObject({
-      revision: "2026-12-16",
-      verifiedAt: "2026-12-16",
-      pricingEffectiveAt: "2026-10-14",
-      modelCount: 10,
-      sources: expect.arrayContaining(["https://docs.x.ai/docs/models"])
+      revision: "2027-01-01",
+      verifiedAt: "2027-01-01",
+      pricingEffectiveAt: "2026-12-31",
+      modelCount: 11,
+      sources: expect.arrayContaining(["https://docs.x.ai/docs/models", "https://docs.grok.com/developers/grok-5-beta"])
     });
     expect(defaultModelCatalog.find("kimi", "kimi-k3.1-pro")).toMatchObject({
       provider: "kimi",
@@ -622,7 +692,7 @@ describe("SDK model catalog ownership", () => {
     });
     expect(defaultModelCatalog.find("kimi", "kimi-k2.5")).toBeUndefined();
     expect(defaultModelCatalog.find("openrouter", "google/gemini-3.8-flash-tts")).toBeUndefined();
-    for (const id of ["qwen-image-2.1-pro", "qwen-image-2.1-turbo"]) {
+    for (const id of ["qwen-image-2.1-pro", "qwen-image-2.1-turbo", "qwen-image-3.5"]) {
       const entry = defaultModelCatalog.find("qwen", id);
       expect(entry).toMatchObject({ recommendedFor: ["vision"] });
       expect(entry?.inputCostPer1kTokens).toBeUndefined();

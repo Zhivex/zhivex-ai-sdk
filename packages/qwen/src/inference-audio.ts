@@ -4,7 +4,7 @@ import {
   type RealtimeConnection, type RealtimeConnectionFactory, type SpeechModel,
   type SpeechModelInput, type SpeechResult, type TranscriptionModel, type TranscriptionModelInput,
   type TranscriptionResult
-} from "@zhivex-ai/core";
+} from "@zhivex-ai/core/provider";
 import { speechCapabilities, transcriptionCapabilities } from "./capabilities.js";
 
 export interface QwenCloudSpeechOptions extends Record<string, unknown> {
@@ -16,6 +16,12 @@ export interface QwenCloudSpeechOptions extends Record<string, unknown> {
   instruction?: string;
   enable_ssml?: boolean;
   seed?: number;
+  language_hints?: string[];
+  /** Audio 4 synthesis controls. Duration is in seconds. */
+  duration?: number;
+  speech_mode?: "prosody" | "similarity";
+  speaker_timbre?: string;
+  speaker_prosody?: string;
 }
 export interface QwenCloudASROptions extends Record<string, unknown> {
   format?: "pcm" | "wav" | "mp3" | "opus" | "speex" | "aac" | "amr";
@@ -25,6 +31,8 @@ export interface QwenCloudASROptions extends Record<string, unknown> {
   language_hints?: string[];
   semantic_punctuation_enabled?: boolean;
   disfluency_removal_enabled?: boolean;
+  /** Audio 4 only, requires provider access. */
+  speaker_diarization_enabled?: boolean;
   context?: Array<{ role: "user" | "assistant"; content: Array<{ type: "input_text" | "text"; text: string }> }>;
 }
 export interface QwenASRTranscript {
@@ -32,10 +40,11 @@ export interface QwenASRTranscript {
   isFinal: boolean;
   beginTimeMs?: number;
   endTimeMs?: number;
+  speakerId?: string;
   rawResponse: unknown;
 }
-export const isQwenCloudSpeech = (id: string) => /^qwen-audio-3\.[01]-tts-(flash|plus)(?:-|$)/i.test(id);
-export const isQwenCloudStreamingASR = (id: string) => /^qwen-audio-3\.[01]-asr-flash-streaming(?:-|$)/i.test(id);
+export const isQwenCloudSpeech = (id: string) => id === "qwen-audio-4-tts" || /^qwen-audio-3\.[01]-tts-(flash|plus)(?:-|$)/i.test(id);
+export const isQwenCloudStreamingASR = (id: string) => id === "qwen-audio-4-asr-streaming" || /^qwen-audio-3\.[01]-asr-flash-streaming(?:-|$)/i.test(id);
 
 const MAX_AUDIO_BYTES = 32 * 1024 * 1024;
 const envelope = (action: string, taskId: string, payload: Record<string, unknown>) => ({
@@ -87,6 +96,18 @@ const waitWithSignal = async <T>(pending: Promise<T>, signal: AbortSignal): Prom
 
 const receive = (connection: RealtimeConnection, signal: AbortSignal) => waitWithSignal(connection.recvFrame!(), signal);
 
+// Audio 4 streams a 44-byte PCM WAV header with provisional RIFF and data sizes.
+// Patch only this layout on the owned, complete buffer after task-finished.
+function finalizeAudio4Wav(audio: Uint8Array) {
+  if (audio.length < 44) return;
+  const view = Buffer.from(audio.buffer, audio.byteOffset, audio.byteLength);
+  if (view.toString("latin1", 0, 4) !== "RIFF" || view.toString("latin1", 8, 16) !== "WAVEfmt " ||
+      view.readUInt32LE(16) !== 16 || view.readUInt16LE(20) !== 1 || view.toString("latin1", 36, 40) !== "data" ||
+      view.readUInt32LE(4) !== 0x7fffffbf || view.readUInt32LE(40) !== 0x7fffff9b) return;
+  view.writeUInt32LE(audio.length - 8, 4);
+  view.writeUInt32LE(audio.length - 44, 40);
+}
+
 /** DashScope duplex inference transport. Generates MP3 by default; no paid-task retries. */
 export class QwenCloudSpeechModel implements SpeechModel<QwenCloudSpeechOptions> {
   readonly provider = "qwen";
@@ -100,6 +121,15 @@ export class QwenCloudSpeechModel implements SpeechModel<QwenCloudSpeechOptions>
     }
     if (!input.input.trim()) throw new ConfigurationError("Qwen speech requires nonempty text.");
     const parameters = { ...(input.providerOptions ?? {}) };
+    const audio4 = this.modelId === "qwen-audio-4-tts";
+    if (audio4) {
+      checkRange(parameters.duration, "duration", 0, 60);
+      if (parameters.speech_mode !== undefined && !["prosody", "similarity"].includes(parameters.speech_mode)) {
+        throw new ConfigurationError("Audio 4 speech_mode must be prosody or similarity.");
+      }
+      if (input.voice !== undefined && !input.voice.trim()) throw new ConfigurationError("Audio 4 requires a nonempty voice ID.");
+    }
+    const voice = input.voice ?? (audio4 ? "longanhuan_v4" : "longanhuan_v3.6");
     const format = parameters.format ?? "mp3";
     if (!["pcm", "wav", "mp3", "opus"].includes(format)) throw new ConfigurationError("Unsupported speech format.");
     if (parameters.sample_rate !== undefined && ![8000, 16000, 22050, 24000, 44100, 48000].includes(parameters.sample_rate)) throw new ConfigurationError("Unsupported speech sample rate.");
@@ -116,7 +146,7 @@ export class QwenCloudSpeechModel implements SpeechModel<QwenCloudSpeechOptions>
         const taskId = crypto.randomUUID();
         await connection.sendJson(envelope("run-task", taskId, {
           task_group: "audio", task: "tts", function: "SpeechSynthesizer", model: self.modelId,
-          parameters: { text_type: "PlainText", ...parameters, voice: input.voice ?? "longanhuan_v3.6", format }, input: {}
+          parameters: { text_type: "PlainText", ...parameters, voice, format }, input: {}
         }));
         const started = event(await receive(connection, signal), taskId);
         if (started.header.event !== "task-started") throw new ProviderHTTPError("Expected Qwen task-started event.", 502);
@@ -146,6 +176,7 @@ export class QwenCloudSpeechModel implements SpeechModel<QwenCloudSpeechOptions>
     const audio = new Uint8Array(chunks.reduce((n, chunk) => n + chunk.length, 0));
     let offset = 0;
     for (const chunk of chunks) { audio.set(chunk, offset); offset += chunk.length; }
+    if (this.modelId === "qwen-audio-4-tts" && mediaType === "audio/wav") finalizeAudio4Wav(audio);
     return { audio, mediaType, rawResponse };
   }
 }
@@ -161,6 +192,13 @@ export class QwenCloudStreamingASRModel implements TranscriptionModel<QwenCloudA
     audio: AsyncIterable<Uint8Array>; format?: QwenCloudASROptions["format"];
   }): Promise<AsyncIterable<QwenASRTranscript>> {
     const { context, ...parameters } = input.providerOptions ?? {};
+    const audio4 = this.modelId === "qwen-audio-4-asr-streaming";
+    if (audio4 && parameters.speaker_diarization_enabled !== undefined) {
+      if (typeof parameters.speaker_diarization_enabled !== "boolean" ||
+          (parameters.speaker_diarization_enabled && parameters.disfluency_removal_enabled)) {
+        throw new ConfigurationError("speaker_diarization_enabled must be boolean and cannot be enabled with disfluency removal.");
+      }
+    }
     const format = input.format ?? parameters.format ?? "pcm";
     if (!["pcm", "wav", "mp3", "opus", "speex", "aac", "amr"].includes(format)) throw new ConfigurationError("Unsupported ASR format.");
     const sampleRate = parameters.sample_rate ?? 16000;
@@ -210,9 +248,11 @@ export class QwenCloudStreamingASRModel implements TranscriptionModel<QwenCloudA
           if (message.header.event === "task-finished") { await waitWithSignal(sending, signal); return; }
           if (message.header.event === "result-generated") {
             const sentence = message.payload?.output?.sentence;
+            if (audio4 && sentence?.heartbeat === true) continue;
             if (!sentence || typeof sentence.text !== "string") throw new ProviderHTTPError("Invalid ASR transcript event.", 502);
             yield { text: sentence.text, isFinal: sentence.sentence_end === true, beginTimeMs: sentence.begin_time,
-              endTimeMs: sentence.end_time, rawResponse: message };
+              endTimeMs: sentence.end_time, rawResponse: message,
+              ...(audio4 && sentence.speaker_id != null ? { speakerId: String(sentence.speaker_id) } : {}) };
           }
         }
       } finally { abort(); cleanup(); await connection?.close(); void sending?.catch(() => {}); }
