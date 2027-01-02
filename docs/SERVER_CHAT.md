@@ -116,6 +116,12 @@ The public projection:
 
 Tool call inputs and successful tool outputs are still sent. Filter them in the tool or with a redaction policy when they are sensitive.
 
+## UI adapters
+
+- `@zhivex-ai/react` exposes the response code as `ChatTransportError.serverCode` and through `getChatServerErrorCode(error)`. `createProjectedChatTransport()` and `projectChatMessages()` apply the projection on the client. Apply it on the server to keep data out of the browser.
+- `@zhivex-ai/react/compat` accepts `projection` in its message, stream, response, and transport helpers. `parseAISDKChatRequest()` reads an AI SDK request body as a `ChatRequest`. See [AI SDK UI compatibility](./AI_SDK_UI_COMPAT.md#reasoning-projection-and-error-codes).
+- `@zhivex-ai/ag-ui` accepts `projection` in `toAgUiEvents()` and `collectAgUiEvents()`.
+
 ## Existing parser
 
 Calling `parseUIMessageRequest()` without `allowedRoles` is deprecated for untrusted input. It accepts `system` messages and client-supplied tool calls, which the generation loop can execute. Prefer `createChatHandler()` or `parseChatRequest()`. If you need the array format, restrict it:

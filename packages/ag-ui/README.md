@@ -61,6 +61,13 @@ Every model tool call, including an approval-gated one, streams its JSON argumen
 
 The interrupt metadata carries `provider`, `approvalRequestId`, `name`, and `kind`. The approval bearer token is not placed on the AG-UI event. `session.publish` returns a separate `zhivex.approval.pause` event for the browser. A logged AG-UI stream cannot approve a run by itself.
 
+### Reasoning and public projection
+
+`toAgUiEvents()` and `collectAgUiEvents()` accept two options:
+
+- `includeReasoning: true` emits readable reasoning as `REASONING_START`, `REASONING_MESSAGE_START`, `REASONING_MESSAGE_CONTENT`, `REASONING_MESSAGE_END`, and `REASONING_END`. Signatures and encrypted content are never emitted. The result type then includes `AgUiReasoningEvent`.
+- `projection: "public"` applies the public projection from `@zhivex-ai/core/ui`. Provider data and reasoning are dropped, tool and run errors are replaced, and a thrown failure becomes `RUN_ERROR`. Pass `{ errorMessage }` to customize that text, or `{ includeApprovalArguments: true }` to add `metadata.arguments` to interrupts.
+
 ## Approval security
 
 The server stores the trusted queue item from `createAgentApprovalQueue`. A client decision is accepted only when all of the following hold:
@@ -75,6 +82,8 @@ The server stores the trusted queue item from `createAgentApprovalQueue`. A clie
 `createClientApprovalSession` keeps its queue in the current process. Consumed and expired entries are pruned, and replaced tokens are kept only up to a fixed history cap. A decision has to reach the same process that published the pause. Multi-instance deployments must route each decision back to that process, or keep the tokens in their own store and perform these checks before calling `resumeApproval`. This package does not ship a shared approval store.
 
 After those checks, `decide` calls `controlPlane.resumeApproval`. That API checks the token, expiry, and fingerprint again, consumes the pending approval, and resumes through `resumeAgent`. The ledger is the control-plane record from that resume. Rejected decisions do not resume the run and do not write a second ledger format.
+
+Rejections from `resumeApproval` are classified by their stable approval queue code. `APPROVAL_TOKEN_INVALID` is `forged`, `APPROVAL_ALREADY_CONSUMED` is `replayed`, and expiry, missing runs, and mismatches are `stale`. `APPROVAL_QUEUE_ITEM_INVALID`, `APPROVAL_DECISION_INVALID`, and `APPROVAL_STORE_REQUIRED` are rethrown and leave the approval retryable. Errors without a code are still classified by their message.
 
 `publish` keeps the run's store scope from the server-side state. `decide` passes that scope to `resumeApproval` unless the server caller supplies a different one. `handleClientApprovalDecision` does not read a scope from the client.
 

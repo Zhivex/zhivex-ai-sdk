@@ -6,13 +6,16 @@ import type {
   AgentStreamEvent,
   TokenUsage
 } from "@zhivex-ai/core";
+import { toUIMessageStream, type UIMessageChunk, type UIProjection } from "@zhivex-ai/core/ui";
 import {
   AG_UI_PROTOCOL_VERSION,
   type AgUiEvent,
   type AgUiInterrupt,
+  type AgUiReasoningEvent,
   type AgUiTokenUsage
 } from "./events.js";
 import { diffJson } from "./json-patch.js";
+import { createReasoningReader, readReasoning } from "./reasoning-reader.js";
 
 export interface AgUiMapOptions {
   /** Conversation id carried on RUN_STARTED and RUN_FINISHED. */
@@ -22,6 +25,46 @@ export interface AgUiMapOptions {
   /** Clock for event timestamps. Defaults to Date.now. */
   now?: () => number;
   parentRunId?: string;
+  /**
+   * Opt-in public projection from `@zhivex-ai/core/ui`. It drops provider data,
+   * replaces run and tool errors, and turns a thrown failure into RUN_ERROR.
+   * `includeApprovalArguments` adds `metadata.arguments` to interrupts.
+   */
+  projection?: UIProjection;
+  /** Emit readable reasoning as AG-UI reasoning events. Disabled by default and ignored by the public projection. */
+  includeReasoning?: boolean;
+}
+
+export interface AgUiReasoningMapOptions extends AgUiMapOptions {
+  includeReasoning: true;
+}
+
+type Source = AsyncIterable<AgentStreamEvent> | Iterable<AgentStreamEvent>;
+type MappedEvent = AgUiEvent | AgUiReasoningEvent;
+
+async function* single(event: AgentStreamEvent): AsyncGenerator<AgentStreamEvent> {
+  yield event;
+}
+
+const projectEvent = async (event: AgentStreamEvent, projection: UIProjection): Promise<UIMessageChunk | undefined> => {
+  for await (const chunk of toUIMessageStream(single(event), { messageId: "ag-ui", includeAgentRunFinish: true, projection })) {
+    return chunk;
+  }
+  return undefined;
+};
+
+/** Applies the core public projection one event at a time. */
+async function* projectEvents(source: Source, projection: UIProjection): AsyncGenerator<AgentStreamEvent> {
+  try {
+    for await (const event of source) {
+      const chunk = await projectEvent(event, projection);
+      if (chunk) yield chunk as unknown as AgentStreamEvent;
+    }
+  } catch (error) {
+    const failure = error instanceof Error ? error : new Error(String(error));
+    const chunk = await projectEvent({ type: "error", error: failure }, projection);
+    if (chunk) yield chunk as unknown as AgentStreamEvent;
+  }
 }
 
 interface PublicRun {
@@ -98,7 +141,7 @@ const toUsage = (
   return Object.keys(entry).length > 0 ? [entry] : undefined;
 };
 
-const interruptFromApproval = (approval: AgentApprovalRequest): AgUiInterrupt => ({
+const interruptFromApproval = (approval: AgentApprovalRequest, includeArguments: boolean): AgUiInterrupt => ({
   id: `${approval.provider}:${approval.id}`,
   reason: "tool_approval",
   message: `Approval required for ${approval.name}.`,
@@ -107,7 +150,8 @@ const interruptFromApproval = (approval: AgentApprovalRequest): AgUiInterrupt =>
     provider: approval.provider,
     approvalRequestId: approval.id,
     name: approval.name,
-    kind: approval.kind ?? "provider"
+    kind: approval.kind ?? "provider",
+    ...(includeArguments && approval.arguments ? { arguments: approval.arguments } : {})
   }
 });
 
@@ -123,10 +167,18 @@ const toolContent = (value: unknown): string => {
  * State events use the public run view. Messages, approval arguments,
  * provider payloads, and image bytes are not copied into the AG-UI stream.
  */
-export async function* toAgUiEvents(
-  source: AsyncIterable<AgentStreamEvent> | Iterable<AgentStreamEvent>,
-  options: AgUiMapOptions
-): AsyncIterable<AgUiEvent> {
+export function toAgUiEvents(source: Source, options: AgUiReasoningMapOptions): AsyncIterable<MappedEvent>;
+export function toAgUiEvents(source: Source, options: AgUiMapOptions & { includeReasoning?: false }): AsyncIterable<AgUiEvent>;
+export function toAgUiEvents(source: Source, options: AgUiMapOptions): AsyncIterable<MappedEvent>;
+export function toAgUiEvents(source: Source, options: AgUiMapOptions): AsyncIterable<MappedEvent> {
+  return mapEvents(source, options);
+}
+
+async function* mapEvents(source: Source, options: AgUiMapOptions): AsyncIterable<MappedEvent> {
+  const projection = options.projection === undefined || options.projection === "full" ? undefined : options.projection;
+  const includeArguments = typeof projection === "object" && projection?.includeApprovalArguments === true;
+  const reasoning = options.includeReasoning === true && projection === undefined ? createReasoningReader() : undefined;
+  let reasoningSpan: { spanId: string; messageId: string } | undefined;
   const now = options.now ?? Date.now;
   const stamp = (): { timestamp: number } => ({ timestamp: now() });
   let messageSequence = 0;
@@ -147,7 +199,16 @@ export async function* toAgUiEvents(
     return `msg_${messageSequence}`;
   };
 
-  const closeMessage = function* (): Generator<AgUiEvent> {
+  const closeReasoning = function* (): Generator<AgUiReasoningEvent> {
+    if (!reasoningSpan) return;
+    const { spanId, messageId } = reasoningSpan;
+    reasoningSpan = undefined;
+    yield { ...stamp(), type: "REASONING_MESSAGE_END", messageId };
+    yield { ...stamp(), type: "REASONING_END", messageId: spanId };
+  };
+
+  const closeMessage = function* (): Generator<MappedEvent> {
+    yield* closeReasoning();
     if (!openMessageId) return;
     yield { ...stamp(), type: "TEXT_MESSAGE_END", messageId: openMessageId };
     parentMessageId = openMessageId;
@@ -177,11 +238,11 @@ export async function* toAgUiEvents(
   };
 
   const rememberApproval = (approval: AgentApprovalRequest) => {
-    const interrupt = interruptFromApproval(approval);
+    const interrupt = interruptFromApproval(approval, includeArguments);
     interrupts.set(interrupt.id, interrupt);
   };
 
-  const finishRun = function* (): Generator<AgUiEvent> {
+  const finishRun = function* (): Generator<MappedEvent> {
     if (sawRunFinish) return;
     sawRunFinish = true;
     yield* closeMessage();
@@ -218,7 +279,9 @@ export async function* toAgUiEvents(
     ...(options.parentRunId ? { parentRunId: options.parentRunId } : {})
   };
 
-  for await (const event of source) {
+  for await (const event of projection === undefined ? source : projectEvents(source, projection)) {
+    const added = reasoning?.read(event);
+    if (reasoningSpan && event.type !== "provider-data" && event.type !== "agent-run-update") yield* closeReasoning();
     if (event.type === "agent-run-start" || event.type === "agent-approval-resolved") {
       if (event.type === "agent-approval-resolved") {
         yield {
@@ -307,6 +370,17 @@ export async function* toAgUiEvents(
     }
 
     if (event.type === "provider-data") {
+      if (reasoning && (added || readReasoning(event))) {
+        if (!added?.text) continue;
+        if (!reasoningSpan) {
+          yield* closeMessage();
+          reasoningSpan = { spanId: nextMessageId(), messageId: nextMessageId() };
+          yield { ...stamp(), type: "REASONING_START", messageId: reasoningSpan.spanId };
+          yield { ...stamp(), type: "REASONING_MESSAGE_START", messageId: reasoningSpan.messageId, role: "reasoning" };
+        }
+        yield { ...stamp(), type: "REASONING_MESSAGE_CONTENT", messageId: reasoningSpan.messageId, delta: added.text };
+        continue;
+      }
       yield {
         ...stamp(),
         type: "CUSTOM",
@@ -436,11 +510,11 @@ const terminalEvent = (
   };
 };
 
-export const collectAgUiEvents = async (
-  source: AsyncIterable<AgentStreamEvent> | Iterable<AgentStreamEvent>,
-  options: AgUiMapOptions
-): Promise<AgUiEvent[]> => {
-  const events: AgUiEvent[] = [];
-  for await (const event of toAgUiEvents(source, options)) events.push(event);
+export function collectAgUiEvents(source: Source, options: AgUiReasoningMapOptions): Promise<MappedEvent[]>;
+export function collectAgUiEvents(source: Source, options: AgUiMapOptions & { includeReasoning?: false }): Promise<AgUiEvent[]>;
+export function collectAgUiEvents(source: Source, options: AgUiMapOptions): Promise<MappedEvent[]>;
+export async function collectAgUiEvents(source: Source, options: AgUiMapOptions): Promise<MappedEvent[]> {
+  const events: MappedEvent[] = [];
+  for await (const event of mapEvents(source, options)) events.push(event);
   return events;
-};
+}

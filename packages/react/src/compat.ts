@@ -1,7 +1,13 @@
 import type { RunnerStreamResult } from "@zhivex-ai/core";
 import { serializeJsonValue } from "@zhivex-ai/core/runtime";
 import {
+  ChatRequestError,
+  toUIMessage,
   toUIMessageStream,
+  validateChatRequest,
+  type ChatRequest,
+  type ChatRequestErrorCode,
+  type ParseChatRequestOptions,
   type AgentStreamEvent,
   type ContentPart,
   type FinishReason,
@@ -9,7 +15,8 @@ import {
   type ModelMessage,
   type StreamTextResult,
   type UIMessage as ZhivexUIMessage,
-  type UIMessageChunk as ZhivexUIMessageChunk
+  type UIMessageChunk as ZhivexUIMessageChunk,
+  type UIProjection
 } from "@zhivex-ai/core/ui";
 import type {
   ChatTransport as AISDKChatTransport,
@@ -17,6 +24,9 @@ import type {
   UIMessageChunk as AISDKUIMessageChunk,
   UIMessagePart as AISDKUIMessagePart
 } from "ai";
+import { isPublicProjection, projectChatChunk } from "./projection.js";
+import { createReasoningReader, getReasoning, stripReasoningData } from "./reasoning-reader.js";
+import { getChatServerErrorCode, type ChatServerErrorCode } from "./server-errors.js";
 import { createFetchChatTransport } from "./transport.js";
 import type {
   ChatMessage,
@@ -54,7 +64,21 @@ export type AISDKUIUnsupportedPartPolicy = "preserve" | "error";
 export type AISDKUIProviderDataPolicy = "degrade" | "preserve";
 export type AISDKUIUnknownEventPolicy = "degrade" | "error";
 
+/**
+ * `"legacy"` (default) converts only `reasoning_content` payloads. `"show"`
+ * converts every known reasoning shape and merges streamed fragments.
+ * `"hide"` removes reasoning in both directions.
+ */
+export type AISDKUIReasoningPolicy = "legacy" | "show" | "hide";
+
 export interface AISDKUIMessageAdapterOptions {
+  /** How reasoning is converted. Defaults to `"legacy"`. */
+  reasoning?: AISDKUIReasoningPolicy;
+  /**
+   * Opt-in public projection applied when converting Zhivex content to AI SDK
+   * UI content. It removes provider data, including reasoning.
+   */
+  projection?: UIProjection;
   /** Unsupported AI SDK parts are tagged as provider data by default. */
   unsupportedParts?: AISDKUIUnsupportedPartPolicy;
   /** Arbitrary provider payloads are reduced to provider + kind by default. */
@@ -67,6 +91,14 @@ export interface AISDKUIStreamOptions {
   unknownEvents?: AISDKUIUnknownEventPolicy;
   /** Explicit opt-in for a public, application-safe stream error formatter. */
   formatStreamError?: (error: unknown) => string | undefined;
+  /** How reasoning is converted. Defaults to `"legacy"`. */
+  reasoning?: AISDKUIReasoningPolicy;
+  /**
+   * Opt-in public projection from `@zhivex-ai/core/ui`. It drops provider data
+   * and unknown events and replaces errors. `formatStreamError` still wins for
+   * stream errors.
+   */
+  projection?: UIProjection;
 }
 
 export interface ParseAISDKUIMessageRequestOptions extends AISDKUIMessageAdapterOptions {
@@ -118,6 +150,11 @@ export interface AISDKUIChatTransportOptions
   reconnectToStream?: AISDKChatTransport<AISDKUIMessage>["reconnectToStream"];
   /** Opt in only when buildRequestBody targets an idempotent regeneration endpoint. */
   supportsRegenerate?: boolean;
+  /**
+   * Receives transport failures before they become a generic stream error.
+   * `serverCode` is set when the endpoint returned a known `{ code }`.
+   */
+  onTransportError?: (error: unknown, serverCode: ChatServerErrorCode | undefined) => void;
 }
 
 export class AISDKUICompatibilityError extends Error {
@@ -129,6 +166,8 @@ export class AISDKUICompatibilityError extends Error {
     | "request_too_large"
     | "unknown_stream_event";
   readonly partType?: string;
+  /** Equivalent `ChatRequestError` code for request and message rejections. */
+  readonly serverCode?: ChatRequestErrorCode;
 
   constructor(
     message: string,
@@ -136,12 +175,17 @@ export class AISDKUICompatibilityError extends Error {
       code: AISDKUICompatibilityError["code"];
       partType?: string;
       cause?: unknown;
+      serverCode?: ChatRequestErrorCode;
     }
   ) {
     super(message, { cause: options.cause });
     this.name = "AISDKUICompatibilityError";
     this.code = options.code;
     this.partType = options.partType;
+    if (options.code !== "unknown_stream_event") {
+      this.serverCode = options.serverCode ??
+        (options.code === "request_too_large" ? "REQUEST_TOO_LARGE" : "INVALID_REQUEST");
+    }
   }
 }
 
@@ -321,6 +365,7 @@ const contentPartsFromAI = (
           partType: part.type
         });
       }
+      if (options.reasoning === "hide") continue;
       content.push({
         type: "provider-data",
         provider: AI_SDK_PROVIDER,
@@ -328,6 +373,8 @@ const contentPartsFromAI = (
       });
       continue;
     }
+
+    if (part.type === "reasoning-file" && options.reasoning === "hide") continue;
 
     if (part.type === "file") {
       if (!isNonEmptyString(part.url) || !isNonEmptyString(part.mediaType)) {
@@ -472,6 +519,36 @@ const dataPartFromProvider = (
   };
 };
 
+const adaptReasoningParts = (source: ContentPart[], policy: AISDKUIReasoningPolicy | undefined): ContentPart[] => {
+  if (policy !== "show" && policy !== "hide") return source;
+  const blocks = policy === "show" ? getReasoning({ parts: source }) : [];
+  const output: ContentPart[] = [];
+  source.forEach((part, index) => {
+    if (part.type !== "provider-data") {
+      output.push(part);
+      return;
+    }
+    // Preserved AI SDK reasoning parts round-trip unchanged when shown.
+    if (policy === "show" && recoveredAIPart(part)) {
+      output.push(part);
+      return;
+    }
+    for (const block of blocks) {
+      if (block.partIndex === index && block.text) {
+        output.push({
+          type: "provider-data",
+          provider: block.provider,
+          data: { type: "reasoning_content", reasoningContent: block.text }
+        });
+      }
+    }
+    const data = stripReasoningData(part.data);
+    if (data === part.data) output.push(part);
+    else if (data !== undefined) output.push({ ...part, data: data as JsonValue });
+  });
+  return output;
+};
+
 const toAISDKParts = (
   message: ModelMessage | ZhivexUIMessage,
   options: AISDKUIMessageAdapterOptions
@@ -479,8 +556,11 @@ const toAISDKParts = (
   const parts: Record<string, unknown>[] = [];
   const toolIndexes = new Map<string, number>();
   let metadata: unknown;
+  const source = isPublicProjection(options.projection)
+    ? toUIMessage(message, "zhivex-message", { projection: options.projection }).parts
+    : adaptReasoningParts(message.parts, options.reasoning);
 
-  for (const part of message.parts) {
+  for (const part of source) {
     if (part.type === "text") {
       parts.push({ type: "text", text: part.text });
       continue;
@@ -588,7 +668,9 @@ export const toAISDKUIMessages = (
   options: AISDKUIMessageAdapterOptions = {}
 ): AISDKUIMessage[] => {
   const result: AISDKUIMessage[] = [];
+  const hideSystem = isPublicProjection(options.projection);
   messages.forEach((message, index) => {
+    if (hideSystem && message.role === "system") return;
     const converted = toAISDKUIMessage(message, `zhivex-message-${index + 1}`, options);
     if (message.role === "tool" && result.at(-1)?.role === "assistant") {
       result[result.length - 1] = {
@@ -667,25 +749,53 @@ const sourceChunks = (source: ZhivexUIStreamSource): AsyncIterable<ChatStreamChu
   return source as AsyncIterable<ChatStreamChunk>;
 };
 
-const safeSourceChunks = (source: ZhivexUIStreamSource): AsyncIterable<ChatStreamChunk> =>
+const projectChunk = async (chunk: ChatStreamChunk, options: AISDKUIStreamOptions): Promise<ChatStreamChunk | undefined> => {
+  if (!isPublicProjection(options.projection)) return chunk;
+  if (options.formatStreamError && isRecord(chunk) && chunk.type === "error") return chunk;
+  // Replay cursors have no meaning in the AI SDK stream.
+  const { replay: _replay, ...rest } = isRecord(chunk) ? chunk as ChatStreamChunk : { type: "" };
+  return projectChatChunk(rest as ChatStreamChunk, options.projection);
+};
+
+const safeSourceChunks = (
+  source: ZhivexUIStreamSource,
+  options: AISDKUIStreamOptions,
+  onError?: (error: unknown) => void
+): AsyncIterable<ChatStreamChunk> =>
   (async function* () {
     try {
-      yield* sourceChunks(source);
+      for await (const chunk of sourceChunks(source)) {
+        if (!isPublicProjection(options.projection)) {
+          yield chunk;
+          continue;
+        }
+        const projected = await projectChunk(chunk, options);
+        if (projected) yield projected;
+      }
     } catch (error) {
-      yield {
+      onError?.(error);
+      yield (await projectChunk({
         type: "error",
         messageId: "zhivex-error",
         error: {
           message: error instanceof Error ? error.message : DEFAULT_PUBLIC_STREAM_ERROR
         }
-      };
+      }, options))!;
     }
   })();
 
 export const toAISDKUIMessageStream = (
   source: ZhivexUIStreamSource,
   options: AISDKUIStreamOptions = {}
+): AsyncIterable<AISDKUIMessageChunk> => mapStream(source, options);
+
+const mapStream = (
+  source: ZhivexUIStreamSource,
+  options: AISDKUIStreamOptions,
+  onError?: (error: unknown) => void
 ): AsyncIterable<AISDKUIMessageChunk> => (async function* () {
+  const isPublic = isPublicProjection(options.projection);
+  const reader = options.reasoning === "show" || options.reasoning === "hide" ? createReasoningReader() : undefined;
   let started = false;
   let finished = false;
   let messageId = options.messageId;
@@ -718,12 +828,16 @@ export const toAISDKUIMessageStream = (
     }
   };
 
-  for await (const rawChunk of safeSourceChunks(source)) {
+  for await (const rawChunk of safeSourceChunks(source, options, onError)) {
     if (!isRecord(rawChunk) || !isNonEmptyString(rawChunk.type)) {
       continue;
     }
     const chunk = rawChunk as Record<string, unknown>;
     if (chunk.type === "stream-start" || chunk.type === "stream-end") continue;
+    const added = reader?.read({ type: chunk.type as string, provider: chunk.provider, data: chunk.data });
+    const remaining = reader && chunk.type === "provider-data" ? stripReasoningData(chunk.data) : chunk.data;
+    const reasoningOnly = remaining === undefined && chunk.data !== undefined;
+    if (reasoningOnly && (options.reasoning === "hide" || !added?.text)) continue;
     yield* ensureStarted(chunk.messageId);
 
     if (chunk.type === "text-delta" && typeof chunk.textDelta === "string") {
@@ -737,7 +851,9 @@ export const toAISDKUIMessageStream = (
       continue;
     }
 
-    const reasoningDelta = reasoningDeltaFromChunk(chunk);
+    const reasoningDelta = reader
+      ? (options.reasoning === "show" && added?.text ? added.text : undefined)
+      : reasoningDeltaFromChunk(chunk);
     if (reasoningDelta !== undefined) {
       yield* closeText();
       if (!reasoningId) {
@@ -746,7 +862,7 @@ export const toAISDKUIMessageStream = (
         yield { type: "reasoning-start", id: reasoningId };
       }
       yield { type: "reasoning-delta", id: reasoningId, delta: reasoningDelta };
-      continue;
+      if (!reader || reasoningOnly) continue;
     }
 
     yield* closeText();
@@ -810,7 +926,7 @@ export const toAISDKUIMessageStream = (
           : `approval:${approval.provider}:${approval.id}`;
         if (!tools.has(toolCallId)) {
           let input: JsonValue = null;
-          if (typeof approval.arguments === "string") {
+          if (typeof approval.arguments === "string" && !(isPublic && approval.arguments === "")) {
             try {
               input = jsonValue(JSON.parse(approval.arguments), "Approval arguments");
             } catch {
@@ -874,7 +990,9 @@ export const toAISDKUIMessageStream = (
     }
 
     if (chunk.type === "error") {
-      yield { type: "error", errorText: publicStreamError(chunk, options) };
+      const projectedError = isPublic && !options.formatStreamError && isRecord(chunk.error) &&
+        typeof chunk.error.message === "string" ? chunk.error.message : undefined;
+      yield { type: "error", errorText: projectedError ?? publicStreamError(chunk, options) };
       finished = true;
       continue;
     }
@@ -995,9 +1113,9 @@ export const toAISDKUIMessageStreamResponse = (
   source: ZhivexUIStreamSource,
   init: ResponseInit & AISDKUIStreamOptions = {}
 ): Response => {
-  const { headers, messageId, unknownEvents, formatStreamError, ...responseInit } = init;
+  const { headers, messageId, unknownEvents, formatStreamError, reasoning, projection, ...responseInit } = init;
   return new Response(
-    toAISDKSSEStream(toAISDKUIMessageStream(source, { messageId, unknownEvents, formatStreamError })),
+    toAISDKSSEStream(toAISDKUIMessageStream(source, { messageId, unknownEvents, formatStreamError, reasoning, projection })),
     {
       ...responseInit,
       headers: {
@@ -1194,11 +1312,20 @@ export class ZhivexAISDKChatTransport implements AISDKChatTransport<AISDKUIMessa
         : jsonObject(request.metadata, "AI SDK UI request metadata"),
       signal: parentController.signal
     };
-    const source = toAISDKUIMessageStream(transport.send(nativeRequest), {
+    const onTransportError = this.options.onTransportError;
+    const source = mapStream(transport.send(nativeRequest), {
       messageId: this.options.messageId,
       unknownEvents: this.options.unknownEvents,
-      formatStreamError: this.options.formatStreamError
-    });
+      formatStreamError: this.options.formatStreamError,
+      reasoning: this.options.reasoning,
+      projection: this.options.projection
+    }, onTransportError && ((error) => {
+      try {
+        onTransportError(error, getChatServerErrorCode(error));
+      } catch {
+        // An observer must not replace the stream error.
+      }
+    }));
     return readableFromAsyncIterable(source, {
       onCancel: (reason) => parentController.abort(reason),
       onFinally: () => request.abortSignal?.removeEventListener("abort", onAbort)
@@ -1264,7 +1391,8 @@ export const parseAISDKUIMessageRequest = async (
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().includes("application/json")) {
     throw new AISDKUICompatibilityError("AI SDK UI requests require Content-Type application/json.", {
-      code: "invalid_request"
+      code: "invalid_request",
+      serverCode: "UNSUPPORTED_MEDIA_TYPE"
     });
   }
   const text = await readRequestText(request, maxBytes);
@@ -1334,7 +1462,52 @@ export const parseAISDKUIMessageRequest = async (
   };
 };
 
+/**
+ * Reads an AI SDK `DefaultChatTransport` body as a validated `ChatRequest`.
+ * Only the latest user message, or the approval decisions on the latest
+ * assistant message, are accepted. Client history is ignored. Rejections are
+ * `ChatRequestError` instances with a stable `code` and `status`.
+ */
+export const parseAISDKChatRequest = async (
+  request: Request,
+  options: ParseChatRequestOptions = {}
+): Promise<ChatRequest> => {
+  const mediaType = (request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+  if (mediaType !== "application/json") {
+    throw new ChatRequestError("Content-Type must be application/json.", "UNSUPPORTED_MEDIA_TYPE");
+  }
+  const maxBytes = positiveSafeInteger("maxBytes", options.maxBytes, DEFAULT_MAX_REQUEST_BYTES);
+  try {
+    const text = await readRequestText(request, maxBytes);
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch (error) {
+      throw new ChatRequestError("Chat request body must contain valid JSON.", "INVALID_REQUEST", { cause: error });
+    }
+    if (!isRecord(body) || !Array.isArray(body.messages)) {
+      throw new ChatRequestError('Chat request body requires a "messages" array.');
+    }
+    const session = body.id === undefined ? {} : { sessionId: body.id };
+    const latest = body.messages.length > 0 ? validateAIMessage(body.messages.at(-1)) : undefined;
+    if (!latest) return validateChatRequest(session, options);
+    const approvals = extractApprovals(latest);
+    if (approvals.length > 0) return validateChatRequest({ ...session, approvals }, options);
+    if (latest.role !== "user") throw new ChatRequestError('The latest message must have the "user" role.');
+    const { parts } = fromAISDKUIMessage(latest);
+    return validateChatRequest({ ...session, message: { id: latest.id, role: "user", parts } }, options);
+  } catch (error) {
+    if (error instanceof AISDKUICompatibilityError) {
+      throw new ChatRequestError(error.message, error.serverCode ?? "INVALID_REQUEST", { cause: error });
+    }
+    throw error;
+  }
+};
+
 export type {
+  ChatRequest,
+  ChatServerErrorCode,
+  UIProjection,
   AISDKChatTransport,
   AISDKUIMessage,
   AISDKUIMessageChunk,
@@ -1344,3 +1517,5 @@ export type {
 };
 
 export { ChatTransportError } from "./transport.js";
+export { ChatRequestError } from "@zhivex-ai/core/ui";
+export { getChatServerErrorCode, isClosedApprovalError } from "./server-errors.js";

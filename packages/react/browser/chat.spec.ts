@@ -218,3 +218,35 @@ test("Omni starter prompts preserve keyboard focus and fit a narrow dark viewpor
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: ".cache/react-browser/voice-mobile-dark.png", fullPage: true });
 });
+
+const reasoningChunks = [
+  { type: "provider-data", messageId: "a", role: "assistant", provider: "anthropic", data: { type: "thinking_delta", thinking: "Weighing " } },
+  { type: "provider-data", messageId: "a", role: "assistant", provider: "anthropic", data: { type: "thinking_delta", thinking: "options" } },
+  { type: "text-delta", messageId: "a", role: "assistant", textDelta: "Ready to deploy" },
+  { type: "agent-approval-request", approval: { provider: "t", id: "a1", name: "deploy", arguments: "{}", rawData: {} } },
+  { type: "session-finish", sessionId: "s", status: "waiting_approval" }
+];
+
+for (const mode of ["reasoning", "projected"]) {
+  test(`${mode} view streams, and a closed approval leaves the list`, async ({ page }) => {
+    await page.route("**/reasoning", (route) => route.request().postDataJSON().approvals
+      ? route.fulfill({ status: 409, json: { error: "closed", code: "APPROVAL_NOT_PENDING" } })
+      : route.fulfill({ contentType: "text/event-stream", body: reasoningChunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") }));
+    await page.goto(`/?view=${mode}`);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("deploy?");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByRole("log")).toContainText("Ready to deploy");
+    const reasoning = page.locator('[data-slot="reasoning"]');
+    if (mode === "reasoning") {
+      await reasoning.locator("summary").click();
+      await expect(reasoning.getByText("Weighing options")).toBeVisible();
+      await page.screenshot({ path: ".cache/react-browser/reasoning.png" });
+      await page.getByRole("button", { name: "Toggle reasoning" }).click();
+    }
+    await expect(reasoning).toHaveCount(0);
+    await expect(page.getByRole("log")).not.toContainText("Weighing");
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("APPROVAL_NOT_PENDING");
+    await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  });
+}

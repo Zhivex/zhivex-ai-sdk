@@ -8,6 +8,10 @@ import type {
   ChatTransportRequest,
   FetchChatTransportOptions
 } from "./types.js";
+import { readServerErrorCode, type ChatServerErrorCode } from "./server-errors.js";
+
+export { getChatServerErrorCode, isClosedApprovalError } from "./server-errors.js";
+export type { ChatServerErrorCode } from "./server-errors.js";
 
 const DEFAULT_ENDPOINT = "/api/chat";
 const DEFAULT_MAX_EVENT_CHARS = 1024 * 1024;
@@ -172,6 +176,8 @@ export class ChatTransportError extends Error {
   readonly statusText?: string;
   readonly responseBody?: string;
   readonly timeoutMs?: number;
+  /** Known code from the endpoint's `{ code }` error body. */
+  readonly serverCode?: ChatServerErrorCode;
 
   constructor(
     message: string,
@@ -182,6 +188,7 @@ export class ChatTransportError extends Error {
       statusText?: string;
       responseBody?: string;
       timeoutMs?: number;
+      serverCode?: ChatServerErrorCode;
     } = {}
   ) {
     super(message, { cause: options.cause });
@@ -191,6 +198,7 @@ export class ChatTransportError extends Error {
     this.statusText = options.statusText;
     this.responseBody = options.responseBody;
     this.timeoutMs = options.timeoutMs;
+    if (options.serverCode !== undefined) this.serverCode = options.serverCode;
   }
 }
 
@@ -520,6 +528,7 @@ const responseError = async (
   const defaultMessage = `Chat request failed with ${response.status} ${
     statusText ?? "HTTP error"
   }.`;
+  const serverCode = readServerErrorCode(responseBody);
   let message = defaultMessage;
   let formatterError: unknown;
   if (formatter) {
@@ -531,7 +540,8 @@ const responseError = async (
             status: response.status,
             statusText,
             responseBody,
-            defaultMessage
+            defaultMessage,
+            ...(serverCode ? { serverCode } : {})
           })
         ),
         signal
@@ -551,7 +561,8 @@ const responseError = async (
     code: "http_error",
     status: response.status,
     statusText: response.statusText,
-    responseBody
+    responseBody,
+    serverCode
   });
 };
 

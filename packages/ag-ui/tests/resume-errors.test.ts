@@ -96,6 +96,37 @@ const expectCode = async (error: ValidationError, code: "forged" | "replayed" | 
   });
 };
 
+describe("resumeApproval error codes", () => {
+  const coded = (code: string, message: string) => Object.assign(new ValidationError(message), { code });
+
+  it.each([
+    ["APPROVAL_TOKEN_INVALID", "forged"],
+    ["APPROVAL_ALREADY_CONSUMED", "replayed"],
+    ["APPROVAL_EXPIRED", "stale"],
+    ["APPROVAL_RUN_NOT_FOUND", "stale"],
+    ["APPROVAL_AGENT_MISMATCH", "stale"],
+    ["APPROVAL_REQUEST_MISMATCH", "stale"],
+    ["APPROVAL_FINGERPRINT_MISMATCH", "stale"],
+    ["APPROVAL_KIND_MISMATCH", "stale"]
+  ] as const)("classifies %s by code", async (code, expected) => {
+    await expectCode(coded(code, "reworded"), expected);
+  });
+
+  it.each(["APPROVAL_QUEUE_ITEM_INVALID", "APPROVAL_DECISION_INVALID", "APPROVAL_STORE_REQUIRED"])(
+    "rethrows %s regardless of wording", async (code) => {
+      const error = coded(code, "fingerprint does not match");
+      await expect(classify(error)).rejects.toBe(error);
+    });
+
+  it("falls back to wording for uncoded errors", async () => {
+    await expectCode(new ValidationError("already consumed"), "replayed");
+    await expectCode(new ValidationError("expired"), "stale");
+    await expectCode(new ValidationError("token is invalid"), "forged");
+    const other = new ValidationError("offline");
+    await expect(classify(other)).rejects.toBe(other);
+  });
+});
+
 describe("resumeApproval error wording", () => {
   it("classifies an invalid token as forged", async () => {
     const { controlPlane, queueItem } = await createWaiting();

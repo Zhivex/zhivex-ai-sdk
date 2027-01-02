@@ -84,6 +84,8 @@ const result = await generateText({
 });
 ```
 
+To hide or mask model reasoning in results and streams, use the experimental `redactReasoning()` helper. See [reading and hiding reasoning](./reference/GENERATION.md#reading-and-hiding-reasoning).
+
 ## Audit records
 
 `createAgentAuditRecord()` and `createToolAuditRecords()` are beta projections of a finished run. They do not store the raw prompt. `createAgentRunLedger()` bundles the snapshot, trace, audit, and tool audit. Pass `egressAudit` to attach the egress decisions from the same run. The field is omitted when you do not pass it. Unknown fields, including prompts, are dropped when the ledger is normalized.

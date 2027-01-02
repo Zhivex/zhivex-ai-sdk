@@ -29,6 +29,7 @@ import type {
 import { useAttachments, type AttachmentUploader } from "./attachments.js";
 export type { AttachmentUploader, AttachmentUploadContext, ChatAttachment } from "./attachments.js";
 import { approvalKey } from "./approval.js";
+import { getMessageReasoning, withoutMessageReasoning, type ReasoningBlock } from "./reasoning.js";
 import type {
   ChatActivity,
   ChatInputPart,
@@ -306,6 +307,44 @@ export function ProviderDataDetails({
   );
 }
 
+/**
+ * `"provider-data"` keeps the raw provider card, `"show"` renders one
+ * collapsible block per reasoning span, and `"hide"` renders none.
+ */
+export type ReasoningDisplay = "provider-data" | "show" | "hide";
+
+export interface ReasoningDetailsProps
+  extends Omit<HTMLAttributes<HTMLDetailsElement>, "part"> {
+  reasoning: Pick<ReasoningBlock, "provider" | "text" | "kind">;
+  label?: string;
+}
+
+export function ReasoningDetails({
+  reasoning,
+  label = "Reasoning",
+  className,
+  ...props
+}: ReasoningDetailsProps) {
+  if (!reasoning.text) return null;
+  return (
+    <details
+      {...props}
+      className={joinClassNames("zhivex-card zhivex-reasoning", className)}
+      data-kind={reasoning.kind}
+      data-slot="reasoning"
+    >
+      <summary>
+        <span className="zhivex-card__summary">
+          <span>{label}</span>
+        </span>
+      </summary>
+      <div className="zhivex-card__body">
+        <p className="zhivex-message__text">{reasoning.text}</p>
+      </div>
+    </details>
+  );
+}
+
 interface AudioContentProps {
   part: Extract<ContentPart, { type: "audio" }>;
   labels: ChatLabels;
@@ -535,6 +574,7 @@ export function MessagePart({
 
 type MessageRenderEntry =
   | { type: "part"; part: ContentPart; partIndex: number }
+  | { type: "reasoning"; reasoning: ReasoningBlock; partIndex: number }
   | {
       type: "tool-execution";
       call: Extract<ContentPart, { type: "tool-call" }>;
@@ -543,6 +583,35 @@ type MessageRenderEntry =
     };
 
 const messageRenderEntries = (
+  message: ChatMessage,
+  renderers: MessagePartRenderers | undefined,
+  reasoning: ReasoningDisplay = "provider-data"
+): MessageRenderEntry[] => {
+  if (reasoning !== "show" && reasoning !== "hide") return partRenderEntries(message, renderers);
+  const entries: MessageRenderEntry[] = [];
+  const blocks = reasoning === "show" ? getMessageReasoning(message) : [];
+  for (const block of blocks) {
+    if (block.text) entries.push({ type: "reasoning", reasoning: block, partIndex: block.partIndex });
+  }
+  const visible = withoutMessageReasoning(message);
+  if (visible === message) return partRenderEntries(message, renderers);
+  // Keep original indexes so custom renderers still address `message.parts`.
+  const kept: ContentPart[] = [];
+  const indexes: number[] = [];
+  message.parts.forEach((part, index) => {
+    const remaining = withoutMessageReasoning({ parts: [part] }).parts[0];
+    if (remaining) {
+      kept.push(remaining);
+      indexes.push(index);
+    }
+  });
+  for (const entry of partRenderEntries({ ...message, parts: kept }, renderers)) {
+    entries.push({ ...entry, partIndex: indexes[entry.partIndex]! });
+  }
+  return entries.sort((left, right) => left.partIndex - right.partIndex);
+};
+
+const partRenderEntries = (
   message: ChatMessage,
   renderers: MessagePartRenderers | undefined
 ): MessageRenderEntry[] => {
@@ -695,6 +764,10 @@ export interface MessageProps
   labels?: Partial<ChatLabels>;
   mediaUrlPolicy?: MediaUrlPolicy;
   getImageAlt?: MessagePartRendererProps["getImageAlt"];
+  /** How reasoning in provider data is rendered. Defaults to `"provider-data"`. */
+  reasoning?: ReasoningDisplay;
+  /** Heading of reasoning blocks when `reasoning` is `"show"`. */
+  reasoningLabel?: string;
   showActions?: boolean;
   showStatus?: boolean;
   onCopy?: MessageActionsProps["onCopy"];
@@ -708,6 +781,8 @@ function MessageView({
   labels: labelsOverride,
   mediaUrlPolicy,
   getImageAlt,
+  reasoning,
+  reasoningLabel,
   showActions = true,
   showStatus = true,
   onCopy,
@@ -720,8 +795,8 @@ function MessageView({
   const roleLabel = labelForRole(message.role, labels);
   const visibleStatus = statusLabel(message.status, labels);
   const entries = useMemo(
-    () => messageRenderEntries(message, renderers),
-    [message, renderers]
+    () => messageRenderEntries(message, renderers, reasoning),
+    [message, renderers, reasoning]
   );
 
   return (
@@ -735,8 +810,14 @@ function MessageView({
     >
       <header className="zhivex-message__role">{roleLabel}</header>
       <div className="zhivex-message__content">
-        {entries.map((entry) =>
-          entry.type === "tool-execution" ? (
+        {entries.map((entry, position) =>
+          entry.type === "reasoning" ? (
+            <ReasoningDetails
+              key={`reasoning-${entry.partIndex}-${position}`}
+              label={reasoningLabel}
+              reasoning={entry.reasoning}
+            />
+          ) : entry.type === "tool-execution" ? (
             <ToolExecutionCard
               key={`tool-${entry.call.toolCall.id}`}
               call={entry.call}
@@ -1151,6 +1232,10 @@ export interface MessageListProps
   labels?: Partial<ChatLabels>;
   mediaUrlPolicy?: MediaUrlPolicy;
   getImageAlt?: MessagePartRendererProps["getImageAlt"];
+  /** How reasoning in provider data is rendered. Defaults to `"provider-data"`. */
+  reasoning?: ReasoningDisplay;
+  /** Heading of reasoning blocks when `reasoning` is `"show"`. */
+  reasoningLabel?: string;
   autoFollow?: boolean;
   autoFollowThreshold?: number;
   jumpToLatestLabel?: string;
@@ -1183,6 +1268,8 @@ export function MessageList({
   labels: labelsOverride,
   mediaUrlPolicy,
   getImageAlt,
+  reasoning,
+  reasoningLabel,
   autoFollow = true,
   autoFollowThreshold = DEFAULT_AUTO_FOLLOW_THRESHOLD,
   jumpToLatestLabel,
@@ -1293,6 +1380,8 @@ export function MessageList({
                   ? onRetry
                   : undefined
               }
+              reasoning={reasoning}
+              reasoningLabel={reasoningLabel}
               renderers={renderers}
               showActions={showMessageActions}
               showStatus={showMessageStatus}

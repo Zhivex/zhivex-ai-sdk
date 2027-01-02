@@ -7,6 +7,12 @@ export type {
   AgUiEvent,
   AgUiInterrupt,
   AgUiJsonPatchOperation,
+  AgUiReasoningEndEvent,
+  AgUiReasoningEvent,
+  AgUiReasoningMessageContentEvent,
+  AgUiReasoningMessageEndEvent,
+  AgUiReasoningMessageStartEvent,
+  AgUiReasoningStartEvent,
   AgUiRunErrorEvent,
   AgUiRunFinishedEvent,
   AgUiRunStartedEvent,
@@ -25,7 +31,7 @@ export type {
 } from "./events.js";
 export { applyJsonPatch, diffJson } from "./json-patch.js";
 export { collectAgUiEvents, toAgUiEvents } from "./map.js";
-export type { AgUiMapOptions } from "./map.js";
+export type { AgUiMapOptions, AgUiReasoningMapOptions } from "./map.js";
 export {
   ClientApprovalError,
   createClientApprovalSession
