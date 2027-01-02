@@ -4,7 +4,7 @@ import {
   type LanguageModel, type ModelCapabilities, type ModelGenerateInput
 } from "@zhivex-ai/core/provider";
 
-import { vertexChatProfile } from "./chat-profiles.js";
+import { hasVertexChatProfile, vertexChatProfile } from "./chat-profiles.js";
 import { withVertexChatErrors } from "./http-retry.js";
 import { normalizeVertexInlineThinking } from "./inline-thinking.js";
 
@@ -26,11 +26,19 @@ const normalizeId = (id: string) => {
   return id;
 };
 
+// This catalogued route intentionally keeps the text-only baseline.
+export const isKnownVertexChatModel = (id: string) =>
+  hasVertexChatProfile(normalizeId(id)) || id === "deepseek-ai/deepseek-v4.1-flash-maas";
+
+const declarable = ["tools", "toolChoice", "parallelToolCalls", "structuredOutput", "jsonMode", "vision"] as const;
+
 export const createVertexChatModel = (
   requestedId: string,
   baseURL: string,
   fetcher: typeof globalThis.fetch,
-  options: VertexChatModelOptions = {}
+  options: VertexChatModelOptions = {},
+  /** Provider-level declaration. The shared transport enforces the features it enables. */
+  declared?: { [K in (typeof declarable)[number]]?: boolean }
 ): LanguageModel => {
   const id = normalizeId(requestedId);
   if (!id || /[\\?#\s]/.test(id) || id.split("/").some((s) => !s || s === "." || s === "..")) throw new ConfigurationError("Invalid Vertex chat model ID.");
@@ -44,6 +52,7 @@ export const createVertexChatModel = (
   const deepseekHybrid = profile.thinkingControl === "thinking";
   const templateThinking = profile.thinkingControl === "enable_thinking";
   const capabilities: ModelCapabilities = { ...profile.capabilities, ...(options.endpoint ? options.capabilities : {}) };
+  for (const flag of declarable) if (declared?.[flag] === true) capabilities[flag] = true;
   let endpoint = `${baseURL}/endpoints/openapi/chat/completions`;
   if (options.endpoint) {
     const resource = options.endpoint.includes("/") ? options.endpoint : `endpoints/${options.endpoint}`;

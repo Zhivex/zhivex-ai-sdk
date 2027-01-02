@@ -386,6 +386,10 @@ The shared provider smoke keeps `qwen3.7-plus` as its compatibility default. Cer
 
 The catalog records QwenCloud's published `qwen3.8-flash` input, output, and implicit-cache rates. It intentionally omits a price for `qwen3.8-max` until Alibaba Cloud publishes a stable public rate for that model.
 
+## Unknown models
+
+Unrecognized model IDs keep their historical capabilities by default. Pass `unknownModelCapabilities: "conservative"` to limit them to text and streaming, `modelCapabilities` to declare verified features by model ID, and `warnOnUnknownModel: true` to log unrecognized IDs. On unrecognized IDs a declaration can also enable `vision`, `reasoning`, `audioInput` and the tool and structured output flags. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).
+
 Repository and full documentation:
 
 - <https://github.com/Zhivex/zhivex-ai-sdk>

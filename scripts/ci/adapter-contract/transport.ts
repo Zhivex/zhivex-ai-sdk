@@ -82,7 +82,7 @@ export function createTransport(replies: Reply[]) {
 type Fetch = typeof globalThis.fetch;
 const keyed = (fetch: Fetch) => ({ apiKey: "synthetic", fetch });
 
-const bedrockConverse = (fetch: Fetch) => {
+const bedrockConverse = (fetch: Fetch, extra: object) => {
   // The AWS SDK is a dependency of the Bedrock package only.
   const require = createRequire(new URL("../../../packages/bedrock/package.json", import.meta.url));
   const { BedrockRuntimeClient } = require("@aws-sdk/client-bedrock-runtime");
@@ -108,27 +108,29 @@ const bedrockConverse = (fetch: Fetch) => {
       }
     }
   });
-  return createBedrock({ client });
+  return createBedrock({ client, ...extra });
 };
 
-const factories: Record<ContractRouteName, (fetch: Fetch) => (modelId: string) => LanguageModel> = {
-  openai: f => createOpenAI(keyed(f)),
-  xai: f => createXAI(keyed(f)),
-  meta: f => createMeta(keyed(f)),
-  "azure-openai": f => createAzureOpenAI({ ...keyed(f), endpoint: "https://example.openai.azure.com" }),
-  anthropic: f => createAnthropic(keyed(f)),
-  gemini: f => createGemini(keyed(f)),
-  openrouter: f => createOpenRouter(keyed(f)),
-  deepseek: f => createDeepSeek(keyed(f)),
-  minimax: f => createMiniMax(keyed(f)),
-  zai: f => createZAI(keyed(f)),
-  qwen: f => createQwen(keyed(f)),
-  kimi: f => createKimi(keyed(f)),
+const factories: Record<ContractRouteName, (fetch: Fetch, extra: object) => (modelId: string) => LanguageModel> = {
+  openai: (f, extra) => createOpenAI({ ...keyed(f), ...extra }),
+  xai: (f, extra) => createXAI({ ...keyed(f), ...extra }),
+  meta: (f, extra) => createMeta({ ...keyed(f), ...extra }),
+  "azure-openai": (f, extra) => createAzureOpenAI({ ...keyed(f), endpoint: "https://example.openai.azure.com", ...extra }),
+  anthropic: (f, extra) => createAnthropic({ ...keyed(f), ...extra }),
+  gemini: (f, extra) => createGemini({ ...keyed(f), ...extra }),
+  openrouter: (f, extra) => createOpenRouter({ ...keyed(f), ...extra }),
+  deepseek: (f, extra) => createDeepSeek({ ...keyed(f), ...extra }),
+  minimax: (f, extra) => createMiniMax({ ...keyed(f), ...extra }),
+  zai: (f, extra) => createZAI({ ...keyed(f), ...extra }),
+  qwen: (f, extra) => createQwen({ ...keyed(f), ...extra }),
+  kimi: (f, extra) => createKimi({ ...keyed(f), ...extra }),
   "bedrock-converse": bedrockConverse,
-  "bedrock-openai": f => createBedrock({ ...keyed(f), runtime: "openai", baseURL: "https://bedrock-mantle.us-east-1.amazonaws.com/openai/v1" }),
-  ollama: f => createOllama({ fetch: f }),
-  vertex: f => createVertex({ projectId: "contract", accessToken: "synthetic", location: "global", fetch: f })
+  "bedrock-openai": (f, extra) => createBedrock({ ...keyed(f), runtime: "openai", baseURL: "https://bedrock-mantle.us-east-1.amazonaws.com/openai/v1", ...extra }),
+  ollama: (f, extra) => createOllama({ fetch: f, ...extra }),
+  vertex: (f, extra) => createVertex({ projectId: "contract", accessToken: "synthetic", location: "global", fetch: f, ...extra })
 };
+
+export const createContractAdapter = (name: ContractRouteName, fetch: Fetch, extra: object = {}) => factories[name](fetch, extra);
 
 export const createContractModel = (name: ContractRouteName, fetch: Fetch): LanguageModel =>
-  factories[name](fetch)(contractRoutes[name].modelId);
+  createContractAdapter(name, fetch)(contractRoutes[name].modelId);

@@ -1,3 +1,4 @@
+import { type ModelCapabilityPolicyOptions, type ModelCapabilityDeclaration, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import { z } from "zod";
 import {
   capabilities,
@@ -77,7 +78,19 @@ export interface AzureOpenAIDeploymentConfig {
    * The deployment name is still what gets sent as `model` on the v1 API.
    */
   model: string;
+  /** Capability declarations for this deployment. They take precedence over `modelCapabilities`. */
+  capabilities?: ModelCapabilityDeclaration;
 }
+
+const mergeDeclarations = (layers: ModelCapabilityDeclaration[]): ModelCapabilityDeclaration =>
+  layers.reduce((merged, layer) => ({
+    ...merged,
+    ...layer,
+    ...(merged.sampling && layer.sampling ? { sampling: { ...merged.sampling, ...layer.sampling } } : {}),
+    ...(merged.agentCapabilities && layer.agentCapabilities
+      ? { agentCapabilities: { ...merged.agentCapabilities, ...layer.agentCapabilities } }
+      : {})
+  }), {});
 
 /**
  * Structural match for `@azure/identity` credentials. This package does not depend on that SDK.
@@ -98,7 +111,7 @@ export const azureEntraTokenProvider = (
   return result.token;
 };
 
-export interface AzureOpenAIProviderOptions {
+export interface AzureOpenAIProviderOptions extends ModelCapabilityPolicyOptions {
   apiKey?: string;
   /**
    * Entra ID (or other) bearer token factory. Called on every request.
@@ -2172,10 +2185,21 @@ export const createAzureOpenAI = (
   };
   const baseModelFor = (modelId: string) => options.deployments?.[modelId]?.model ?? modelId;
 
+  const declarations = options.modelCapabilities ?? {};
+  const declaredFor = (id: string) => Object.hasOwn(declarations, id) ? declarations[id] : undefined;
+  const hasRouteDeclarations = Object.values(options.deployments ?? {}).some((entry) => entry?.capabilities);
+  const capabilityRoute = (modelId: string, providerOptions?: { baseModel?: string }) => {
+    const override = providerOptions?.baseModel;
+    const id = typeof override === "string" && override.trim() ? override.trim() : baseModelFor(modelId);
+    const layers = [declaredFor(id), declaredFor(modelId), options.deployments?.[modelId]?.capabilities].filter((layer) => layer !== undefined);
+    return { id, declared: layers.length ? mergeDeclarations(layers) : undefined };
+  };
+
   return createProviderAdapter({
     name: "azure-openai",
-    languageModel: (modelId) =>
+    languageModel: withModelCapabilityPolicy(options, isKnownAzureModelFamily, (modelId) =>
       new AzureOpenAILanguageModel(modelId, auth, baseURL, fetcher, resolveURL, baseModelFor(modelId)),
+      { route: capabilityRoute, hasRouteDeclarations }),
     embeddingModel: (modelId) =>
       new AzureOpenAIEmbeddingModel(modelId, auth, baseURL, fetcher, resolveURL),
     transcriptionModel: (modelId) => new AzureOpenAITranscriptionModel(modelId, auth, resolveURL, fetcher, responseLimits),

@@ -1,3 +1,4 @@
+import { type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import { museMedia } from "./media.js";
 
 import {
@@ -40,7 +41,10 @@ import {
   type UploadedFile
 } from "@zhivex-ai/core/provider";
 
-export interface MetaProviderOptions {
+/** Families whose capabilities this adapter vouches for under the conservative policy. */
+const isKnownModel = (modelId: string) => /^muse-(?:ember-1\.[01]|wonder-1\.0|spark-1\.[1-3](?:-contributor)?)$/.test(modelId);
+
+export interface MetaProviderOptions extends ModelCapabilityPolicyOptions {
   apiKey?: string;
   baseURL?: string;
   fetch?: typeof globalThis.fetch;
@@ -1286,7 +1290,7 @@ export const createMeta = (
   return createProviderAdapter({
     name: "meta",
     ...museMedia(baseURL, apiKey, fetcher),
-    languageModel: (modelId) => new MetaLanguageModel(modelId, apiKey, baseURL, fetcher),
+    languageModel: withModelCapabilityPolicy(options, isKnownModel, (modelId) => new MetaLanguageModel(modelId, apiKey, baseURL, fetcher)),
     groundedLanguageModel: (modelId) => new MetaGroundedLanguageModel(modelId, apiKey, baseURL, fetcher),
     files: new MetaFilesClient(apiKey, baseURL, fetcher),
     rawFetch

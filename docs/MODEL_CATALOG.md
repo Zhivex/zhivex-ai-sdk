@@ -91,3 +91,5 @@ Every entry in the SDK default catalog sets `modelType`. The frozen core snapsho
 The catalog is metadata, not authenticated capability evidence. `recommendedFor` helps with routing heuristics, but provider capabilities, account entitlements, regional availability, preview access, and live behavior still require the provider adapter's validations and integration certification.
 
 For `text` entries in the SDK default catalog, CI checks that the adapter can build the language model and declares the capability behind each `tools`, `reasoning` and `vision` recommendation. The `chat`, `speed` and `compaction` recommendations have no matching capability flag. Entries of other types are outside this check.
+
+Adapters decide independently which model IDs they recognize. See [Unknown models](./reference/PROVIDERS.md#unknown-models) for the opt-in conservative policy and per-model declarations.

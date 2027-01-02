@@ -32,6 +32,13 @@ when a `text` entry recommends `tools`, `reasoning` or `vision` without that
 adapter capability. Fix a mismatch with a verified adapter profile, or remove the
 recommendation.
 
+`scripts/ci/model-capability-policy.test.ts` fails when the conservative policy
+treats a `text` entry or alias as unknown. Extend the adapter's `isKnownModel`
+check together with its profile. The shared policy lives in identical private
+copies of `src/model-capability-policy.ts`, where
+`DEFAULT_UNKNOWN_MODEL_POLICY` sets the default. Edit every copy together, and
+add one when a new provider accepts unknown IDs.
+
 When the inventory changes, advance `snapshotVersion` in `packages/sdk/src/catalog.ts`
 and update the counts in the catalog tests and affected model guides. Use a UTC
 date at least as recent as the latest provider verification. Preserve each

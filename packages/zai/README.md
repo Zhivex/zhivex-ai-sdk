@@ -104,3 +104,7 @@ GLM-5.3 FlashX (`glm-5.3-flashx`) and FlashX Legal
 contract as Flash. Shared reasoning supports `low`, `high`, and `max`; disabling
 thinking is rejected. Both are now present in the SDK catalog with current
 input/cache/output prices. See [the Flash family contract](https://docs.z.ai/guides/vlm/glm-5.3-flash).
+
+## Unknown models
+
+Unrecognized model IDs keep their historical capabilities by default. Pass `unknownModelCapabilities: "conservative"` to limit them to text and streaming, `modelCapabilities` to declare verified features by model ID, and `warnOnUnknownModel: true` to log unrecognized IDs. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).

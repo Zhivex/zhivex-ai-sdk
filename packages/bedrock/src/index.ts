@@ -1,3 +1,4 @@
+import { type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import {
   BedrockRuntimeClient,
   ConverseCommand,
@@ -50,7 +51,12 @@ import {
   type ToolSet
 } from "@zhivex-ai/core/provider";
 
-export interface BedrockProviderOptions {
+/** Families whose capabilities this adapter vouches for under the conservative policy. */
+const isKnownModel = (modelId: string) => isGlm54(modelId) || isErgoModel(modelId) ||
+  /^(?:anthropic\.claude-(?:3(?:-[57])?-(?:opus|sonnet|haiku)|(?:opus|sonnet|haiku)-[45]|(?:fable|mythos)-5)|amazon\.nova-(?:2-)?(?:micro|lite|pro|premier)|deepseek\.r1|openai\.gpt-oss-(?:20|120)b)(?:[:.-]|$)/
+    .test(stripBedrockModelId(modelId));
+
+export interface BedrockProviderOptions extends ModelCapabilityPolicyOptions {
   client?: BedrockRuntimeClient;
   /**
    * AWS region. When omitted, the AWS SDK resolves `AWS_REGION`, `AWS_DEFAULT_REGION`,
@@ -1738,7 +1744,7 @@ export const createBedrock = (
     const fetcher = withManualRedirect(options.fetch ?? globalThis.fetch);
     return createProviderAdapter({
       name: "bedrock",
-      languageModel: (modelId) => new BedrockOpenAICompatibleLanguageModel(modelId, apiKey, baseURL, fetcher)
+      languageModel: withModelCapabilityPolicy(options, isKnownModel, (modelId) => new BedrockOpenAICompatibleLanguageModel(modelId, apiKey, baseURL, fetcher))
     });
   }
 
@@ -1770,7 +1776,7 @@ export const createBedrock = (
 
   return createProviderAdapter({
     name: "bedrock",
-    languageModel: (modelId) => new BedrockLanguageModel(modelId, client)
+    languageModel: withModelCapabilityPolicy(options, isKnownModel, (modelId) => new BedrockLanguageModel(modelId, client))
   });
 };
 

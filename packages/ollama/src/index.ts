@@ -1,3 +1,4 @@
+import { type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import {
   ConfigurationError,
   ParseError,
@@ -32,7 +33,11 @@ import {
   type StreamEvent
 } from "@zhivex-ai/core/provider";
 
-export interface OllamaProviderOptions {
+/** Official library models, with any tag, whose capabilities this adapter vouches for under the conservative policy. */
+const isKnownModel = (modelId: string) =>
+  /^(?:library\/)?(?:llama3\.2|qwen4|deepseek-v4\.1-flash|qwen3(?:\.[58])?|gpt-oss|deepseek-(?:r1|v3\.1)|gemma4|muse-glimmer|muse-spark-open)(?::[^:/]+)?$/i.test(modelId);
+
+export interface OllamaProviderOptions extends ModelCapabilityPolicyOptions {
   baseURL?: string;
   apiKey?: string;
   headers?: HeadersInit;
@@ -152,13 +157,13 @@ const isKnownThinkingModel = (modelId: string) =>
 
 const isCloudModel = (modelId: string) => /(?:^|:)(?:cloud|[^:]+-cloud)$/i.test(modelId);
 
-const capabilitiesForModel = (modelId: string, directCloud: boolean): ModelCapabilities => ({
+const capabilitiesForModel = (modelId: string, directCloud: boolean, thinking = isKnownThinkingModel(modelId)): ModelCapabilities => ({
   ...capabilities,
   embeddings: directCloud ? false : capabilities.embeddings,
   structuredOutput: directCloud || isCloudModel(modelId) ? false : capabilities.structuredOutput,
   jsonMode: directCloud || isCloudModel(modelId) ? false : capabilities.jsonMode,
-  reasoning: isKnownThinkingModel(modelId),
-  reasoningEfforts: isKnownThinkingModel(modelId)
+  reasoning: thinking,
+  reasoningEfforts: thinking
     ? isGptOssModel(modelId)
       ? ["low", "medium", "high"]
       : isMuseGlimmerModel(modelId)
@@ -211,7 +216,7 @@ const validateNativeThink = (modelId: string, value: unknown) => {
   }
 };
 
-const mapReasoning = (modelId: string, input: ModelGenerateInput) => {
+const mapReasoning = (modelId: string, input: ModelGenerateInput, thinking = isKnownThinkingModel(modelId)) => {
   const reasoning = input.reasoning;
   const nativeThink = input.providerOptions?.think;
   validateNativeThink(modelId, nativeThink);
@@ -244,7 +249,7 @@ const mapReasoning = (modelId: string, input: ModelGenerateInput) => {
   if (nativeThink !== undefined) {
     throw new ValidationError('Do not combine shared "reasoning" with Ollama "providerOptions.think".');
   }
-  if (!isKnownThinkingModel(modelId)) {
+  if (!thinking) {
     throw new UnsupportedFeatureError(
       `Provider "ollama" model "${modelId}" is not a recognized thinking model; use "providerOptions.think" for custom models.`
     );
@@ -521,9 +526,10 @@ class OllamaLanguageModel implements LanguageModel<OllamaLanguageModelOptions> {
     private readonly apiKey: string | undefined,
     private readonly configuredHeaders: Headers,
     private readonly fetcher: typeof globalThis.fetch,
-    directCloud: boolean
+    directCloud: boolean,
+    private readonly declaredThinking = false
   ) {
-    this.capabilities = capabilitiesForModel(modelId, directCloud);
+    this.capabilities = capabilitiesForModel(modelId, directCloud, declaredThinking || isKnownThinkingModel(modelId));
   }
 
   private toRequestBody(input: ModelGenerateInput, stream: boolean) {
@@ -550,7 +556,7 @@ class OllamaLanguageModel implements LanguageModel<OllamaLanguageModelOptions> {
       messages: mapMessages(input.messages),
       tools: mapTools(input.tools),
       format: mapFormat(input) ?? input.providerOptions?.format,
-      think: mapReasoning(this.modelId, input),
+      think: mapReasoning(this.modelId, input, this.declaredThinking || isKnownThinkingModel(this.modelId)),
       options: {
         ...(typeof input.providerOptions?.options === "object" && input.providerOptions?.options
           ? input.providerOptions.options
@@ -755,8 +761,8 @@ export const createOllama = (
 
   return createProviderAdapter({
     name: "ollama",
-    languageModel: (modelId) =>
-      new OllamaLanguageModel(modelId, baseURL, apiKey, configuredHeaders, fetcher, directCloud),
+    languageModel: withModelCapabilityPolicy(options, isKnownModel, (modelId, declared) =>
+      new OllamaLanguageModel(modelId, baseURL, apiKey, configuredHeaders, fetcher, directCloud, declared?.reasoning === true)),
     embeddingModel: (modelId) =>
       new OllamaEmbeddingModel(modelId, baseURL, apiKey, configuredHeaders, fetcher, directCloud)
   });

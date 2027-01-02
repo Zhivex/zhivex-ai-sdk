@@ -152,6 +152,10 @@ bun run test:integration:deepseek
 
 It validates the shared text, streaming, thinking-mode tools, structured-output, reasoning, and chat-logprobs paths plus live model listing, balance lookup, FIM and FIM logprobs on both V4 models, chat prefix completion, and Beta strict tools in both thinking and non-thinking modes. `DEEPSEEK_BASE_URL` and `DEEPSEEK_BETA_BASE_URL` are optional endpoint overrides. A run without the opt-in flag or API key is skipped and does not count as live validation.
 
+## Unknown models
+
+Unrecognized model IDs keep their historical capabilities by default. Pass `unknownModelCapabilities: "conservative"` to limit them to text and streaming, `modelCapabilities` to declare verified features by model ID, and `warnOnUnknownModel: true` to log unrecognized IDs. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).
+
 Repository and full documentation:
 
 - <https://github.com/Zhivex/zhivex-ai-sdk>
