@@ -1,26 +1,26 @@
 import { targetKey } from "./target.js";
-import { GatewayError, type GatewayModelTarget } from "./types.js";
+import { GatewayError, type GatewayModelTarget, type GatewayProviderId } from "./types.js";
 export type GatewayCircuitState = "closed" | "open" | "half-open";
 export interface GatewayCircuitSnapshot { state: GatewayCircuitState; failures: number; inFlight: number; openUntil?: number; }
 export interface GatewayCircuitPermit { end(outcome: "success" | "retryable-error" | "neutral", retryAfterMs?: number): void; }
-export interface GatewayCircuitBreaker {
-  acquire(target: GatewayModelTarget): GatewayCircuitPermit | undefined;
-  snapshot(target: GatewayModelTarget): GatewayCircuitSnapshot | undefined;
-  canAttempt(target: GatewayModelTarget): boolean;
+export interface GatewayCircuitBreaker<TProvider extends string = GatewayProviderId> {
+  acquire(target: GatewayModelTarget<TProvider>): GatewayCircuitPermit | undefined;
+  snapshot(target: GatewayModelTarget<TProvider>): GatewayCircuitSnapshot | undefined;
+  canAttempt(target: GatewayModelTarget<TProvider>): boolean;
 }
-export interface GatewayCircuitOptions {
+export interface GatewayCircuitOptions<TProvider extends string = GatewayProviderId> {
   failureThreshold?: number;
   cooldownMs?: number;
   maxCooldownMs?: number;
   halfOpenMaxProbes?: number;
   maxTargets?: number;
   now?: () => number;
-  onStateChange?: (event: { target: GatewayModelTarget; from: GatewayCircuitState; to: GatewayCircuitState; at: number; openUntil?: number }) => void | Promise<void>;
+  onStateChange?: (event: { target: GatewayModelTarget<TProvider>; from: GatewayCircuitState; to: GatewayCircuitState; at: number; openUntil?: number }) => void | Promise<void>;
 }
 export class GatewayCircuitOpenError extends GatewayError {
   constructor() { super("All eligible destination circuits are open or have exhausted probe capacity.", true); this.name = "GatewayCircuitOpenError"; }
 }
-export const createGatewayCircuitBreaker = (options: GatewayCircuitOptions = {}): GatewayCircuitBreaker => {
+const buildCircuitBreaker = (options: GatewayCircuitOptions = {}): GatewayCircuitBreaker => {
   const threshold = options.failureThreshold ?? 5, cooldown = options.cooldownMs ?? 30_000, maxCooldown = options.maxCooldownMs ?? 60_000, probes = options.halfOpenMaxProbes ?? 1, capacity = options.maxTargets ?? 128;
   for (const [value, max] of [[threshold, 1000], [cooldown, 86_400_000], [maxCooldown, 86_400_000], [probes, 100], [capacity, 10_000]]) {
     if (!Number.isSafeInteger(value) || value! < 1 || value! > max!) throw new GatewayError("Invalid circuit breaker limits.", false);
@@ -76,3 +76,10 @@ export const createGatewayCircuitBreaker = (options: GatewayCircuitOptions = {})
     snapshot(target) { const entry = entries.get(key(target)); if (!entry) return undefined; const { state, failures, inFlight, openUntil } = entry; return { state, failures, inFlight, openUntil }; }
   };
 };
+
+// The first overload applies only with an explicit type argument. The original signature
+// stays last so `ReturnType` and `Parameters` keep the built-in provider union.
+export const createGatewayCircuitBreaker: {
+  <TProvider extends string = never>(...args: [TProvider] extends [never] ? [never] : NoInfer<[options?: GatewayCircuitOptions<TProvider>]>): GatewayCircuitBreaker<TProvider>;
+  (options?: GatewayCircuitOptions): GatewayCircuitBreaker;
+} = buildCircuitBreaker as unknown as (...args: any[]) => any;

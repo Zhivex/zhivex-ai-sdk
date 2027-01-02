@@ -16,20 +16,18 @@ import type {
   AgentSupportTier,
   AgentTelemetryObserver,
   GenerateObjectOutput,
+  GenerateTextOptions,
   GenerateTextOutput,
   JsonValue,
+  LanguageModel,
   ModelCatalog,
   ModelCostValuation,
   ModelMessage,
   ProviderAdapter,
-  ReasoningConfig,
   StreamObjectResult,
   StreamTextResult,
   StructuredOutputConfig,
   TokenUsage,
-  ToolApprovalPolicy,
-  ToolChoice,
-  ToolExecutionOptions,
   ToolSet
 } from "@zhivex-ai/core";
 import type { GatewayMetricsStore } from "./metrics.js";
@@ -88,8 +86,9 @@ export interface GatewayMessage {
 /** Legacy text/image messages or canonical core messages. See the supported history subset in README. */
 export type GatewayInputMessage = GatewayMessage | ModelMessage;
 
-export interface GatewayModelTarget {
-  provider: GatewayProviderId;
+/** Pass `GatewayProviderId | "custom"` as `TProvider` to opt in to custom provider IDs. */
+export interface GatewayModelTarget<TProvider extends string = GatewayProviderId> {
+  provider: TProvider;
   modelId: string;
   /** Identifies a separately configured endpoint/region/credential. */
   deploymentId?: string;
@@ -105,8 +104,8 @@ export interface GatewayModelTarget {
   endpoint?: string;
 }
 
-export interface GatewayDeployment {
-  provider: GatewayProviderId;
+export interface GatewayDeployment<TProvider extends string = GatewayProviderId> {
+  provider: TProvider;
   adapter: ProviderAdapter;
   /** Explicitly permit catalog-retired IDs served by this private deployment. */
   allowRetiredModels?: boolean;
@@ -116,22 +115,51 @@ export interface GatewayDeployment {
   endpoint?: string;
 }
 
-export interface GatewayRequest {
+/** Core generation options the gateway forwards. Model selection, retries and egress stay with the gateway. */
+type GatewayGenerationOption =
+  | "temperature"
+  | "topP"
+  | "maxTokens"
+  | "tools"
+  | "toolChoice"
+  | "toolExecution"
+  | "toolApprovalPolicy"
+  | "maxSteps"
+  | "stopWhen"
+  | "prepareStep"
+  | "output"
+  | "redaction"
+  | "streamBuffer"
+  | "reasoning"
+  | "providerOptions"
+  | "abortSignal"
+  | "timeoutMs";
+
+type GatewayGenerationOptions = Pick<GenerateTextOptions<LanguageModel, any>, GatewayGenerationOption>;
+
+export interface GatewayRequest<TProvider extends string = GatewayProviderId> extends GatewayGenerationOptions {
   messages: GatewayInputMessage[];
   systemPrompt?: string;
-  temperature?: number;
-  maxTokens?: number;
   tools?: ToolSet;
-  toolChoice?: ToolChoice;
-  toolExecution?: ToolExecutionOptions;
   maxSteps?: number;
-  reasoning?: ReasoningConfig;
-  providerOptions?: Record<string, unknown>;
+  /**
+   * Per-step override of tools, tool choice, system or messages.
+   * Returning a different `model` is rejected; choose models through `primary` and `fallbacks`.
+   * Requests with this hook bypass the gateway cache.
+   */
+  prepareStep?: GatewayGenerationOptions["prepareStep"];
+  /** Requests with stop conditions bypass the gateway cache. */
+  stopWhen?: GatewayGenerationOptions["stopWhen"];
+  /** Requests with an approval policy bypass the gateway cache. */
+  toolApprovalPolicy?: GatewayGenerationOptions["toolApprovalPolicy"];
+  /** An active redaction policy bypasses the gateway cache. */
+  redaction?: GatewayGenerationOptions["redaction"];
+  /** Overrides individual fields of `GatewayConfig.streamBuffer` for this request. */
+  streamBuffer?: GatewayGenerationOptions["streamBuffer"];
   requiredCapabilities?: Partial<Record<"streaming" | "tools" | "structuredOutput" | "jsonMode" | "vision" | "reasoning", boolean>>;
   maxCostPer1kTokens?: number;
   routingMode?: GatewayRoutingMode;
   taskIntent?: GatewayTaskIntent;
-  abortSignal?: AbortSignal;
   /** Total operation deadline, including tools, retries and observers. */
   timeoutMs?: number;
   /** Trusted application budget scope; never accept directly from an untrusted client. */
@@ -140,11 +168,11 @@ export interface GatewayRequest {
   cacheScope?: string;
   /** Stable conversation/prompt-prefix key, scoped by cacheScope and budgetScope. */
   affinityKey?: string;
-  primary: GatewayModelTarget;
-  fallbacks?: GatewayModelTarget[];
+  primary: GatewayModelTarget<TProvider>;
+  fallbacks?: GatewayModelTarget<TProvider>[];
 }
 
-export interface GatewayAgentRequest extends Omit<GatewayRequest, "messages" | "systemPrompt"> {
+export interface GatewayAgentRequest<TProvider extends string = GatewayProviderId> extends Omit<GatewayRequest<TProvider>, "messages" | "systemPrompt" | "output"> {
   /** Reuse a configured definition while routing its model through the existing Core loop. */
   agent?: AgentDefinition;
   context?: AgentRunInput["context"];
@@ -167,17 +195,16 @@ export interface GatewayAgentRequest extends Omit<GatewayRequest, "messages" | "
   memory?: AgentMemoryStore;
   onTelemetryEvent?: AgentTelemetryObserver;
   hookFailurePolicy?: AgentHookFailurePolicy;
-  toolApprovalPolicy?: ToolApprovalPolicy;
   policy?: AgentRunPolicy;
   requiredAgentCapabilities?: Partial<Omit<AgentCapabilities, "supportTier">> & {
     supportTier?: AgentSupportTier;
   };
 }
 
-export interface GatewayAttempt {
+export interface GatewayAttempt<TProvider extends string = GatewayProviderId> {
   deploymentId?: string;
   cacheHit?: boolean;
-  provider: GatewayProviderId;
+  provider: TProvider;
   modelId: string;
   ok: boolean;
   latencyMs: number;
@@ -194,90 +221,94 @@ export interface GatewayAttempt {
   cost?: ModelCostValuation;
 }
 
-export interface GatewayResponse {
+export interface GatewayResponse<TProvider extends string = GatewayProviderId> {
   text: string;
   finishReason?: GenerateTextOutput["finishReason"];
   providerFinishReason?: GenerateTextOutput["providerFinishReason"];
-  providerUsed: GatewayProviderId;
+  providerUsed: TProvider;
   modelUsed: string;
   latencyMs: number;
-  attempts: GatewayAttempt[];
+  attempts: GatewayAttempt<TProvider>[];
   usage: TokenUsage & { estimated: boolean };
   routeDecision: {
     mode: GatewayRoutingMode;
     intent: GatewayTaskIntent;
-    orderedTargets: GatewayModelTarget[];
+    orderedTargets: GatewayModelTarget<TProvider>[];
     reasonCode?: GatewayRouteDecisionReasonCode;
     reason: string;
     /** Catalog lifecycle diagnostics for all requested targets. */
-    lifecycle?: Array<{ target: GatewayModelTarget; status: "deprecated" | "retired" | "retired-override"; effectiveAt: string; source: string }>;
+    lifecycle?: Array<{ target: GatewayModelTarget<TProvider>; status: "deprecated" | "retired" | "retired-override"; effectiveAt: string; source: string }>;
     estimatedCosts?: ModelCostValuation[];
-    adaptive?: { policyVersion: string; candidates: GatewayAdaptiveCandidate[]; exploration?: boolean; affinity?: boolean };
+    adaptive?: { policyVersion: string; candidates: GatewayAdaptiveCandidate<TProvider>[]; exploration?: boolean; affinity?: boolean };
   };
   steps: GenerateTextOutput["steps"];
   messages: GenerateTextOutput["messages"];
   toolResults: GenerateTextOutput["toolResults"];
+  /** Pending local approvals. Resume durable approvals through `runAgent()` or `streamAgent()`. */
+  approvalRequests?: GenerateTextOutput["approvalRequests"];
+  /** Present when the request set `output` and the call produced a terminal result. */
+  output?: GenerateTextOutput["output"];
 }
 
 export type GatewayObjectSchema = StructuredOutputConfig["schema"];
 
-export interface GatewayGenerateObjectRequest<TSchema extends GatewayObjectSchema> extends GatewayRequest {
+export interface GatewayGenerateObjectRequest<TSchema extends GatewayObjectSchema, TProvider extends string = GatewayProviderId> extends Omit<GatewayRequest<TProvider>, "output"> {
   schema: TSchema;
   mode?: "auto" | "native" | "prompted";
   schemaName?: string;
   schemaDescription?: string;
 }
 
-export interface GatewayObjectResponse<TSchema extends GatewayObjectSchema>
-  extends Omit<GatewayResponse, "text" | "usage">,
+export interface GatewayObjectResponse<TSchema extends GatewayObjectSchema, TProvider extends string = GatewayProviderId>
+  extends Omit<GatewayResponse<TProvider>, "text" | "usage">,
     Omit<GenerateObjectOutput<TSchema>, "usage"> {
   text: string;
   usage: GatewayResponse["usage"];
 }
 
-export interface GatewayStreamTextResult extends Omit<StreamTextResult, "collect"> {
-  collect: () => Promise<GatewayResponse>;
+export interface GatewayStreamTextResult<TProvider extends string = GatewayProviderId> extends Omit<StreamTextResult, "collect"> {
+  collect: () => Promise<GatewayResponse<TProvider>>;
 }
 
-export interface GatewayAgentResponse extends Omit<AgentRunOutput, "state"> {
+export interface GatewayAgentResponse<TProvider extends string = GatewayProviderId> extends Omit<AgentRunOutput, "state"> {
   state: AgentRunState & {
-    routeDecision: GatewayResponse["routeDecision"];
+    routeDecision: GatewayResponse<TProvider>["routeDecision"];
   };
-  providerUsed: GatewayProviderId;
+  providerUsed: TProvider;
   modelUsed: string;
   latencyMs: number;
-  attempts: GatewayAttempt[];
-  routeDecision: GatewayResponse["routeDecision"];
+  attempts: GatewayAttempt<TProvider>[];
+  routeDecision: GatewayResponse<TProvider>["routeDecision"];
 }
 
-export interface GatewayAgentStreamResult extends Omit<AgentStreamResult, "collect"> {
-  collect: () => Promise<GatewayAgentResponse>;
+export interface GatewayAgentStreamResult<TProvider extends string = GatewayProviderId> extends Omit<AgentStreamResult, "collect"> {
+  collect: () => Promise<GatewayAgentResponse<TProvider>>;
 }
 
-export interface GatewayStreamObjectResult<TSchema extends GatewayObjectSchema> extends Omit<StreamObjectResult<TSchema>, "collect"> {
-  collect: () => Promise<GatewayObjectResponse<TSchema>>;
+export interface GatewayStreamObjectResult<TSchema extends GatewayObjectSchema, TProvider extends string = GatewayProviderId> extends Omit<StreamObjectResult<TSchema>, "collect"> {
+  collect: () => Promise<GatewayObjectResponse<TSchema, TProvider>>;
 }
 
-export interface GatewayRoutingScoreContext {
+export interface GatewayRoutingScoreContext<TProvider extends string = GatewayProviderId> {
   mode: GatewayRoutingMode;
   intent: GatewayTaskIntent;
-  target: GatewayModelTarget;
+  target: GatewayModelTarget<TProvider>;
   isPrimary: boolean;
   configuredCostPer1kTokens?: number;
   catalogCostPer1kTokens?: number;
   latencyBiasMs?: number;
 }
 
-export interface GatewayConfig {
+export interface GatewayConfig<TProvider extends string = GatewayProviderId> {
   /** Experimental public beta. Checked once per provider attempt, before cache and network. */
   egressPolicy?: EgressPolicy;
   /** Experimental, explicit destinations for decide(); independent of chat routing. */
   decisions?: Readonly<Record<string, import("./decisions.js").GatewayDecisionTarget>>;
   /** Explicit deployment registrations; unknown IDs never fall back to the default adapter. */
-  deployments?: Record<string, GatewayDeployment>;
+  deployments?: Record<string, GatewayDeployment<TProvider>>;
   timeoutMs?: number;
   affinity?: { ttlMs?: number; maxEntries?: number; maxScoreLoss?: number };
-  admission?: import("./admission.js").GatewayAdmissionController;
+  admission?: import("./admission.js").GatewayAdmissionController<TProvider>;
   /** Maximum wait for asynchronous settlement/release before reporting failure. */
   resourceTimeoutMs?: number;
   budget?: { store: import("./budget.js").GatewayBudgetStore; currency: string; reserveAmount: number };
@@ -285,20 +316,20 @@ export interface GatewayConfig {
   /** Legacy preserves detached callbacks. Background bounds capacity; await waits per attempt. */
   observerMode?: "legacy" | "await" | "background";
   observerQueueCapacity?: number;
-  adapters: Partial<Record<GatewayProviderId, ProviderAdapter>>;
-  metrics?: GatewayMetricsStore;
-  circuitBreaker?: GatewayCircuitBreaker;
-  adaptiveRouting?: GatewayAdaptiveRoutingPolicy;
+  adapters: Partial<Record<TProvider, ProviderAdapter>>;
+  metrics?: GatewayMetricsStore<TProvider>;
+  circuitBreaker?: GatewayCircuitBreaker<TProvider>;
+  adaptiveRouting?: GatewayAdaptiveRoutingPolicy<TProvider>;
   modelCatalog?: ModelCatalog;
   /** Opt-in valuation from the detailed catalog; does not replace the legacy rate budget. */
   costAccounting?: {
     unknownCostPolicy?: GatewayUnknownCostPolicy;
     expectedOutputTokens?: number;
     cacheAssumption?: "reported" | "none";
-    reasoningAccounting?: Partial<Record<GatewayProviderId, "included" | "additional">>;
+    reasoningAccounting?: Partial<Record<TProvider, "included" | "additional">>;
   };
-  providerCostsPer1kTokens?: Partial<Record<GatewayProviderId, number>>;
-  latencyBiasMs?: Partial<Record<GatewayProviderId, number>>;
+  providerCostsPer1kTokens?: Partial<Record<TProvider, number>>;
+  latencyBiasMs?: Partial<Record<TProvider, number>>;
   unknownCostPolicy?: GatewayUnknownCostPolicy;
   /** Catalog rates used by maxCostPer1kTokens: legacy scalar (default), or conservative directional maximum. */
   costBudgetRate?: "legacy" | "conservative";
@@ -306,11 +337,11 @@ export interface GatewayConfig {
   routingPolicy?: {
     mode?: "legacy" | "evidence";
     /** Task-specific evaluation scores, using the same contract as adaptive routing. */
-    qualityProfiles?: GatewayQualityProfile[];
+    qualityProfiles?: GatewayQualityProfile<TProvider>[];
     /** Rate penalty when neither configured nor catalog rates are known. Defaults to 1. */
     unknownCostPenalty?: number;
   };
-  scoreTarget?: (context: GatewayRoutingScoreContext) => number;
+  scoreTarget?: (context: GatewayRoutingScoreContext<TProvider>) => number;
   /** Maximum fallback targets accepted per request. Defaults to 8 and cannot exceed 32. */
   maxFallbacks?: number;
   /** Retries per target. Defaults to 2 and cannot exceed 5. */
@@ -318,10 +349,12 @@ export interface GatewayConfig {
   /** Maximum provider calls across one routed operation, including agent steps. Defaults to 32 and cannot exceed 128. */
   maxTotalAttempts?: number;
   attemptTimeoutMs?: number;
-  attemptTimeoutsMs?: Partial<Record<GatewayProviderId, number>>;
+  attemptTimeoutsMs?: Partial<Record<TProvider, number>>;
+  /** Default replay and subscriber limits for text, object and agent streams. */
+  streamBuffer?: GatewayGenerationOptions["streamBuffer"];
   /** Maximum wait between provider stream events. Defaults to 60 seconds; set false to disable. */
   streamIdleTimeoutMs?: number | false;
-  streamIdleTimeoutsMs?: Partial<Record<GatewayProviderId, number | false>>;
+  streamIdleTimeoutsMs?: Partial<Record<TProvider, number | false>>;
   /** Base delay for exponential retry backoff with full jitter. Defaults to 200ms. */
   retryBackoffMs?: number;
   /**
@@ -331,16 +364,16 @@ export interface GatewayConfig {
   retryRandom?: () => number;
   /** Maximum time spent awaiting a best-effort observer. Defaults to 1 second. */
   observerTimeoutMs?: number;
-  onAttempt?: (attempt: GatewayAttempt & {
+  onAttempt?: (attempt: GatewayAttempt<TProvider> & {
     retry: number;
     targetRank: number;
     abortSignal: AbortSignal;
   }) => void | Promise<void>;
   onAgentRoute?: (selection: {
-    provider: GatewayProviderId;
+    provider: TProvider;
     modelId: string;
-    routeDecision: GatewayResponse["routeDecision"];
-    attempts: GatewayAttempt[];
+    routeDecision: GatewayResponse<TProvider>["routeDecision"];
+    attempts: GatewayAttempt<TProvider>[];
     targetRank: number;
     abortSignal: AbortSignal;
   }) => void | Promise<void>;

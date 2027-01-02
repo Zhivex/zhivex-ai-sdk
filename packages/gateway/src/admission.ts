@@ -1,12 +1,12 @@
-import { GatewayError, type GatewayModelTarget } from "./types.js";
+import { GatewayError, type GatewayModelTarget, type GatewayProviderId } from "./types.js";
 import { targetKey } from "./target.js";
 export class GatewayAdmissionError extends GatewayError {
   constructor() { super("Gateway destination admission capacity exhausted.", false); this.name = "GatewayAdmissionError"; }
 }
 export interface GatewayAdmissionLease { release(actualTokens?: number): void | Promise<void>; }
 /** Remote implementations must reserve atomically, honor abort, and expire abandoned leases. */
-export interface GatewayAdmissionController {
-  acquire(input: { target: GatewayModelTarget; tokens?: number; signal?: AbortSignal }): Promise<GatewayAdmissionLease>;
+export interface GatewayAdmissionController<TProvider extends string = GatewayProviderId> {
+  acquire(input: { target: GatewayModelTarget<TProvider>; tokens?: number; signal?: AbortSignal }): Promise<GatewayAdmissionLease>;
 }
 export interface GatewayAdmissionOptions {
   maxConcurrent: number;
@@ -17,7 +17,7 @@ export interface GatewayAdmissionOptions {
   maxTargets?: number;
   now?: () => number;
 }
-export const createGatewayAdmissionController = (options: GatewayAdmissionOptions): GatewayAdmissionController => {
+const buildAdmissionController = (options: GatewayAdmissionOptions): GatewayAdmissionController => {
   const maxQueue = options.maxQueue ?? 0, queueTimeout = options.queueTimeoutMs ?? 1000, maxTargets = options.maxTargets ?? 128;
   for (const n of [options.maxConcurrent, queueTimeout, maxTargets, options.requestsPerMinute ?? 1, options.tokensPerMinute ?? 1]) {
     if (!Number.isSafeInteger(n) || n < 1) throw new GatewayError("Admission limits must be positive safe integers.", false);
@@ -71,3 +71,10 @@ export const createGatewayAdmissionController = (options: GatewayAdmissionOption
     }
   };
 };
+
+// The first overload applies only with an explicit type argument. The original signature
+// stays last so `ReturnType` and `Parameters` keep the built-in provider union.
+export const createGatewayAdmissionController: {
+  <TProvider extends string = never>(options: [TProvider] extends [never] ? never : NoInfer<GatewayAdmissionOptions>): GatewayAdmissionController<TProvider>;
+  (options: GatewayAdmissionOptions): GatewayAdmissionController;
+} = buildAdmissionController as unknown as (...args: any[]) => any;

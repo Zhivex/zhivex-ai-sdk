@@ -1,5 +1,5 @@
 import { targetKey } from "./target.js";
-import { GatewayError, type GatewayModelTarget } from "./types.js";
+import { GatewayError, type GatewayModelTarget, type GatewayProviderId } from "./types.js";
 export type GatewayMetricOutcome = "success" | "error" | "cancelled" | "cache";
 export interface GatewayMetricsSnapshot {
   inFlight: number;
@@ -17,9 +17,9 @@ export interface GatewayMetricsHandle {
   firstText(): void;
   end(outcome: GatewayMetricOutcome, outputTokens?: number): void;
 }
-export interface GatewayMetricsStore {
-  begin(target: GatewayModelTarget): GatewayMetricsHandle | undefined;
-  snapshot(target: GatewayModelTarget): GatewayMetricsSnapshot | undefined;
+export interface GatewayMetricsStore<TProvider extends string = GatewayProviderId> {
+  begin(target: GatewayModelTarget<TProvider>): GatewayMetricsHandle | undefined;
+  snapshot(target: GatewayModelTarget<TProvider>): GatewayMetricsSnapshot | undefined;
 }
 export interface GatewayMetricsOptions {
   windowMs?: number;
@@ -28,8 +28,7 @@ export interface GatewayMetricsOptions {
   now?: () => number;
 }
 interface Sample { at: number; latencyMs: number; ttftMs?: number; outcome: GatewayMetricOutcome; tokensPerSecond?: number; }
-/** Bounded, process-local metrics. New targets are untracked while every capacity slot is active. */
-export const createGatewayMetrics = (options: GatewayMetricsOptions = {}): GatewayMetricsStore => {
+const buildMetrics = (options: GatewayMetricsOptions = {}): GatewayMetricsStore => {
   const windowMs = options.windowMs ?? 60_000, maxTargets = options.maxTargets ?? 128, maxSamples = options.maxSamplesPerTarget ?? 256;
   for (const [name, value, max] of [["windowMs", windowMs, 86_400_000], ["maxTargets", maxTargets, 10_000], ["maxSamplesPerTarget", maxSamples, 10_000]] as const) {
     if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new GatewayError(`Invalid metrics ${name}.`, false);
@@ -82,3 +81,11 @@ export const createGatewayMetrics = (options: GatewayMetricsOptions = {}): Gatew
     }
   };
 };
+
+// The first overload applies only with an explicit type argument. The original signature
+// stays last so `ReturnType` and `Parameters` keep the built-in provider union.
+/** Bounded, process-local metrics. New targets are untracked while every capacity slot is active. */
+export const createGatewayMetrics: {
+  <TProvider extends string = never>(...args: [TProvider] extends [never] ? [never] : NoInfer<[options?: GatewayMetricsOptions]>): GatewayMetricsStore<TProvider>;
+  (options?: GatewayMetricsOptions): GatewayMetricsStore;
+} = buildMetrics as unknown as (...args: any[]) => any;
