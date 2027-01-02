@@ -161,7 +161,7 @@ const withoutRaw = (value: any) => {
   return { ...rest, rawResponse: rawResponse === undefined ? "missing" : "present" };
 };
 
-const prepare = (route: Route, scenario: Pick<Scenario, "input" | "modelId" | "provider" | "replies">) => {
+export const prepare = (route: Route, scenario: Pick<Scenario, "input" | "modelId" | "provider" | "replies">) => {
   const wire = transport(scenario.replies);
   const provider = route.create(wire.fetch, scenario.provider ?? {});
   const modelId = scenario.modelId ?? route.modelId;
