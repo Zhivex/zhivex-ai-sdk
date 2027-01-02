@@ -84,7 +84,7 @@ const result = await generateText({
 });
 ```
 
-To hide or mask model reasoning in results and streams, use the experimental `redactReasoning()` helper. See [reading and hiding reasoning](./reference/GENERATION.md#reading-and-hiding-reasoning).
+Reasoning in `provider-data` is left unchanged by default. Set the experimental `reasoning` channel to `"hide"` or `"redact"`, for example `redaction: { policy: redaction, reasoning: "hide" }`, to remove or mask it in returned results and stream events. The provider still receives the original reasoning during the tool loop, and agent stores and Runner sessions keep it for resume. Lifecycle hooks, guardrails, and telemetry see the original. To clean output you already have, use the experimental `redactReasoning()` helper. See [reading and hiding reasoning](./reference/GENERATION.md#reading-and-hiding-reasoning).
 
 ## Audit records
 

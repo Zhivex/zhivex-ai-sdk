@@ -6,6 +6,8 @@ import {
   createHeldTextRedactor,
   holdbackForPolicy,
   redactToolCall,
+  createReasoningEventFilter,
+  redactReasoningOutput,
   resolveGenerationRedaction,
   sealGenerateResult,
   sealModelMessages,
@@ -233,7 +235,7 @@ const presentOutput = (
   active: ActiveGenerationRedaction | undefined
 ): GenerateTextOutput => {
   if (!active) return output;
-  return {
+  const presented: GenerateTextOutput = {
     ...output,
     text: active.output ? active.policy.redactText(output.text) : output.text,
     messages: sealModelMessages(output.messages, active),
@@ -243,6 +245,8 @@ const presentOutput = (
       response: sealGenerateResult(step.response, active)
     }))
   };
+  // Only the returned copy loses reasoning, so later steps still replay it.
+  return active.reasoning ? redactReasoningOutput(presented, active.reasoning) : presented;
 };
 
 // Matches AbortSignal#throwIfAborted without requiring that method on duck-typed signals.
@@ -1065,7 +1069,10 @@ export const streamText = <
   let finalResultPromise: Promise<GenerateTextOutput> | undefined;
   let effectsPossible = false;
 
-  const publish = async (event: StreamEvent, terminal = false) => {
+  const reasoningFilter = activeRedaction?.reasoning
+    ? createReasoningEventFilter<StreamEvent>(activeRedaction.reasoning)
+    : undefined;
+  const emit = async (event: StreamEvent, terminal = false) => {
     // Progressive binary previews are useful only to live consumers. Retaining
     // them for collect(), textStream, or a late eventStream replay duplicates
     // potentially large buffers without changing the final generated result.
@@ -1073,6 +1080,13 @@ export const streamText = <
       replay: event.type !== "image-generation" || !event.partial,
       terminal
     });
+  };
+  const publish = async (event: StreamEvent, terminal = false) => {
+    if (!reasoningFilter) return emit(event, terminal);
+    const events = reasoningFilter.push(event);
+    for (let index = 0; index < events.length; index += 1) {
+      await emit(events[index]!, terminal && index === events.length - 1);
+    }
   };
 
   const createEventStream = (
@@ -1124,6 +1138,8 @@ export const streamText = <
         if (event.type === "error") throw event.error;
 
         if (event.type === "text-delta" && textRedactor) {
+          // Held text must not let buffered reasoning outlive its block.
+          if (reasoningFilter) for (const held of reasoningFilter.flush()) await emit(held);
           const textDelta = textRedactor.push(event.textDelta);
           if (textDelta) await publish({ ...event, textDelta });
         } else if (event.type === "tool-call" && activeRedaction?.toolInputs) {
@@ -1207,10 +1223,12 @@ export const streamText = <
   finalResultPromise = executeGeneration({ ...execution, options }, executorOperations, adapter).catch(async (error) => {
     const contextualizedError = withPossibleToolEffects(error, effectsPossible);
     if (!broadcast.isClosed) {
-      await publish({
+      const failure: StreamEvent = {
         type: "error",
         error: contextualizedError instanceof Error ? contextualizedError : new Error(String(contextualizedError))
-      }, true);
+      };
+      // A failing reasoning policy must not keep the stream open.
+      await (reasoningFilter ? publish(failure, true).catch(() => emit(failure, true)) : emit(failure, true));
       broadcast.close();
     }
     throw contextualizedError;

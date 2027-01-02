@@ -1,4 +1,6 @@
 import { resumeAgent, runAgent, streamAgent } from "./agent.js";
+import { keepReasoning } from "./agent/children.js";
+import { redactReasoningHistory, redactReasoningOutput, resolveReasoningChannel, type ReasoningChannel } from "./generation-redaction.js";
 import { ConflictError } from "./errors.js";
 import { normalizeMessages } from "./normalize-messages.js";
 import { createTextMessage, serializeJsonValue } from "./messages.js";
@@ -156,6 +158,30 @@ const persistRunFailure = async (
   }
 };
 
+const presentSession = (session: AgentSession, channel: ReasoningChannel | undefined): AgentSession => {
+  if (!channel) return session;
+  return {
+    ...session,
+    events: session.events.map((event) =>
+      event.messages ? { ...event, messages: redactReasoningHistory(event.messages, channel) } : event),
+    ...(session.lastRunState ? { lastRunState: redactReasoningOutput(session.lastRunState, channel) } : {})
+  };
+};
+
+const presentRun = (session: AgentSession, output: AgentRunOutput, channel: ReasoningChannel | undefined): RunnerRunOutput =>
+  channel ? { session: presentSession(session, channel), output: redactReasoningOutput(output, channel) } : { session, output };
+
+const presentRunFailure = async (failure: Promise<never>, channel: ReasoningChannel | undefined): Promise<never> => {
+  if (!channel) return failure;
+  try {
+    return await failure;
+  } catch (error) {
+    const attached = (error as { session?: AgentSession } | undefined)?.session;
+    if (attached && Array.isArray(attached.events)) Object.assign(error as object, { session: presentSession(attached, channel) });
+    throw error;
+  }
+};
+
 const createRunStartedEvent = (session: AgentSession, metadata?: Record<string, JsonValue>): SessionEvent =>
   toSessionEvent("agent-run-started", {
     appName: session.appName,
@@ -298,8 +324,15 @@ export const createRunner = <TModel extends LanguageModel>(
     return saveRunState(options.sessionService, next, output.state, fence);
   };
 
+  // The session keeps reasoning so approvals resume with the original history.
+  const channelFor = (input: RunnerRunInput<TModel>) =>
+    resolveReasoningChannel(input.redaction ?? options.defaults?.redaction ?? options.agent.redaction);
+  const agentFor = (channel: ReasoningChannel | undefined): AgentDefinition<TModel> =>
+    channel ? { ...options.agent, [keepReasoning]: true } as AgentDefinition<TModel> : options.agent;
+
   const streamRun = (input: RunnerRunInput<TModel>, snapshot?: AgentSession, fromHandler = false): RunnerStreamResult => {
     const setup = (async () => {
+      const channel = channelFor(input);
       const initialSession = snapshot ?? await resolveSession(input);
       const fence = Boolean(input.approvals?.length && initialSession.lastRunState);
       let session = await recordUserMessage(initialSession, input, fence);
@@ -324,25 +357,25 @@ export const createRunner = <TModel extends LanguageModel>(
       }
       const stream =
         input.approvals?.length && initialSession.lastRunState
-          ? streamAgent(options.agent, agentInput as AgentRunInput<TModel> & { state: AgentRunState })
-          : streamAgent(options.agent, agentInput);
+          ? streamAgent(agentFor(channel), agentInput as AgentRunInput<TModel> & { state: AgentRunState })
+          : streamAgent(agentFor(channel), agentInput);
 
-      return { session, stream, fence };
+      return { session, stream, fence, channel };
     })();
 
     const collect = async (): Promise<RunnerRunOutput> => {
-      const { session, stream, fence } = await setup;
+      const { session, stream, fence, channel } = await setup;
       try {
         const output = await stream.collect();
         const finalSession = await finalizeSuccessfulRun(session, output, toSerializableMetadata(input.eventMetadata), fence);
-        return { session: finalSession, output };
+        return presentRun(finalSession, output, channel);
       } catch (error) {
-        return persistRunFailure(options.sessionService, session, error, toSerializableMetadata(input.eventMetadata), fence);
+        return presentRunFailure(persistRunFailure(options.sessionService, session, error, toSerializableMetadata(input.eventMetadata), fence), channel);
       }
     };
 
     return {
-      session: setup.then(({ session }) => session),
+      session: setup.then(({ session, channel }) => presentSession(session, channel)),
       eventStream: (async function* () {
         const { stream } = await setup;
         for await (const event of stream.eventStream) {
@@ -361,6 +394,7 @@ export const createRunner = <TModel extends LanguageModel>(
 
   const runner: Runner<TModel> = {
     async run(input) {
+      const channel = channelFor(input);
       const initialSession = await resolveSession(input);
       // Fence only a resume of the loaded snapshot. Fresh runs, including
       // parallel workflow branches that share a session, keep append semantics.
@@ -377,15 +411,12 @@ export const createRunner = <TModel extends LanguageModel>(
         const agentInput = createAgentInput(initialSession, input);
         const output =
           input.approvals?.length && initialSession.lastRunState
-            ? await resumeAgent(options.agent, agentInput as AgentRunInput<TModel> & { state: AgentRunState })
-            : await runAgent(options.agent, agentInput);
+            ? await resumeAgent(agentFor(channel), agentInput as AgentRunInput<TModel> & { state: AgentRunState })
+            : await runAgent(agentFor(channel), agentInput);
         const finalSession = await finalizeSuccessfulRun(session, output, toSerializableMetadata(input.eventMetadata), fence);
-        return {
-          session: finalSession,
-          output
-        };
+        return presentRun(finalSession, output, channel);
       } catch (error) {
-        return persistRunFailure(options.sessionService, session, error, toSerializableMetadata(input.eventMetadata), fence);
+        return presentRunFailure(persistRunFailure(options.sessionService, session, error, toSerializableMetadata(input.eventMetadata), fence), channel);
       }
     },
 

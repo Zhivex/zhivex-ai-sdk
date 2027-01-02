@@ -110,7 +110,7 @@ Import `streamText` from `@zhivex-ai/sdk`; `model` is your provider-backed model
 
 ## Reading and hiding reasoning
 
-`getReasoningText()`, `getReasoning()`, and `createReasoningReader()` from `@zhivex-ai/sdk/experimental` read reasoning across providers. `redactReasoning()` hides or masks it in results and streams. See [reading and hiding reasoning](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/GENERATION.md#reading-and-hiding-reasoning).
+`getReasoningText()`, `getReasoning()`, and `createReasoningReader()` from `@zhivex-ai/sdk/experimental` read reasoning across providers. `redactReasoning()` hides or masks it in results and streams, and `redaction: { reasoning: "hide" }` does the same during generation. See [reading and hiding reasoning](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/GENERATION.md#reading-and-hiding-reasoning).
 
 ## Tools with external effects
 

@@ -13,6 +13,8 @@ export interface ActiveGenerationRedaction {
   toolInputs: boolean;
   toolResults: boolean;
   output: boolean;
+  /** Present only when the opt-in reasoning channel is enabled. */
+  reasoning?: ReasoningChannel;
 }
 
 const isPolicy = (value: object): value is RedactionPolicy =>
@@ -34,6 +36,32 @@ const asPolicy = (value: GenerationRedactionOptions["policy"]): RedactionPolicy 
 
 /** `false` and omission leave generation unchanged. Any other object, including `{}`, redacts with the default policy. */
 export const resolveGenerationRedaction = (
+  value: GenerationRedaction | undefined
+): ActiveGenerationRedaction | undefined => {
+  const active = resolveChannels(value);
+  const mode = reasoningMode(value);
+  return active && mode ? { ...active, reasoning: reasoningChannel(mode, active.policy) } : active;
+};
+
+const reasoningMode = (value: GenerationRedaction | undefined): "hide" | "redact" | undefined => {
+  if (!value || typeof value !== "object" || isPolicy(value)) return undefined;
+  const mode = (value as GenerationRedactionOptions).reasoning;
+  if (mode === undefined || mode === false) return undefined;
+  if (mode !== "hide" && mode !== "redact") {
+    throw new ValidationError('The "redaction.reasoning" channel accepts false, "hide", or "redact".');
+  }
+  return mode;
+};
+
+/** Resolves only the opt-in reasoning channel. */
+export const resolveReasoningChannel = (value: GenerationRedaction | undefined): ReasoningChannel | undefined =>
+  reasoningMode(value) ? resolveGenerationRedaction(value)?.reasoning : undefined;
+
+/** Keeps every other channel and leaves reasoning to the caller. */
+export const withoutReasoningChannel = (value: GenerationRedaction | undefined): GenerationRedaction | undefined =>
+  reasoningMode(value) ? { ...(value as GenerationRedactionOptions), reasoning: false } : value;
+
+const resolveChannels = (
   value: GenerationRedaction | undefined
 ): ActiveGenerationRedaction | undefined => {
   if (!value || typeof value !== "object") {
@@ -420,10 +448,13 @@ type ReasoningTarget =
   | AgentStreamResult
   | AsyncIterable<ReasoningEvent>;
 
-interface ReasoningChannel {
+export interface ReasoningChannel {
   /** Present in `"redact"` mode. */
   mask?: (text: string) => string;
 }
+
+const reasoningChannel = (mode: true | "hide" | "redact", policy: RedactionPolicy | undefined): ReasoningChannel =>
+  mode === "redact" && policy ? { mask: (text) => policy.redactText(text) } : {};
 
 const maskedData = (text: string): JsonValue => ({ type: "reasoning_content", reasoningContent: text });
 
@@ -473,7 +504,7 @@ const redactReasoningChildren = (children: AgentChildRun[], channel: ReasoningCh
     ...(child.resumeState ? { resumeState: redactReasoningOutput(child.resumeState, channel) } : {})
   }));
 
-const redactReasoningOutput = <T extends GenerateTextOutput | GenerateResult | AgentRunOutput | AgentRunState>(
+export const redactReasoningOutput = <T extends GenerateTextOutput | GenerateResult | AgentRunOutput | AgentRunState>(
   output: T,
   channel: ReasoningChannel
 ): T => {
@@ -488,39 +519,68 @@ const redactReasoningOutput = <T extends GenerateTextOutput | GenerateResult | A
   return next as unknown as T;
 };
 
-async function* redactReasoningEvents(source: AsyncIterable<ReasoningEvent>, channel: ReasoningChannel): AsyncGenerator<ReasoningEvent> {
+export const redactReasoningHistory = <T extends { parts: ContentPart[] }>(messages: readonly T[], channel: ReasoningChannel): T[] =>
+  redactReasoningMessages(messages, channel);
+
+const canonical = (value: unknown): string => JSON.stringify(value ?? null, (_key, item: unknown) =>
+  item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0))
+    : item);
+
+/**
+ * Puts stored reasoning back when a caller resumes from the redacted copy of
+ * the same revision. History the caller edited is kept as given.
+ */
+export const restoreReasoningState = (given: AgentRunState, stored: AgentRunState, channel: ReasoningChannel): AgentRunState => {
+  if (given.runId !== stored.runId || (given.revision ?? 0) !== (stored.revision ?? 0)) return given;
+  const redacted = redactReasoningOutput(stored, channel);
+  const next: Record<string, unknown> = { ...given };
+  for (const key of ["messages", "steps", "childRuns", "handoff"] as const) {
+    if (stored[key] !== undefined && canonical(given[key]) === canonical(redacted[key])) next[key] = stored[key];
+  }
+  return next as unknown as AgentRunState;
+};
+
+/** Applies the channel to one event at a time. */
+export const createReasoningEventFilter = <T extends ReasoningEvent>(channel: ReasoningChannel) => {
   const reader = createReasoningReader();
-  let pending: { event: ReasoningEvent; text: string } | undefined;
+  let pending: { event: T; text: string } | undefined;
   // The whole block is held so a match split across fragments is still masked.
-  const flush = (): ReasoningEvent[] => {
+  const flush = (): T[] => {
     if (!pending || !channel.mask) return [];
     const text = channel.mask(pending.text);
-    const event = { ...pending.event, data: maskedData(text) } as ReasoningEvent;
+    const event = { ...pending.event, data: maskedData(text) } as T;
     pending = undefined;
     return text ? [event] : [];
   };
-  for await (const event of source) {
+  const push = (source: T): T[] => {
+    const event = source as ReasoningEvent;
     const added = channel.mask ? reader.read(event) : undefined;
     if (event.type === "provider-data") {
+      const output: T[] = [];
       if (added?.text) {
-        if (pending && (pending.event as { provider: string }).provider !== event.provider) yield* flush();
-        pending = pending ? { event: pending.event, text: pending.text + added.text } : { event, text: added.text };
+        if (pending && (pending.event as { provider: string }).provider !== event.provider) output.push(...flush());
+        pending = pending ? { event: pending.event, text: pending.text + added.text } : { event: source, text: added.text };
       }
       const data = stripReasoningData(event.data);
-      if (data === event.data) yield event;
-      else if (data !== undefined) yield { ...event, data: data as JsonValue };
-      continue;
+      if (data === event.data) output.push(source);
+      else if (data !== undefined) output.push({ ...event, data: data as JsonValue } as T);
+      return output;
     }
-    if (event.type === "agent-run-update") {
-      yield event;
-      continue;
-    }
-    yield* flush();
-    if (event.type === "agent-step-finish") yield { ...event, step: redactReasoningStep(event.step as AgentStep, channel) } as ReasoningEvent;
-    else if (event.type === "agent-run-finish") yield { ...event, state: redactReasoningOutput(event.state, channel) };
-    else yield event;
-  }
-  yield* flush();
+    if (event.type === "agent-run-update") return [source];
+    const output = flush();
+    if (event.type === "agent-step-finish") output.push({ ...event, step: redactReasoningStep(event.step as AgentStep, channel) } as T);
+    else if (event.type === "agent-run-finish") output.push({ ...event, state: redactReasoningOutput(event.state, channel) } as T);
+    else output.push(source);
+    return output;
+  };
+  return { push, flush };
+};
+
+async function* redactReasoningEvents(source: AsyncIterable<ReasoningEvent>, channel: ReasoningChannel): AsyncGenerator<ReasoningEvent> {
+  const filter = createReasoningEventFilter(channel);
+  for await (const event of source) yield* filter.push(event);
+  yield* filter.flush();
 }
 
 const redactReasoningStream = (source: AsyncIterable<ReasoningEvent>, channel: ReasoningChannel): AsyncIterable<ReasoningEvent> => ({
@@ -554,11 +614,7 @@ export function redactReasoning<T extends ReasoningTarget>(target: T, options: R
     throw new ValidationError('The reasoning redaction channel accepts true, false, "hide", or "redact".');
   }
   if (!target || typeof target !== "object") throw unrecognizedReasoningTarget();
-  const channel: ReasoningChannel = {};
-  if (mode === "redact") {
-    const policy = asPolicy(options.policy);
-    channel.mask = (text) => policy.redactText(text);
-  }
+  const channel = reasoningChannel(mode, mode === "redact" ? asPolicy(options.policy) : undefined);
   if (Array.isArray(target)) return redactReasoningMessages(target as ModelMessage[], channel) as unknown as T;
   if (Symbol.asyncIterator in target) return redactReasoningStream(target as AsyncIterable<ReasoningEvent>, channel) as T;
   if ("eventStream" in target) {
