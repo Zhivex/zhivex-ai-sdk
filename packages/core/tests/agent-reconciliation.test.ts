@@ -197,6 +197,25 @@ describe("external effect reconciliation", () => {
     await expect(Promise.resolve().then(() => store.saveToolCall!({ ...fresh, toolCallId: "stale", idempotencyKey: "run:stale" }, { leaseOwnerId: "worker" }))).rejects.toThrow("ownership");
     expect(await store.loadToolCall!("run", "stale")).toBeUndefined();
   });
+  it("locks the lease row in every fenced PostgreSQL write", async () => {
+    const client = postgresMemoryClient();
+    const fences: string[] = [];
+    const store = createPostgresAgentRunStore({ client: { query(sql, params) {
+      if (/EXISTS \(SELECT 1 FROM zhivex_agent_runs_leases/.test(sql)) fences.push(sql);
+      return client.query(sql, params);
+    } } });
+    await store.save(base());
+    await store.acquireLease!("run", { ownerId: "worker", ttlMs: 10000 });
+    const entry: AgentToolCallJournalEntry = { runId: "run", toolCallId: "call", toolName: "mutate", idempotencyKey: "run:call", status: "running", revision: 0, updatedAt: Date.now() };
+    await store.save(base(), { leaseOwnerId: "worker" });
+    await store.save(base(), { leaseOwnerId: "worker", expectedRevision: 0 });
+    await store.saveToolCall!(entry, { leaseOwnerId: "worker" });
+    await store.saveToolCall!(entry, { leaseOwnerId: "worker", expectedRevision: 0 });
+    expect(fences).toHaveLength(4);
+    const subqueries = fences.flatMap(sql => sql.match(/EXISTS \(SELECT 1 FROM zhivex_agent_runs_leases[^)]*\)/g) ?? []);
+    expect(subqueries).toHaveLength(5);
+    for (const subquery of subqueries) expect(subquery).toMatch(/ FOR SHARE\)$/);
+  });
   it("does not classify an ordinary recoverable tool error as indeterminate", async () => {
     const state = base();
     state.toolResults = [{ toolCallId: "x", toolName: "read", isError: true, error: { message: "retry later" } }];

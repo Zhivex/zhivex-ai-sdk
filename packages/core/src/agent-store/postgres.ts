@@ -17,6 +17,7 @@ import type {
 } from "../types.js";
 import {
   validateIdentifier,
+  builtInStoreCapabilities,
   scopedKey,
   legacyScopedKey,
   matchesRun,
@@ -211,10 +212,14 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
   const assertSavedLease = async (runId: string, scope: AgentStoreScope | undefined, ownerId: string | undefined) => {
     if (ownerId !== undefined) assertLeaseOwner(await loadLease(runId, scope), ownerId);
   };
+  // FOR SHARE holds the lease row until the fenced write commits. A concurrent
+  // takeover or release either waits for that write or commits first, in which
+  // case PostgreSQL rechecks the predicate against the new lease row.
   const leaseFenceSql = (runKeyParam: string, ownerParam: string, nowParam: string) =>
-    ` AND EXISTS (SELECT 1 FROM ${leaseTableName} WHERE run_key = ${runKeyParam} AND owner_id = ${ownerParam} AND expires_at_ms > ${nowParam})`;
+    `EXISTS (SELECT 1 FROM ${leaseTableName} WHERE run_key = ${runKeyParam} AND owner_id = ${ownerParam} AND expires_at_ms > ${nowParam} FOR SHARE)`;
 
   return {
+    capabilities: builtInStoreCapabilities({ durable: true, coordination: "cluster", listing: "indexed" }),
     reconciliationFencing: true,
     async load(runId, scope) {
       await ensureAllTables();
@@ -367,7 +372,7 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
           `UPDATE ${tableName}
            SET state_json = $2::jsonb,
                updated_at_ms = $3
-           WHERE run_id = $1${revisionPredicate}${leaseFenceSql("$1", ownerParam, nowParam)}
+           WHERE run_id = $1${revisionPredicate} AND ${leaseFenceSql("$1", ownerParam, nowParam)}
            RETURNING run_id`,
           parameters
         );
@@ -577,12 +582,12 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
           ? await options.client.query<{ revision?: number | string }>(
             `INSERT INTO ${journalTableName} (run_key, tool_call_id, entry_json, revision, updated_at_ms)
              SELECT $1, $2, $3::jsonb, $4, $5
-             WHERE EXISTS (SELECT 1 FROM ${leaseTableName} WHERE run_key = $1 AND owner_id = $6 AND expires_at_ms > $7)
+             WHERE ${leaseFenceSql("$1", "$6", "$7")}
              ON CONFLICT(run_key, tool_call_id) DO UPDATE SET
                entry_json = EXCLUDED.entry_json,
                revision = EXCLUDED.revision,
                updated_at_ms = EXCLUDED.updated_at_ms
-             WHERE TRUE${leaseFenceSql("$1", "$6", "$7")}
+             WHERE ${leaseFenceSql("$1", "$6", "$7")}
              RETURNING revision`,
             [key, entry.toolCallId, next, next.revision, next.updatedAt, leaseOwnerId, fenceNow]
           )
@@ -591,7 +596,7 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
              SET entry_json = $3::jsonb,
                  revision = $4,
                  updated_at_ms = $5
-             WHERE run_key = $1 AND tool_call_id = $2 AND revision = $6${leaseFenceSql("$1", "$7", "$8")}
+             WHERE run_key = $1 AND tool_call_id = $2 AND revision = $6 AND ${leaseFenceSql("$1", "$7", "$8")}
              RETURNING revision`,
             [key, entry.toolCallId, next, next.revision, next.updatedAt, journalOptions.expectedRevision, leaseOwnerId, fenceNow]
           )

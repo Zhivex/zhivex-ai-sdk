@@ -436,6 +436,7 @@ export type {
   AgentRunOutput,
   AgentRunPolicy,
   AgentRunStore,
+  AgentRunStoreCapabilities,
   AgentRunState,
   AgentRunTreeCancellationResult,
   AgentRunTreeNode,

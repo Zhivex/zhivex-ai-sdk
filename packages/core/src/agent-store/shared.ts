@@ -9,6 +9,7 @@ import type {
   AgentRunPage,
   AgentRunState,
   AgentRunSaveOptions,
+  AgentRunStoreCapabilities,
   AgentStoreScope,
   AgentToolCallJournalEntry,
   AgentToolCallJournalSaveOptions,
@@ -242,3 +243,19 @@ export const nextStoredState = (state: AgentRunState, options?: AgentRunSaveOpti
     ? normalized
     : { ...normalized, revision: options.expectedRevision + 1 };
 };
+
+/** Every built-in run store implements the full coordination contract. */
+export const builtInStoreCapabilities = (
+  profile: Pick<AgentRunStoreCapabilities, "durable" | "coordination" | "listing"> & { history?: AgentRunStoreCapabilities["history"] }
+): AgentRunStoreCapabilities => Object.freeze({
+  durable: profile.durable,
+  coordination: profile.coordination,
+  compareAndSwap: true,
+  idempotency: true,
+  leases: true,
+  toolJournal: true,
+  reconciliation: true,
+  listing: profile.listing,
+  retention: true,
+  history: profile.history ?? "snapshot"
+});

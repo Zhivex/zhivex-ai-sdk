@@ -174,6 +174,10 @@ bun run test:integration:workflows-postgres
 ZHIVEX_POSTGRES_INTEGRATION_URL=postgres://user:password@127.0.0.1:5432/database \
 bun run smoke:packages:workflows-postgres
 
+ZHIVEX_POSTGRES_INTEGRATION_URL=postgres://user:password@127.0.0.1:5432/database \
+ZHIVEX_WORKFLOW_POSTGRES_CERTIFICATION=1 \
+bun run test:integration packages/core/tests/agent-reconciliation-postgres.integration.test.ts
+
 bun run test:integration:workflows-sqlite
 ```
 
@@ -182,7 +186,9 @@ bun run test:integration:workflows-sqlite
 discovery if the database URL is missing. The `Workflow state / Postgres
 certification` CI job provisions an isolated Postgres service and runs this
 gate on every pull request and push to `main`; configure that job as a required
-branch-protection check when promoting the SQL services.
+branch-protection check when promoting the SQL services. The same job runs the
+fail-closed agent reconciliation suite, which checks crash recovery, scope
+isolation, concurrent reconcilers and lease row locking for fenced writes.
 
 `smoke:packages:workflows-postgres` builds and packs `@zhivex-ai/core` and
 `@zhivex-ai/sdk`, installs the tarballs into an isolated consumer, and certifies

@@ -115,13 +115,30 @@ For shared stores, always pass `scope: { tenantId, userId?, namespace? }`. It pa
 
 Streams have bounded replay/backpressure and state has a 4 MiB default serialized limit. Request snapshots are incremental, so multi-step histories grow linearly. Telemetry and memory adapters are best effort unless `hookFailurePolicy` explicitly selects strict failure semantics.
 
-Legacy states without a schema version or revision are normalized. Unknown future schema versions are rejected; use `normalizeAgentRunState()` or `migrateAgentRunState()` at application persistence boundaries.
+Legacy states without a schema version or revision are normalized. Unknown future schema versions are rejected; use `normalizeAgentRunState()` or `migrateAgentRunState()` at application persistence boundaries. Both apply an ordered chain of forward-only migrations, so a state moves through each intermediate schema version on its way to the current one.
 
 Capsules created with `createAgentCapsule()` bind a canonical SHA-256 harness fingerprint to their agent definition. Resume with `capsule.agent`; a mismatched id, version, fingerprint, or execution-environment binding is rejected before model or tool work. The legacy migration flags in `AgentRunPolicy` are explicit one-time escape hatches, not compatibility defaults.
 
 Use `executionEnvironment` when the application has a container, microVM, remote worker, or policy boundary that must own tool execution. The runtime acquires it once per run, authorizes every call during atomic batch preflight, reauthorizes immediately before execution, and releases it with the final status. The adapter must provide the actual isolation; the SDK contract alone is not a sandbox. `@zhivex-ai/sandbox-docker` is the experimental reference Docker adapter. It is not a hosted sandbox and it does not include a local Unix fallback.
 
 Use `compaction` to bound active model context without rewriting prior completed runs through `AgentMemoryStore`. The runtime preserves leading system messages and a recent atomic tool tail, persists the compacted messages and digests before the provider call, resets the step snapshot offset at that boundary, and exposes compactions in replay and streaming.
+
+### Run store capabilities
+
+Every built-in run store exposes a read-only `store.capabilities` descriptor (`AgentRunStoreCapabilities`). Use it to inspect a store before deploying it, for example to require `store.capabilities?.durable` in production.
+
+| Store | `durable` | `coordination` | `listing` | `history` |
+| --- | --- | --- | --- | --- |
+| In-memory | `false` | `"process"` | `"scan"` | `"snapshot"` |
+| File | `true` | `"process"` | `"scan"` | `"snapshot"` |
+| SQLite | `true` | `"host"` | `"indexed"` | `"snapshot"`, or `"incremental"` with `history: "incremental"` |
+| Postgres | `true` | `"cluster"` | `"indexed"` | `"snapshot"` |
+
+All four built-in stores also report `compareAndSwap`, `idempotency`, `leases`, `toolJournal`, `reconciliation`, and `retention` as `true`. `coordination` names the widest set of workers the store is intended to coordinate. The file store reports `"process"` because its leases are meant for local development.
+
+The descriptor is optional and informational. The runtime still decides from the methods a store implements, so custom stores without `capabilities` behave as before. A wrapper that removes methods from a built-in store should update or omit the descriptor it copies.
+
+SQLite `list()` and `deleteExpired()` filter, order, and page inside the database and read at most one row more than the page size. Results and cursors are unchanged. The store keeps a derived `<tableName>_list_index` table beside the run table; see [SQLite listing and retention](./maintainers/AGENT_STORE_MIGRATION.md#sqlite-listing-and-retention) for upgrade details.
 
 ## Tools And Safety
 
@@ -310,6 +327,9 @@ its result within this run; use a distinct operation ID for a new intentional
 mutation. Other inputs are separate operations. Lease ownership is fenced at each
 write. File, memory, SQLite, and PostgreSQL stores implement this fencing
 capability; direct journal editing is not a supported reconciliation workflow.
+PostgreSQL locks the lease row with `FOR SHARE` until each fenced write commits,
+so another worker cannot take over or release that lease in between. The
+database role needs `UPDATE` privilege on the lease table for this lock.
 
 ## Per-invocation memory opt-out
 

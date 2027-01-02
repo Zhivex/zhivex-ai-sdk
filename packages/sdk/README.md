@@ -103,3 +103,7 @@ Import `streamText` from `@zhivex-ai/sdk`; `model` is your provider-backed model
 ## Tools with external effects
 
 Set `externalEffects: true` in `tool()` for operations such as payments. A timeout or cancellation after execution starts then stops the run with an unknown outcome (`effectsPossible: true`, `retryable: false`). The error is an `IndeterminateToolExecutionError`, which tools can also throw themselves. `createMcpToolSet()` raises it by default for indeterminate MCP calls, and `createMcpToolSet()` and `createHttpTool()` accept `externalEffects`. For agents, `policy: { leaseMode: "required" }` rejects runs whose store cannot hold worker leases. See [tools with external effects](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/TOOLS.md#tools-with-external-effects).
+
+## Run store capabilities
+
+Built-in run stores describe their guarantees in `store.capabilities` (`AgentRunStoreCapabilities`), including durability, worker coordination, leases, reconciliation, and listing strategy. See [run store capabilities](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#run-store-capabilities).

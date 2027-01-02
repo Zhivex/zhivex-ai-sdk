@@ -176,3 +176,7 @@ Text, object, and agent streams accept `streamBuffer: { maxHistory, maxSubscribe
 `load()`, list and resume keep returning complete states for compatibility. For bounded inspection use `store.loadHistory(runId, { field: "toolResults", offset: 0, limit: 50 }, scope)` (maximum page size: 1,000). Existing inline rows are migrated on the next save. Read incremental rows with this option enabled; older SDKs cannot read that storage format. Export hydrated states for portable backups rather than copying checkpoint JSON without its history tables.
 
 On a state-size failure the runtime can persist a terminal diagnostic on the last durable checkpoint with at most 4 KiB of emergency overhead. The last unsaved payload is not presented as durable. Tool journal receipts remain available for reconciliation; the recovery path never re-executes a tool.
+
+### Run store capabilities
+
+Built-in run stores expose a read-only `store.capabilities` descriptor with `durable`, `coordination`, `compareAndSwap`, `idempotency`, `leases`, `toolJournal`, `reconciliation`, `listing`, `retention`, and `history`. It is optional for custom stores and does not change runtime behavior. SQLite `list()` now pages through an index, and PostgreSQL holds a shared lock on the lease row during fenced writes. See [run store capabilities](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#run-store-capabilities).
