@@ -1,7 +1,9 @@
 import { ParseError, ProviderHTTPError } from "./errors.js";
-import type { RunnerStreamResult } from "./runner.js";
+import type { RunnerStreamResult } from "./runner-runtime.js";
 import type { AgentStreamResult, StreamTextResult, UIMessageChunk } from "./types.js";
+import { createSecureId } from "#secure-id";
 import { toUIMessageStream, type UIMessageStreamOptions } from "./ui.js";
+import { projectChunks, resolvePublicProjection } from "./ui-projection.js";
 
 export interface UIMessageStreamResponseInit extends ResponseInit, UIMessageStreamOptions {
   onCancel?: (reason: unknown) => void | Promise<void>;
@@ -262,11 +264,14 @@ export const toUIMessageStreamResponse = (
   source: StreamTextResult | AgentStreamResult | AsyncIterable<UIMessageChunk>,
   init: UIMessageStreamResponseInit = {}
 ): Response => {
-  const { messageId, includeAgentRunFinish, onCancel, headers, ...rest } = init;
+  const { messageId, includeAgentRunFinish, projection, onCancel, headers, ...rest } = init;
+  const publicProjection = resolvePublicProjection(projection);
   const uiStream =
     "eventStream" in source
-      ? toUIMessageStream(source, { messageId, includeAgentRunFinish })
-      : source;
+      ? toUIMessageStream(source, { messageId, includeAgentRunFinish, projection })
+      : publicProjection
+        ? projectChunks(source, publicProjection, messageId ?? createSecureId("msg"))
+        : source;
 
   return toSSEResponse(uiStream, {
     ...rest,
@@ -290,12 +295,23 @@ export const toUIRunnerStreamResponse = (
   source: RunnerStreamResult,
   init: UIMessageStreamResponseInit = {}
 ): Response => {
-  const { messageId, includeAgentRunFinish, ...responseInit } = init;
+  const { messageId: requestedId, includeAgentRunFinish, projection, ...responseInit } = init;
+  const publicProjection = resolvePublicProjection(projection);
+  const messageId = publicProjection ? requestedId ?? createSecureId("msg") : requestedId;
+  let lastError: unknown;
+  const events = publicProjection
+    ? (async function* () {
+        for await (const event of source.eventStream) {
+          if (event.type === "error") lastError = event.error;
+          yield event;
+        }
+      })()
+    : source.eventStream;
   const uiStream = (async function* (): AsyncGenerator<UIMessageChunk> {
     let hasStreamError = false;
     let streamError: unknown;
     try {
-      for await (const chunk of toUIMessageStream(source.eventStream, {
+      for await (const chunk of toUIMessageStream(events, {
         messageId,
         includeAgentRunFinish: includeAgentRunFinish ?? false
       })) {
@@ -318,5 +334,8 @@ export const toUIRunnerStreamResponse = (
     };
   })();
 
-  return toUIMessageStreamResponse(uiStream, responseInit);
+  return toUIMessageStreamResponse(
+    publicProjection ? projectChunks(uiStream, publicProjection, messageId!, () => lastError) : uiStream,
+    responseInit
+  );
 };

@@ -5,12 +5,15 @@ import { markToolDispatched, reportsToolDispatch } from "./tool-execution-outcom
 export { McpHttpError } from "./mcp-http-common.js";
 export type { McpHttpAuthProvider, McpHttpErrorCode, McpDestinationPolicy, McpDestinationPurpose, McpAuthorizationChallenge } from "./mcp-http-common.js";
 export * from "./mcp-oauth.js";
+export { createMcpDestinationPolicy } from "./mcp-destination-policy.js";
+export type { McpDestinationPolicyOptions } from "./mcp-destination-policy.js";
 
 /** Stable exports of the opt-in MCP HTTP entrypoint; separate from the root manifest. */
 export const MCP_HTTP_API_STABILITY_MANIFEST = Object.freeze({
   MCP_HTTP_API_STABILITY_MANIFEST: "stable",
   McpHttpError: "stable",
   collectMcpPages: "stable",
+  createMcpDestinationPolicy: "stable",
   createMcpHttpClient: "stable",
   createMcpOAuthProvider: "stable"
 } as const);

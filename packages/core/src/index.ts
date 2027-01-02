@@ -8,6 +8,7 @@ export {
   createAgentRunLedger,
   createAgentToolPolicy,
   diffAgentRunLedgers,
+  getAgentApprovalQueueErrorCode,
   inspectAgentCapsule,
   inspectAgentControlPlane,
   migrateAgentApprovalQueueItem,
@@ -20,6 +21,8 @@ export {
   selectAgentModel
 } from "./agent-control-plane.js";
 export type {
+  AgentApprovalQueueError,
+  AgentApprovalQueueErrorCode,
   AgentApprovalQueueItem,
   AgentApprovalQueueOptions,
   AgentCapabilityRequirements,
@@ -352,6 +355,7 @@ export {
   normalizeAgentSession,
   pruneFileSessionStore,
   createPostgresSessionService,
+  createChatHandler,
   createRunner,
   createSqliteSessionService,
   SESSION_SCHEMA_VERSION
@@ -359,6 +363,11 @@ export {
 export type {
   AgentSession,
   AgentSessionMigrationTarget,
+  ChatHandler,
+  ChatHandlerContext,
+  ChatHandlerResponseContext,
+  ChatHandlerRunOptions,
+  CreateChatHandlerOptions,
   CreateRunnerOptions,
   FileSessionServiceOptions,
   FileSessionStorePruneOptions,
@@ -442,6 +451,12 @@ export * from "./catalog.js";
 export * from "./catalog-recommendation.js";
 export * from "./errors.js";
 export * from "./fetch.js";
+export {
+  ChatRequestError,
+  parseChatRequest,
+  validateChatRequest
+} from "./chat-request.js";
+export type * from "./chat-request.js";
 export * from "./model-resolver.js";
 export { generateObject, streamObject } from "./generate-object.js";
 export { jsonSchema, toolInputJsonSchema } from "./json-schema.js";

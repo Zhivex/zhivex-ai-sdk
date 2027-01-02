@@ -19,7 +19,7 @@ and stop the microphone, interrupt a response and disconnect. Provider calls inc
 account's normal usage; the browser fixture described below never calls the provider.
 
 - [app.tsx](./app.tsx): reusable chat and voice components with custom attachment uploads.
-- [routes.ts](./routes.ts): server-owned Runner, approval tool, upload ownership and replay.
+- [routes.ts](./routes.ts): server-owned Runner behind `createChatHandler()`, approval tool, upload ownership and replay. See the [server-side chat guide](../../docs/SERVER_CHAT.md).
 - [server.ts](./server.ts): loopback HTTP/WebSocket host with a development session cookie.
 
 HTTP Omni returns text, not generated speech. Voice uses a distinct realtime model.

@@ -1,5 +1,5 @@
 import { ValidationError } from "./errors.js";
-import type { AgentSession } from "./runner.js";
+import type { AgentSession } from "./session-service/shared.js";
 import type { AgentApprovalRequest, AgentStatus, JsonValue } from "./types.js";
 
 const cloneJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
