@@ -570,3 +570,43 @@ Muting keeps billing active; end with confirmed
 `session.closed`. See the [Live guide](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/OPENAI_LIVE.md#experimental-browser-webrtc)
 and [Next.js recipe](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/examples/openai-live-webrtc/README.md). Offline tests do
 not constitute authenticated WebRTC provider certification.
+
+## Beta protocol transport
+
+`@zhivex-ai/openai/transport` exposes the Responses and Chat Completions wire
+mapping that `createOpenAI` uses, for adapters that serve the same protocols on
+another host. Applications should keep using `createOpenAI`.
+
+```ts
+import { withResponseRetry } from "@zhivex-ai/core/provider";
+import { createResponsesModel } from "@zhivex-ai/openai/transport";
+
+const model = createResponsesModel({
+  provider: "my-host",
+  modelId: "my-model",
+  capabilities,
+  send: ({ body, signal, headers, retry }) =>
+    withResponseRetry(() => fetch("https://example.com/v1/responses", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json", authorization: `Bearer ${token}` },
+      signal,
+      body: JSON.stringify(body)
+    }), retry, "My host")
+});
+```
+
+The host owns authentication, the endpoint, retries, HTTP error classification,
+capabilities and model rules. `send` returns the final response after retries.
+The transport encodes input and continuation, decodes responses and streams,
+validates tool calls and enforces the capabilities it receives. `provider` names
+the host in `provider-data`, events and errors.
+
+`policy` adjusts bounded behavior: accepted provider identities, the tool
+metadata namespace, per-request body options, media encoding, usage mapping,
+tool call diagnostics, stream failure handling and optional extensions such as
+computer calls, hosted images, Programmatic Tool Calling and Multi-agent.
+Opt-in options cover hosts with stricter contracts: `assistantTextFormat`,
+`normalizeShellOutput`, `inferToolTypeFromName` and `stream.endAtTerminalEvent`.
+`encodeResponsesInput` encodes messages for hosts that build their own body.
+`createOpenAIChatCompletionsModel` offers the same contract for Chat Completions,
+and `requiresResponsesAPI` helps a host choose between them.

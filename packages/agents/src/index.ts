@@ -123,6 +123,8 @@ export type {
   SafetyPolicy,
   SafetyPolicyOptions,
   SafetyPolicyPreset,
+  StandardAgentDefinition,
+  StandardSchemaV1,
   SubAgentToolInput,
   SubAgentToolOutput,
   StructuredOutputConfig,

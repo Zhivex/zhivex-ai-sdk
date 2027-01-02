@@ -1,3 +1,4 @@
+import type { StandardSchemaV1 } from "./schema.js";
 import type { BoundedReplayBroadcastOptions } from "../bounded-broadcast.js";
 import type { EgressDeclaration, EgressPolicy } from "../egress-types.js";
 import type {
@@ -397,6 +398,19 @@ export interface AgentDefinition<
   memory?: AgentMemoryStore;
   onTelemetryEvent?: AgentTelemetryObserver;
   hookFailurePolicy?: AgentHookFailurePolicy;
+}
+
+/** Agent definition accepted by `createAgent()` and `new Agent()` with Standard Schema validators. */
+export interface StandardAgentDefinition<
+  TModel extends LanguageModel = LanguageModel,
+  TContext = unknown,
+  TOutput = unknown,
+  TContextInput = TContext
+> extends Omit<AgentDefinition<TModel, TContext, TOutput, TContextInput>, "contextSchema" | "outputSchema"> {
+  contextSchema?: StandardSchemaV1<TContextInput, TContext>;
+  outputSchema?: StandardSchemaV1<any, TOutput>;
+  /** JSON Schema sent to the model. Required when `outputSchema` does not implement Standard JSON Schema. */
+  outputJsonSchema?: Record<string, unknown>;
 }
 
 export interface LiveAgentDefinition<TModel extends RealtimeModel = RealtimeModel> {

@@ -1,3 +1,4 @@
+import { mapParsed, parseSchema } from "../standard-schema.js";
 import { isDeepStrictEqual } from "../deep-equal.js";
 import { confirmedCheckpoints, notifyCheckpoint, saveStateWithRevision } from "./checkpoint.js";
 import { synchronizeAgentCancellation } from "./cancellation-intent.js";
@@ -56,7 +57,7 @@ export const finalizeState = <TOutput>(
   result: GenerateTextOutput,
   newSteps: AgentStep[],
   newToolResults: ToolExecutionResult[]
-): AgentRunOutput<TOutput> => {
+): AgentRunOutput<TOutput> | Promise<AgentRunOutput<TOutput>> => {
   const recoveringOutput = state.pendingOutputFromStep !== undefined;
   delete state.pendingOutputFromStep;
   const nextCurrentStep = state.currentStep + newSteps.length;
@@ -93,6 +94,15 @@ export const finalizeState = <TOutput>(
   state.toolResults = [...state.toolResults, ...newToolResults];
   state.currentStep = nextCurrentStep;
   state.outputText = result.text;
+  const complete = (): AgentRunOutput<TOutput> => {
+    state.finishReason = result.finishReason;
+    state.providerFinishReason = result.providerFinishReason;
+    state.usage = aggregateTokenUsage([state.usage, result.usage]);
+    state.pendingApprovals = pendingApprovals;
+    state.updatedAt = Date.now();
+
+    return toOutput(state);
+  };
   if (state.status === "completed") {
     const terminalText = (recoveringOutput
       ? state.steps.at(-1)?.response?.text
@@ -104,20 +114,16 @@ export const finalizeState = <TOutput>(
       } catch (error) {
         throw new ValidationError("Agent final output is not valid JSON.", { cause: error });
       }
-      const parsedOutput = agent.outputSchema.safeParse(parsedJson);
-      if (!parsedOutput.success) {
-        throw new ValidationError(`Agent final output validation failed: ${parsedOutput.error.message}`);
-      }
-      state.finalOutput = serializeJsonValue(parsedOutput.data);
+      return mapParsed(parseSchema(agent.outputSchema, parsedJson), (parsedOutput) => {
+        if (!parsedOutput.success) {
+          throw new ValidationError(`Agent final output validation failed: ${parsedOutput.error.message}`);
+        }
+        state.finalOutput = serializeJsonValue(parsedOutput.data);
+        return complete();
+      });
     }
   }
-  state.finishReason = result.finishReason;
-  state.providerFinishReason = result.providerFinishReason;
-  state.usage = aggregateTokenUsage([state.usage, result.usage]);
-  state.pendingApprovals = pendingApprovals;
-  state.updatedAt = Date.now();
-
-  return toOutput(state);
+  return complete();
 };
 
 export const claimAgentExecution = async <TModel extends LanguageModel>(

@@ -111,6 +111,8 @@ These APIs are the supported public contract for application code and production
 
 The stable surface is intentionally narrower than the total number of exported symbols. Stable means Zhivex should avoid unnecessary breaking changes and should document meaningful behavior changes in release notes and changesets.
 
+The generation aliases `toolsContext`, `PrepareStepInfo.stepNumber`, and `inputSchema` on `tool()` are deprecated. They keep working in 1.x; see [deprecated generation aliases](docs/reference/GENERATION.md#deprecated-generation-aliases).
+
 ## Beta
 
 The opt-in `recommendAuxiliaryModel` and `createAgentBudgetCoordinator` helpers and `createMcpToolRegistry` are Beta. Catalog context limits and per-datum evidence are additive; a documented compaction candidate is not a quality certification.
@@ -210,6 +212,13 @@ Google hosted-tool helpers may also be imported from `@zhivex-ai/gemini` and
 `@zhivex-ai/vertex`. Their existing Experimental classification and host/model
 limitations still apply. Core and SDK exports remain compatibility aliases.
 
+`@zhivex-ai/gemini/transport` and `@zhivex-ai/gemini/profiles` are Beta
+entrypoints for hosts that serve Gemini models over GenerateContent. They are
+not re-exported from package roots or the SDK. The Google hosted-tool helpers
+re-exported by `gemini/transport` stay Experimental. `@zhivex-ai/gemini/neon`
+and the root `usesGeminiThinkingLevel` and `geminiImageGenerationConfig`
+exports are deprecated aliases.
+
 ## Experimental portable Decisions
 
 The DecisionModel contract and associated Decision* types, provider
@@ -227,3 +236,13 @@ an `experimental` prefix and are excluded from stable provider and SDK roots.
 They reuse the stable Core realtime session/delegation contracts; this does not
 promote the new transport or certify live-provider/browser behavior. See the
 [Live WebRTC scope and evidence](./docs/OPENAI_LIVE.md#experimental-browser-webrtc).
+
+## Protocol transport entrypoints
+
+`@zhivex-ai/openai/transport` is Beta. `createResponsesModel`,
+`encodeResponsesInput`, `createOpenAIChatCompletionsModel` and
+`requiresResponsesAPI` let other adapters
+reuse the Responses and Chat Completions wire mapping. The host supplies
+authentication, the endpoint, retries, capabilities and model policy. These
+helpers are excluded from the provider and SDK roots, and their options may
+change between minor releases.

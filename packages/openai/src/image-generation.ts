@@ -6,7 +6,6 @@ import {
   UnsupportedFeatureError,
   ValidationError,
   assertTrustedEndpoint,
-  decodeBase64WithLimit,
   hostedTool,
   readErrorBodyWithLimit,
   readJsonWithLimit,
@@ -20,12 +19,24 @@ import {
   type JsonValue,
   type ModelCapabilities
 } from "@zhivex-ai/core/provider";
+import {
+  isOpenAIImageGenerationCall,
+  isOpenAIImageGenerationPartialImageEvent,
+  mediaTypeFromOutputFormat,
+  normalizeImageGenerationCall,
+  normalizeImageGenerationPartialImage,
+  sanitizeMetadata,
+  type NormalizedOpenAIImageGenerationCall,
+  type NormalizedOpenAIImageGenerationPartialImage,
+  type OpenAIImageGenerationCall,
+  type OpenAIImageGenerationPartialImageEvent,
+  type OpenAIImageOutputFormat
+} from "./transport/image-events.js";
 
 const MIB = 1024 * 1024;
 const DEFAULT_RESPONSE_MAX_BYTES = 128 * MIB;
 const DEFAULT_ERROR_BODY_MAX_BYTES = 64 * 1024;
 
-export type OpenAIImageOutputFormat = "png" | "jpeg" | "webp";
 export type OpenAIImageApiOutputFormat = OpenAIImageOutputFormat | "svg" | "gif";
 export type OpenAIImageSize = "auto" | `${number}x${number}`;
 export type OpenAIImageQuality = "auto" | "low" | "medium" | "high" | "xhigh" | "max" | "standard" | "hd";
@@ -88,52 +99,13 @@ export interface OpenAIImageGenerationModelConfig {
   allowUnsafeEndpoints?: boolean;
 }
 
-export interface OpenAIImageGenerationCall {
-  type: "image_generation_call";
-  id?: string;
-  status?: string;
-  revised_prompt?: string | null;
-  result?: string | null;
-  output_format?: OpenAIImageOutputFormat;
-  [key: string]: unknown;
-}
-
-export interface NormalizedOpenAIImageGenerationCall {
-  id?: string;
-  status?: string;
-  revisedPrompt?: string;
-  image?: GeneratedMedia;
-  providerMetadata: Record<string, unknown>;
-}
-
-export type OpenAIImageGenerationPartialImageEvent =
-  | {
-      type: "response.image_generation_call.partial_image";
-      partial_image_b64: string;
-      partial_image_index: number;
-      item_id?: string;
-      output_index?: number;
-      sequence_number?: number;
-      output_format?: OpenAIImageOutputFormat;
-      [key: string]: unknown;
-    }
-  | {
-      type: "image_generation.partial_image";
-      b64_json: string;
-      partial_image_index: number;
-      output_format?: OpenAIImageOutputFormat;
-      [key: string]: unknown;
-    };
-
-export interface NormalizedOpenAIImageGenerationPartialImage {
-  source: "responses" | "images";
-  callId?: string;
-  partialImageIndex: number;
-  outputIndex?: number;
-  sequenceNumber?: number;
-  image: GeneratedMedia;
-  providerMetadata: Record<string, unknown>;
-}
+export type {
+  OpenAIImageOutputFormat,
+  OpenAIImageGenerationCall,
+  NormalizedOpenAIImageGenerationCall,
+  OpenAIImageGenerationPartialImageEvent,
+  NormalizedOpenAIImageGenerationPartialImage
+};
 
 type OpenAIImagesResponseItem = {
   b64_json?: string;
@@ -190,13 +162,6 @@ const outputFormatFromMimeType = (mediaType: string | undefined): OpenAIImageApi
   if (normalized === "image/gif") return "gif";
   throw new UnsupportedFeatureError(`Provider "openai" does not support image output MIME type "${mediaType}".`);
 };
-
-const mediaTypeFromOutputFormat = (format: OpenAIImageApiOutputFormat | undefined) =>
-  format === "jpeg" ? "image/jpeg"
-    : format === "webp" ? "image/webp"
-      : format === "svg" ? "image/svg+xml"
-        : format === "gif" ? "image/gif"
-          : "image/png";
 
 const normalizedModelId = (modelId: string) => modelId.trim().toLowerCase();
 const isGPTImageModel = (modelId: string) => /^gpt-image(?:-|$)/.test(normalizedModelId(modelId));
@@ -261,12 +226,6 @@ const sizeFromAspectRatio = (aspectRatio: string | undefined, modelId: string): 
   );
 };
 
-const sanitizeMetadata = (value: Record<string, unknown>, base64Keys: string[]) => {
-  const sanitized = { ...value };
-  for (const key of base64Keys) delete sanitized[key];
-  return sanitized;
-};
-
 const validateToolConfig = (config: OpenAIImageGenerationToolConfig) => {
   if (config.model !== undefined && isGPTImage26Model(config.model)) {
     throw new UnsupportedFeatureError(
@@ -298,83 +257,23 @@ export const openAIImageGenerationToolChoice = (): OpenAIImageGenerationToolChoi
   type: "image_generation"
 });
 
-export const isOpenAIImageGenerationCall = (value: unknown): value is OpenAIImageGenerationCall =>
-  Boolean(value && typeof value === "object" && (value as Record<string, unknown>).type === "image_generation_call");
+export { isOpenAIImageGenerationCall, isOpenAIImageGenerationPartialImageEvent };
 
 /** Decodes a Responses image_generation_call without retaining a second base64 copy in metadata. */
 export const normalizeOpenAIImageGenerationCall = (
   value: unknown,
   fallbackOutputFormat: OpenAIImageOutputFormat = "png",
   maxImageBytes?: number
-): NormalizedOpenAIImageGenerationCall | undefined => {
-  if (!isOpenAIImageGenerationCall(value)) return undefined;
-  const revisedPrompt = typeof value.revised_prompt === "string" ? value.revised_prompt : undefined;
-  const outputFormat = value.output_format ?? fallbackOutputFormat;
-  const providerMetadata = sanitizeMetadata(value, ["result"]);
-  const result = typeof value.result === "string" && value.result ? value.result : undefined;
-  return {
-    id: typeof value.id === "string" ? value.id : undefined,
-    status: typeof value.status === "string" ? value.status : undefined,
-    revisedPrompt,
-    image: result
-      ? {
-          data: maxImageBytes === undefined
-            ? Uint8Array.from(Buffer.from(result, "base64"))
-            : decodeBase64WithLimit(result, {
-                maxBytes: maxImageBytes,
-                provider: "openai",
-                endpoint: "hosted image generation event"
-              }),
-          mediaType: mediaTypeFromOutputFormat(outputFormat),
-          text: revisedPrompt,
-          providerMetadata
-        }
-      : undefined,
-    providerMetadata
-  };
-};
-
-export const isOpenAIImageGenerationPartialImageEvent = (
-  value: unknown
-): value is OpenAIImageGenerationPartialImageEvent => {
-  if (!value || typeof value !== "object") return false;
-  const event = value as Record<string, unknown>;
-  return (
-    (event.type === "response.image_generation_call.partial_image" && typeof event.partial_image_b64 === "string") ||
-    (event.type === "image_generation.partial_image" && typeof event.b64_json === "string")
-  ) && Number.isSafeInteger(event.partial_image_index);
-};
+): NormalizedOpenAIImageGenerationCall | undefined =>
+  normalizeImageGenerationCall(value, fallbackOutputFormat, maxImageBytes);
 
 /** Normalizes partial images from both Responses and the streaming Image API. */
 export const normalizeOpenAIImageGenerationPartialImage = (
   value: unknown,
   fallbackOutputFormat: OpenAIImageOutputFormat = "png",
   maxImageBytes?: number
-): NormalizedOpenAIImageGenerationPartialImage | undefined => {
-  if (!isOpenAIImageGenerationPartialImageEvent(value)) return undefined;
-  const isResponses = value.type === "response.image_generation_call.partial_image";
-  const base64 = isResponses ? value.partial_image_b64 : value.b64_json;
-  const providerMetadata = sanitizeMetadata(value, ["partial_image_b64", "b64_json"]);
-  return {
-    source: isResponses ? "responses" : "images",
-    callId: isResponses && typeof value.item_id === "string" ? value.item_id : undefined,
-    partialImageIndex: value.partial_image_index,
-    outputIndex: isResponses && typeof value.output_index === "number" ? value.output_index : undefined,
-    sequenceNumber: isResponses && typeof value.sequence_number === "number" ? value.sequence_number : undefined,
-    image: {
-      data: maxImageBytes === undefined
-        ? Uint8Array.from(Buffer.from(base64, "base64"))
-        : decodeBase64WithLimit(base64, {
-            maxBytes: maxImageBytes,
-            provider: "openai",
-            endpoint: "hosted image generation event"
-          }),
-      mediaType: mediaTypeFromOutputFormat(value.output_format ?? fallbackOutputFormat),
-      providerMetadata
-    },
-    providerMetadata
-  };
-};
+): NormalizedOpenAIImageGenerationPartialImage | undefined =>
+  normalizeImageGenerationPartialImage(value, fallbackOutputFormat, maxImageBytes);
 
 const MARKUP_MAX_BYTES = 50 * 1024 * 1024;
 

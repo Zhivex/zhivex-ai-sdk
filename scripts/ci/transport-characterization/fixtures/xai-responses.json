@@ -1,0 +1,1091 @@
+{
+  "text": {
+    "requests": [
+      {
+        "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}]}
+      }
+    ],
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            {"type":"text","text":"Sunny."},
+            {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+            {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}}
+          ]
+        }
+      ],
+      "text": "Sunny.",
+      "audio": [],
+      "images": [],
+      "finishReason": "stop",
+      "providerFinishReason": "completed",
+      "usage": {"inputTokens":20,"cachedInputTokens":4,"cacheWriteTokens":2,"cacheWriteTokensDetails":{"ttl30mTokens":2},"outputTokens":9,"reasoningTokens":3,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "text (stream)": {
+    "requests": [
+      {
+        "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],"stream":true}
+      }
+    ],
+    "events": [
+      {"type":"text-delta","textDelta":"Sun"},
+      {"type":"text-delta","textDelta":"ny."},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+      {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}},
+      {
+        "type": "finish",
+        "finishReason": "stop",
+        "providerFinishReason": "completed",
+        "usage": {"inputTokens":20,"cachedInputTokens":4,"cacheWriteTokens":2,"cacheWriteTokensDetails":{"ttl30mTokens":2},"outputTokens":9,"reasoningTokens":3,"totalTokens":29}
+      }
+    ]
+  },
+  "reasoning item": {
+    "requestCount": 1,
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            {"type":"provider-data","provider":"xai","data":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}},
+            {"type":"text","text":"Sunny."},
+            {
+              "type": "provider-data",
+              "provider": "xai",
+              "data": {
+                "type": "responses_output",
+                "items": [
+                  {"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"},
+                  {"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}
+                ]
+              }
+            },
+            {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}}
+          ]
+        }
+      ],
+      "text": "Sunny.",
+      "audio": [],
+      "images": [],
+      "finishReason": "stop",
+      "providerFinishReason": "completed",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "reasoning item (stream)": {
+    "requestCount": 1,
+    "events": [
+      {"type":"provider-data","provider":"xai","data":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}]}},
+      {"type":"text-delta","textDelta":"Sun"},
+      {"type":"text-delta","textDelta":"ny."},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+      {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}},
+      {"type":"finish","finishReason":"stop","providerFinishReason":"completed","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "parallel tool calls": {
+    "requests": [
+      {
+        "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {
+          "model": "grok-4.6",
+          "input": [{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],
+          "tools": [
+            {
+              "type": "function",
+              "name": "lookup",
+              "description": "Looks up a city.",
+              "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+            }
+          ]
+        }
+      }
+    ],
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            {"type":"provider-data","provider":"xai","data":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}},
+            {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"}}},
+            {"type":"tool-call","toolCall":{"id":"call_2","name":"lookup","input":{"city":"Madrid"}}},
+            {
+              "type": "provider-data",
+              "provider": "xai",
+              "data": {
+                "type": "responses_output",
+                "items": [
+                  {"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"},
+                  {"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"},
+                  {"type":"function_call","id":"fc_2","call_id":"call_2","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"}
+                ]
+              }
+            },
+            {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}}
+          ]
+        }
+      ],
+      "text": "",
+      "audio": [],
+      "images": [],
+      "finishReason": "tool-calls",
+      "providerFinishReason": "completed",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "parallel tool calls (stream)": {
+    "requests": [
+      {
+        "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {
+          "model": "grok-4.6",
+          "input": [{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],
+          "tools": [
+            {
+              "type": "function",
+              "name": "lookup",
+              "description": "Looks up a city.",
+              "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+            }
+          ],
+          "stream": true
+        }
+      }
+    ],
+    "events": [
+      {"type":"provider-data","provider":"xai","data":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}]}},
+      {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"}}},
+      {"type":"tool-call","toolCall":{"id":"call_2","name":"lookup","input":{"city":"Madrid"}}},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"}]}},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"function_call","id":"fc_2","call_id":"call_2","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"}]}},
+      {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}},
+      {"type":"finish","finishReason":"tool-calls","providerFinishReason":"completed","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "refusal": {
+    "requestCount": 1,
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            {"type":"text","text":"I can't help."},
+            {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"refusal","refusal":"I can't help."}]}]}},
+            {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}}
+          ]
+        }
+      ],
+      "text": "I can't help.",
+      "audio": [],
+      "images": [],
+      "finishReason": "refusal",
+      "providerFinishReason": "completed",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "refusal (stream)": {
+    "requestCount": 1,
+    "events": [
+      {"type":"text-delta","textDelta":"I can't"},
+      {"type":"text-delta","textDelta":" help."},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"refusal","refusal":"I can't help."}]}]}},
+      {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}},
+      {"type":"finish","finishReason":"refusal","providerFinishReason":"completed","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "incomplete max tokens": {
+    "requestCount": 1,
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            {"type":"text","text":"Sunny."},
+            {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+            {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}}
+          ]
+        }
+      ],
+      "text": "Sunny.",
+      "audio": [],
+      "images": [],
+      "finishReason": "unknown",
+      "providerFinishReason": "incomplete",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "incomplete max tokens (stream)": {
+    "requestCount": 1,
+    "events": [
+      {"type":"text-delta","textDelta":"Sun"},
+      {"type":"text-delta","textDelta":"ny."},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+      {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}},
+      {"type":"finish","finishReason":"unknown","providerFinishReason":"incomplete","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "incomplete content filter": {
+    "requestCount": 1,
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            {"type":"text","text":"Sunny."},
+            {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+            {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}}
+          ]
+        }
+      ],
+      "text": "Sunny.",
+      "audio": [],
+      "images": [],
+      "finishReason": "unknown",
+      "providerFinishReason": "incomplete",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "incomplete content filter (stream)": {
+    "requestCount": 1,
+    "events": [
+      {"type":"text-delta","textDelta":"Sun"},
+      {"type":"text-delta","textDelta":"ny."},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+      {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}},
+      {"type":"finish","finishReason":"unknown","providerFinishReason":"incomplete","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "failed response": {
+    "requestCount": 1,
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}}]}],
+      "text": "",
+      "audio": [],
+      "images": [],
+      "finishReason": "error",
+      "providerFinishReason": "failed",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "failed response (stream)": {"requestCount":1,"events":[{"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}},{"type":"finish","finishReason":"error","providerFinishReason":"failed","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
+  "incomplete with tool call": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"xai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_incomplete","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "incomplete with tool call (stream)": {
+    "requestCount": 1,
+    "events": [],
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"xai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_incomplete","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "failed with tool call": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"xai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_failed","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "failed with tool call (stream)": {
+    "requestCount": 1,
+    "events": [],
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"xai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_failed","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "malformed tool arguments": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"xai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"invalid_json","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "malformed tool arguments (stream)": {
+    "requestCount": 1,
+    "events": [],
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"xai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"invalid_json","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "tool call without call_id": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"xai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"inconsistent_metadata","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "tool call without call_id (stream)": {
+    "requestCount": 1,
+    "events": [],
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"xai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"incomplete_arguments","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "hosted item": {
+    "requestCount": 1,
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            {"type":"provider-data","provider":"xai","data":{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"madrid weather"}}},
+            {"type":"text","text":"Sunny."},
+            {
+              "type": "provider-data",
+              "provider": "xai",
+              "data": {
+                "type": "responses_output",
+                "items": [
+                  {"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"madrid weather"}},
+                  {"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}
+                ]
+              }
+            },
+            {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}}
+          ]
+        }
+      ],
+      "text": "Sunny.",
+      "audio": [],
+      "images": [],
+      "finishReason": "stop",
+      "providerFinishReason": "completed",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "hosted item (stream)": {
+    "requestCount": 1,
+    "events": [
+      {"type":"provider-data","provider":"xai","data":{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"madrid weather"}}},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"madrid weather"}}]}},
+      {"type":"text-delta","textDelta":"Sun"},
+      {"type":"text-delta","textDelta":"ny."},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+      {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}},
+      {"type":"finish","finishReason":"stop","providerFinishReason":"completed","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "output_text fallback": {
+    "requestCount": 1,
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"text","text":"Fallback."},{"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}}]}],
+      "text": "Fallback.",
+      "audio": [],
+      "images": [],
+      "finishReason": "stop",
+      "providerFinishReason": "completed",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "response without id or usage": {
+    "requestCount": 1,
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            {"type":"text","text":"Sunny."},
+            {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}}
+          ]
+        }
+      ],
+      "text": "Sunny.",
+      "audio": [],
+      "images": [],
+      "finishReason": "stop",
+      "providerFinishReason": "completed",
+      "rawResponse": "present"
+    }
+  },
+  "truncated stream": {
+    "requestCount": 1,
+    "events": [
+      {"type":"text-delta","textDelta":"Sun"},
+      {"type":"text-delta","textDelta":"ny."},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}}
+    ]
+  },
+  "truncated stream with tool call": {"requestCount":1,"events":[],"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"xai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"stream_truncated","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "truncated stream after hosted item": {
+    "requestCount": 1,
+    "events": [
+      {"type":"provider-data","provider":"xai","data":{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"madrid weather"}}},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"madrid weather"}}]}}
+    ]
+  },
+  "stream error event": {"requestCount":1,"events":[],"error":{"name":"ProviderHTTPError","message":"xAI Responses stream failed: boom","status":500,"responseBody":"{\"type\":\"error\",\"code\":\"server_error\",\"message\":\"boom\"}"}},
+  "stream error event with tool call": {"requestCount":1,"events":[],"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"xai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_failed","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "stream invalid json": {"requestCount":1,"events":[],"error":{"name":"SyntaxError"}},
+  "stream done marker": {
+    "requestCount": 1,
+    "events": [
+      {"type":"text-delta","textDelta":"Sun"},
+      {"type":"text-delta","textDelta":"ny."},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+      {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}},
+      {"type":"finish","finishReason":"stop","providerFinishReason":"completed","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "http 400": {"requestCount":1,"error":{"name":"ProviderHTTPError","message":"xAI request failed with status 400.","status":400,"responseBody":"{\"error\":{\"message\":\"synthetic failure\"}}"}},
+  "http 401": {"requestCount":1,"error":{"name":"ProviderHTTPError","message":"xAI request failed with status 401.","status":401,"responseBody":"{\"error\":{\"message\":\"synthetic failure\"}}"}},
+  "http 429 with retry-after": {"requestCount":1,"error":{"name":"ProviderHTTPError","message":"xAI request failed with status 429.","status":429,"retryAfterMs":7000,"responseBody":"{\"error\":{\"message\":\"synthetic failure\"}}"}},
+  "http 503 (stream)": {"requestCount":1,"events":[],"error":{"name":"ProviderHTTPError","message":"xAI request failed with status 503.","status":503,"responseBody":"{\"error\":{\"message\":\"synthetic failure\"}}"}},
+  "retries http 503": {
+    "requestCount": 2,
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            {"type":"text","text":"Sunny."},
+            {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+            {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}}
+          ]
+        }
+      ],
+      "text": "Sunny.",
+      "audio": [],
+      "images": [],
+      "finishReason": "stop",
+      "providerFinishReason": "completed",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "retries http 503 (stream)": {
+    "requestCount": 2,
+    "events": [
+      {"type":"text-delta","textDelta":"Sun"},
+      {"type":"text-delta","textDelta":"ny."},
+      {"type":"provider-data","provider":"xai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+      {"type":"provider-data","provider":"xai","data":{"responseId":"resp_1"}},
+      {"type":"finish","finishReason":"stop","providerFinishReason":"completed","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "conversation": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [
+          {"role":"system","content":[{"type":"input_text","text":"Be brief."}]},
+          {"role":"user","content":[{"type":"input_text","text":"Hi"}]},
+          {"role":"assistant","content":[{"type":"output_text","text":"Hello","annotations":[]}]},
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}
+        ]
+      }
+    }
+  ],
+  "combined options (stream)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "user": "u1",
+        "text": {
+          "format": {"type":"json_schema","name":"city","strict":true,"schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}}
+        },
+        "model": "grok-4.6",
+        "input": [
+          {"role":"system","content":[{"type":"input_text","text":"Be brief."}]},
+          {"role":"user","content":[{"type":"input_text","text":"Hi"}]},
+          {"role":"assistant","content":[{"type":"output_text","text":"Hello","annotations":[]}]},
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ],
+        "tool_choice": {"type":"function","name":"lookup"},
+        "temperature": 0.5,
+        "top_p": 0.9,
+        "max_output_tokens": 64,
+        "reasoning": {"effort":"low"},
+        "stream": true
+      }
+    }
+  ],
+  "tool history": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]},
+          {"role":"assistant","content":[{"type":"output_text","text":"Checking.","annotations":[]}]},
+          {"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}"},
+          {"type":"function_call","call_id":"call_2","name":"lookup","arguments":"{\"city\":\"Madrid\"}"},
+          {"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"},
+          {"type":"function_call_output","call_id":"call_2","output":"{\"message\":\"lookup failed\"}"}
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ]
+      }
+    }
+  ],
+  "tool history (stream)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]},
+          {"role":"assistant","content":[{"type":"output_text","text":"Checking.","annotations":[]}]},
+          {"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}"},
+          {"type":"function_call","call_id":"call_2","name":"lookup","arguments":"{\"city\":\"Madrid\"}"},
+          {"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"},
+          {"type":"function_call_output","call_id":"call_2","output":"{\"message\":\"lookup failed\"}"}
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ],
+        "stream": true
+      }
+    }
+  ],
+  "tool history envelope": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]},
+          {"role":"assistant","content":[{"type":"output_text","text":"Checking.","annotations":[]}]},
+          {"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}"},
+          {"type":"function_call","call_id":"call_2","name":"lookup","arguments":"{\"city\":\"Madrid\"}"},
+          {"type":"function_call_output","call_id":"call_1","output":"{\"output\":{\"forecast\":\"sunny\"}}"},
+          {"type":"function_call_output","call_id":"call_2","output":"{\"error\":{\"message\":\"lookup failed\"}}"}
+        ]
+      }
+    }
+  ],
+  "tool choice required": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ],
+        "tool_choice": "required"
+      }
+    }
+  ],
+  "tool choice none": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ],
+        "tool_choice": "none"
+      }
+    }
+  ],
+  "tool choice named": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ],
+        "tool_choice": {"type":"function","name":"lookup"}
+      }
+    }
+  ],
+  "structured output": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],
+        "text": {
+          "format": {"type":"json_schema","name":"city","strict":true,"schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}}
+        }
+      }
+    }
+  ],
+  "prompted structured output": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}]}
+    }
+  ],
+  "image input": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Look"},{"type":"input_image","image_url":"data:image/png;base64,AQI="}]}]}
+    }
+  ],
+  "file input": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_file","file_id":"file_1"}]}]}
+    }
+  ],
+  "audio input": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"xAI model \"grok-4.6\" has no declared audio input support."}},
+  "max tokens": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],"max_output_tokens":64}
+    }
+  ],
+  "sampling": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],"temperature":0.5,"top_p":0.9}
+    }
+  ],
+  "seed and stop sequences": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}]}
+    }
+  ],
+  "reasoning effort": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],"reasoning":{"effort":"low"}}
+    }
+  ],
+  "reasoning thoughts": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Provider \"xai\" does not expose reasoning through \"includeThoughts\"; use providerOptions.include with encrypted reasoning when required."}},
+  "reasoning budget": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Provider \"xai\" does not support \"reasoning.budgetTokens\"."}},
+  "continues from response id": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","previous_response_id":"resp_0","input":[{"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"}]}
+    }
+  ],
+  "continues from response id (stream)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","previous_response_id":"resp_0","input":[{"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"}],"stream":true}
+    }
+  ],
+  "replays reasoning provider data": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [
+          {"role":"user","content":[{"type":"input_text","text":"Hi"}]},
+          {"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"},
+          {"role":"assistant","content":[{"type":"output_text","text":"Hello","annotations":[]}]},
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}
+        ]
+      }
+    }
+  ],
+  "foreign provider data": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [{"role":"user","content":[{"type":"input_text","text":"Hi"}]},{"role":"assistant","content":[{"type":"output_text","text":"Hello","annotations":[]}]},{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}]
+      }
+    }
+  ],
+  "foreign hosted tool": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Provider \"xai\" does not support hosted tools declared for provider \"anthropic\"."}},
+  "function named shell": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]},
+          {"type":"function_call","call_id":"call_1","name":"shell","arguments":"{\"city\":\"Madrid\"}"},
+          {"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"}
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "shell",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ]
+      }
+    }
+  ],
+  "store false": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"store":false,"include":["reasoning.encrypted_content"],"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}]}
+    }
+  ],
+  "store false ignores response id": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "store": false,
+        "include": ["reasoning.encrypted_content"],
+        "model": "grok-4.6",
+        "input": [
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]},
+          {"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}"},
+          {"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"}
+        ]
+      }
+    }
+  ],
+  "store false ignores response id (stream)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "store": false,
+        "include": ["reasoning.encrypted_content"],
+        "model": "grok-4.6",
+        "input": [
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]},
+          {"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}"},
+          {"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"}
+        ],
+        "stream": true
+      }
+    }
+  ],
+  "passthrough options": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"user":"u1","parallel_tool_calls":false,"include":["file_search_call.results"],"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}]}
+    }
+  ],
+  "raw text and tool choice options": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "text": {"verbosity":"low"},
+        "tool_choice": "auto",
+        "model": "grok-4.6",
+        "input": [{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ]
+      }
+    }
+  ],
+  "merges raw reasoning": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"reasoning":{"summary":"detailed","effort":"low"},"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}]}
+    }
+  ],
+  "conversation id and headers": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json","x-call":"2","x-default":"1"},
+      "body": {"prompt_cache_key":"conv_1","model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}]}
+    }
+  ],
+  "hosted tools": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "input": [{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],
+        "tools": [{"type":"web_search","filters":{"allowed_domains":["example.com"]}},{"type":"x_search","allowed_x_handles":["example"]},{"type":"code_interpreter"},{"type":"file_search","vector_store_ids":["vs_1"]}]
+      }
+    }
+  ],
+  "openai hosted tool": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],"tools":[{"type":"web_search"}]}
+    }
+  ],
+  "openai provider data": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "previous_response_id": "resp_0",
+        "input": [{"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"}],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ]
+      }
+    }
+  ],
+  "unsupported tool search": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Provider \"xai\" model \"grok-4.6\" does not support the Responses tool_search tool."}},
+  "xai file part": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_file","file_id":"file_1"}]}]}
+    }
+  ],
+  "unsupported effort": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Provider \"xai\" model \"grok-4.6\" does not support reasoning effort \"minimal\". Supported efforts: low, medium, high, xhigh."}},
+  "us region": [
+    {
+      "request": "POST https://us.api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}]}
+    }
+  ],
+  "grounded": {
+    "requests": [
+      {
+        "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"model":"grok-4.6","input":[{"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]}],"tools":[{"type":"web_search"}],"max_output_tokens":50}
+      }
+    ],
+    "result": {
+      "text": "Sunny.",
+      "sources": [{"title":"Weather","url":"https://example.com/weather","providerMetadata":{"type":"url_citation","url":"https://example.com/weather","title":"Weather"}}],
+      "finishReason": "stop",
+      "providerFinishReason": "completed",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "replays persisted generated turn (next turn, generate)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "previous_response_id": "resp_2",
+        "input": [{"role":"user","content":[{"type":"input_text","text":"And tomorrow?"}]}],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ]
+      }
+    }
+  ],
+  "replays persisted generated turn (after tool result, generate)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "previous_response_id": "resp_1",
+        "input": [{"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"}],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ]
+      }
+    }
+  ],
+  "replays persisted streamed turn (next turn, stream)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "previous_response_id": "resp_2",
+        "input": [{"role":"user","content":[{"type":"input_text","text":"And tomorrow?"}]}],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ],
+        "stream": true
+      }
+    }
+  ],
+  "replays persisted streamed turn (after tool result, stream)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.6",
+        "previous_response_id": "resp_1",
+        "input": [{"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"}],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ],
+        "stream": true
+      }
+    }
+  ],
+  "replays persisted generated stateless turn (next turn, generate)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "store": false,
+        "include": ["reasoning.encrypted_content"],
+        "model": "grok-4.6",
+        "input": [
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]},
+          {"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"},
+          {"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"},
+          {"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"},
+          {"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]},
+          {"role":"user","content":[{"type":"input_text","text":"And tomorrow?"}]}
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ]
+      }
+    }
+  ],
+  "replays persisted generated stateless turn (after tool result, generate)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "store": false,
+        "include": ["reasoning.encrypted_content"],
+        "model": "grok-4.6",
+        "input": [
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]},
+          {"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"},
+          {"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"},
+          {"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"}
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ]
+      }
+    }
+  ],
+  "replays persisted streamed stateless turn (next turn, stream)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "store": false,
+        "include": ["reasoning.encrypted_content"],
+        "model": "grok-4.6",
+        "input": [
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]},
+          {"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"},
+          {"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"},
+          {"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"},
+          {"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]},
+          {"role":"user","content":[{"type":"input_text","text":"And tomorrow?"}]}
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ],
+        "stream": true
+      }
+    }
+  ],
+  "replays persisted streamed stateless turn (after tool result, stream)": [
+    {
+      "request": "POST https://api.x.ai/v1/responses (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "store": false,
+        "include": ["reasoning.encrypted_content"],
+        "model": "grok-4.6",
+        "input": [
+          {"role":"user","content":[{"type":"input_text","text":"Weather in Madrid?"}]},
+          {"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"},
+          {"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"},
+          {"type":"function_call_output","call_id":"call_1","output":"{\"forecast\":\"sunny\"}"}
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "lookup",
+            "description": "Looks up a city.",
+            "parameters": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}
+          }
+        ],
+        "stream": true
+      }
+    }
+  ]
+}

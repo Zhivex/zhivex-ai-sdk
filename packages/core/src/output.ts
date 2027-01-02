@@ -1,11 +1,12 @@
 import { callModel } from "./call-capabilities.js";
-import type { ZodTypeAny } from "zod";
+import type { z, ZodTypeAny } from "zod";
 
 import { ParseError, UnsupportedFeatureError, ValidationError } from "./errors.js";
 import { isJsonSchema } from "./json-schema.js";
 import { createTextMessage } from "./messages.js";
+import { adaptStandardSchema, isStandardSchema, mapParsed, parseSchema } from "./standard-schema.js";
 import { createStructuredOutputPrompt } from "./structured-output-prompt.js";
-import type { GenerateTextOptions, LanguageModel, ModelMessage, StructuredOutputMode } from "./types.js";
+import type { GenerateTextOptions, InferStandardSchemaOutput, LanguageModel, ModelMessage, StandardSchemaV1, StructuredOutputMode } from "./types.js";
 
 export interface TextOutputSpec {
   readonly type: "text";
@@ -21,6 +22,40 @@ export interface ObjectOutputSpec<TSchema extends ZodTypeAny = ZodTypeAny> {
 
 export type GenerateOutputSpec = TextOutputSpec | ObjectOutputSpec;
 
+interface ObjectOutputOptions {
+  name?: string;
+  description?: string;
+  mode?: StructuredOutputMode;
+}
+
+function objectOutput<TSchema extends ZodTypeAny>(spec: {
+  schema: TSchema;
+  name?: string;
+  description?: string;
+  mode?: StructuredOutputMode;
+}): ObjectOutputSpec<TSchema>;
+/** Standard Schema validators are wrapped in a Zod schema that delegates validation to them. */
+function objectOutput<TSchema extends StandardSchemaV1<any, any>>(spec: ObjectOutputOptions & {
+  schema: TSchema;
+  /** JSON Schema sent to the model. Required when the schema does not implement Standard JSON Schema. */
+  jsonSchema?: Record<string, unknown>;
+}): ObjectOutputSpec<z.ZodType<InferStandardSchemaOutput<TSchema>>>;
+// Repeated so Parameters<> and ReturnType<> keep describing the Zod signature.
+function objectOutput<TSchema extends ZodTypeAny>(spec: ObjectOutputOptions & { schema: TSchema }): ObjectOutputSpec<TSchema>;
+function objectOutput(spec: ObjectOutputOptions & { schema: any; jsonSchema?: Record<string, unknown> }): ObjectOutputSpec<any> {
+  const standard = isStandardSchema(spec?.schema);
+  if (!standard && (!spec?.schema || isJsonSchema(spec.schema) || typeof spec.schema.safeParse !== "function")) {
+    throw new ValidationError("Output.object requires a Zod schema or a Standard Schema. Use jsonSchema() on tools.");
+  }
+  return {
+    type: "object",
+    schema: standard ? adaptStandardSchema(spec.schema, spec.jsonSchema) : spec.schema,
+    ...(spec.name !== undefined ? { name: spec.name } : {}),
+    ...(spec.description !== undefined ? { description: spec.description } : {}),
+    ...(spec.mode !== undefined ? { mode: spec.mode } : {})
+  };
+}
+
 /**
  * Structured output for `generateText` and `streamText`. Tools may be passed
  * in the same call. `generateObject` remains available for the previous shape.
@@ -29,23 +64,7 @@ export const Output = {
   text(): TextOutputSpec {
     return { type: "text" };
   },
-  object<TSchema extends ZodTypeAny>(spec: {
-    schema: TSchema;
-    name?: string;
-    description?: string;
-    mode?: StructuredOutputMode;
-  }): ObjectOutputSpec<TSchema> {
-    if (!spec?.schema || isJsonSchema(spec.schema) || typeof spec.schema.safeParse !== "function") {
-      throw new ValidationError("Output.object requires a Zod schema. Use jsonSchema() on tools.");
-    }
-    return {
-      type: "object",
-      schema: spec.schema,
-      ...(spec.name !== undefined ? { name: spec.name } : {}),
-      ...(spec.description !== undefined ? { description: spec.description } : {}),
-      ...(spec.mode !== undefined ? { mode: spec.mode } : {})
-    };
-  }
+  object: objectOutput
 };
 
 type OutputCarrier = GenerateTextOptions<LanguageModel, any> & { model: LanguageModel };
@@ -101,9 +120,10 @@ export const readObjectOutput = (output: GenerateOutputSpec, text: string): unkn
   } catch (error) {
     throw new ParseError("Model response is not valid JSON.", { cause: error });
   }
-  const result = output.schema.safeParse(parsed);
-  if (!result.success) {
-    throw new ValidationError(`Structured output validation failed: ${result.error.message}`);
-  }
-  return result.data;
+  return mapParsed(parseSchema(output.schema, parsed), (result): unknown => {
+    if (!result.success) {
+      throw new ValidationError(`Structured output validation failed: ${result.error.message}`);
+    }
+    return result.data;
+  });
 };

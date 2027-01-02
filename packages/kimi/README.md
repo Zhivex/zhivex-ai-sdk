@@ -94,6 +94,10 @@ Moonshot currently marks its Formula web-search tool as being updated and not re
 
 Kimi K3, K2.7 Code, and K2.6 support image and video understanding. The SDK preserves message-part order, accepts base64 data and `ms://` file references, and rejects unsupported public HTTP(S) media URLs before fetch.
 
+## Unknown models
+
+Unrecognized model IDs keep their historical capabilities by default. Pass `unknownModelCapabilities: "conservative"` to limit them to text and streaming, `modelCapabilities` to declare verified features by model ID, and `warnOnUnknownModel: true` to log unrecognized IDs. A declaration can also enable `reasoning` for a new model. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).
+
 Repository and full documentation:
 
 - <https://github.com/Zhivex/zhivex-ai-sdk>

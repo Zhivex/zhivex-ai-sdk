@@ -50,9 +50,13 @@ add(["ai21/jamba-1.5-mini", "ai21/jamba-1.5-large"], { structuredOutput: false }
 profiles["deepseek-ai/deepseek-ocr-maas"] = { vision: true };
 profiles["deepseek-ai/deepseek-r1"] = { reasoning: true };
 
+const profileKey = (id: string) => /^(?:mistralai|ai21)\//.test(id) ? id.split("@")[0] : id;
+
+export const hasVertexChatProfile = (id: string) => profiles[profileKey(id)] !== undefined;
+
 export const vertexChatProfile = (id: string): { capabilities: ModelCapabilities; thinkingControl?: ThinkingControl } => {
   // Publisher rawPredict revisions identify a deployment of the same model.
-  const key = /^(?:mistralai|ai21)\//.test(id) ? id.split("@")[0] : id;
+  const key = profileKey(id);
   const profile = profiles[key] ?? {};
   const { thinkingControl, ...declared } = profile;
   const tools = profile.tools ?? false;

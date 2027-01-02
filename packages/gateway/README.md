@@ -75,7 +75,7 @@ The gateway also supports `streamText()`, `generateObject()`, and `streamObject(
 | `toolApprovalPolicy` | Decides whether each tool call runs. Pending approvals appear in `approvalRequests`; use `runAgent()` or `streamAgent()` to resume them. |
 | `stopWhen` | Ends the tool loop early. Without `maxSteps`, Core allows up to 20 steps, and `maxTotalAttempts` still applies. |
 | `prepareStep` | Overrides tools, tool choice, system or messages for one step. Returning a different `model` fails, because that call would skip routing, egress, admission and budget checks. |
-| `output` | `Output.text()` or `Output.object({ schema })`. The result is in `response.output`. Object output follows the same capability rules as `generateObject()`. |
+| `output` | `Output.text()` or `Output.object({ schema })`. The result is in `response.output`, typed from the schema. Object output follows the same capability rules as `generateObject()`. |
 | `streamBuffer` | Replay and subscriber limits for streams. See [long streams](#long-streams). |
 
 ```ts
@@ -89,13 +89,13 @@ const response = await gateway.generate({
   redaction: { includeEmails: true },
   toolApprovalPolicy: ({ toolCall }) => toolCall.name !== "refund",
   stopWhen: stepCountIs(3),
-  prepareStep: ({ stepNumber }) => (stepNumber > 1 ? { toolChoice: "none" } : undefined),
+  prepareStep: ({ step }) => (step > 2 ? { toolChoice: "none" } : undefined),
   output: ticketOutput // Output.object({ schema }) from @zhivex-ai/core
 });
 console.log(response.output);
 ```
 
-The gateway still owns model selection, retries, deadlines and egress, so Core options such as `model`, `maxRetries` and `egressPolicy` are not forwarded. `generateObject()` and `streamObject()` accept the same options except `output`; use `schema` there. `runAgent()` and `streamAgent()` also accept them except `output`; set `outputSchema` on the configured agent. A request-level `redaction` replaces the policy on a configured agent, and `false` disables it.
+The gateway still owns model selection, retries, deadlines and egress, so Core options such as `model`, `maxRetries` and `egressPolicy` are not forwarded. `generateObject()` and `streamObject()` accept the same options except `output`; use `schema` there. `schema` may be Zod or a [Standard Schema](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/GENERATION.md#standard-schema) validator, with `jsonSchema` when the validator cannot produce JSON Schema. `runAgent()` and `streamAgent()` also accept them except `output`; set `outputSchema` on the configured agent. A request-level `redaction` replaces the policy on a configured agent, and `false` disables it.
 
 When `prepareStep` adds tools or message parts, the gateway skips destinations that cannot handle that step. Tool history that the hook imports follows the same [compatibility rules](#continuing-canonical-tool-history) as request-level history. Keep these options under application control when building requests from client input.
 

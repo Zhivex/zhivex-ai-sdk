@@ -1,3 +1,4 @@
+import { type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import { z } from "zod";
 
 import {
@@ -35,7 +36,10 @@ import {
   type ToolSet
 } from "@zhivex-ai/core/provider";
 
-export interface KimiProviderOptions {
+/** Families whose capabilities this adapter vouches for under the conservative policy. */
+const isKnownModel = (modelId: string) => isKimiK3Model(modelId) || isKimiK27CodeModel(modelId) || isKimiK26Model(modelId);
+
+export interface KimiProviderOptions extends ModelCapabilityPolicyOptions {
   apiKey?: string;
   baseURL?: string;
   fetch?: typeof globalThis.fetch;
@@ -852,9 +856,11 @@ export const createKimi = (
   const rawFetch = options.fetch ?? globalThis.fetch;
   const fetcher = withManualRedirect(rawFetch);
 
+  const languageModel = withModelCapabilityPolicy(options, isKnownModel, (modelId) => new KimiLanguageModel(modelId, apiKey, baseURL, fetcher), { extensible: () => ["reasoning"] });
+
   return createProviderAdapter({
     name: "kimi",
-    languageModel: (modelId) => new KimiLanguageModel(modelId, apiKey, baseURL, fetcher),
+    languageModel,
     rawFetch
   });
 };

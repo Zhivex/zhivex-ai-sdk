@@ -323,24 +323,11 @@ describe("azure openai adapter", () => {
     expect(firstRequest.stream).toBe(true);
 
     const secondRequest = JSON.parse(String((fetchMock.mock.calls[1]?.[1] as RequestInit).body)) as {
+      previous_response_id: string;
       input: Array<Record<string, unknown>>;
     };
+    expect(secondRequest.previous_response_id).toBe("resp_1");
     expect(secondRequest.input).toEqual([
-      {
-        role: "user",
-        content: [{ type: "input_text", text: "Use hosted web search if needed, then weather." }]
-      },
-      {
-        role: "assistant",
-        content: [
-          {
-            type: "function_call",
-            call_id: "call_1",
-            name: "weather",
-            arguments: JSON.stringify({ city: "Madrid" })
-          }
-        ]
-      },
       {
         type: "function_call_output",
         call_id: "call_1",
@@ -654,7 +641,7 @@ describe("azure openai adapter", () => {
     expect(body.tools).toEqual(
       expect.arrayContaining([
         { type: "code_interpreter", container: { type: "auto" } },
-        { type: "shell" },
+        { type: "shell", environment: { type: "local" } },
         { type: "apply_patch" },
         { type: "tool_search" }
       ])

@@ -1,3 +1,5 @@
+import { isJsonSchema } from "./json-schema.js";
+import { isAdaptedSchema } from "./standard-schema.js";
 import { createHash, randomUUID } from "node:crypto";
 
 import { ValidationError } from "./errors.js";
@@ -40,6 +42,8 @@ const canonicalCacheInput = (value: unknown, seen = new WeakSet<object>(), path:
   }
 
   if (value instanceof Date) return JSON.stringify(`[date:${value.toISOString()}]`);
+  // Zod instances gain properties lazily, so adapted schemas are keyed by their document.
+  if (isAdaptedSchema(value) && isJsonSchema(value)) return canonicalCacheInput({ jsonSchema: value.jsonSchema }, seen, path);
   if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
     const bytes = value instanceof ArrayBuffer
       ? new Uint8Array(value)

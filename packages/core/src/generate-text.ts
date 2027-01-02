@@ -43,15 +43,18 @@ import { resolveStepCeiling, selectActiveTools } from "./loop-controls.js";
 import { executeGeneration, extractToolCalls, type ExecutorOperations, type StepAdapter } from "./generation-executor.js";
 import { resolveLanguageModel } from "./model-registry.js";
 import { applyOutputSpec, readObjectOutput, type GenerateOutputSpec } from "./output.js";
+import { isPendingParse, mapParsed, parseSchema } from "./standard-schema.js";
 import { createStructuredOutputPrompt } from "./structured-output-prompt.js";
 import { validateSamplingOptions, warnUnsupportedSampling } from "./sampling.js";
 import { toToolSet } from "./tool-registry.js";
 import { ToolExecutionSuspendedError } from "./tool-execution-suspension.js";
 import type {
+  GenerateOutputOption,
   GenerateResult,
   GenerateTextOptions,
   GenerateTextOutput,
   GenerateTextStep,
+  InferGenerateOutput,
   JsonValue,
   LanguageModel,
   ModelGenerateInput,
@@ -92,12 +95,12 @@ const terminalStepText = (output: GenerateTextOutput): string | undefined => {
 const attachOutput = (
   options: AnyGenerateTextOptions,
   output: GenerateTextOutput
-): GenerateTextOutput => {
+): GenerateTextOutput | Promise<GenerateTextOutput> => {
   const spec = options.output;
   if (!spec) return output;
   if (spec.type === "text") return { ...output, output: output.text };
   if (output.approvalRequests?.length) return output;
-  return { ...output, output: readObjectOutput(spec, terminalStepText(output) ?? output.text) };
+  return mapParsed(readObjectOutput(spec, terminalStepText(output) ?? output.text), (value) => ({ ...output, output: value }));
 };
 
 const withPossibleToolEffects = (error: unknown, effectsPossible: boolean): unknown => {
@@ -488,7 +491,8 @@ const validateToolCalls = async (
         `Tool "${call.name}" is provider-hosted and cannot be executed by the local tool loop.`
       );
     }
-    const parsed = tool.schema.safeParse(call.input);
+    const parsing = parseSchema(tool.schema, call.input);
+    const parsed = isPendingParse(parsing) ? await parsing : parsing;
     if (!parsed.success && (options.toolExecution?.validationErrorMode !== "tool-result" || tool.isEnabled)) {
       throw new ValidationError(`Invalid input for tool "${call.name}": ${parsed.error.message}`);
     }
@@ -737,7 +741,8 @@ const executeTools = async (
       // Schema and availability are deliberately rechecked immediately before
       // the side effect. Input guardrails already ran in this preflight and run
       // again when a persisted approval is resumed.
-      const reparsed = tool.schema.safeParse(call.input);
+      const reparsing = parseSchema(tool.schema, call.input);
+      const reparsed = isPendingParse(reparsing) ? await reparsing : reparsing;
       if (!reparsed.success) {
         throw new ValidationError(`Invalid input for tool "${call.name}": ${reparsed.error.message}`);
       }
@@ -1026,16 +1031,18 @@ const batchAdapter = (
 
 export const generateText = async <
   TModel extends LanguageModel,
-  TContext = unknown
+  TContext = unknown,
+  TOutput extends GenerateOutputOption | undefined = GenerateOutputOption
 >(
-  input: GenerateTextOptions<TModel, TContext>
-): Promise<GenerateTextOutput> => {
+  input: GenerateTextOptions<TModel, TContext> & { output?: TOutput }
+): Promise<GenerateTextOutput<InferGenerateOutput<TOutput>>> => {
   const { execution, tools } = prepareExecution(input);
   const { options } = execution;
   if (!options.prepareStep) {
     validateStep(options, options.prepareModelMessages ? [] : execution.messages, tools);
   }
-  return executeGeneration(execution, executorOperations, batchAdapter(options, execution.redaction));
+  return executeGeneration(execution, executorOperations, batchAdapter(options, execution.redaction)) as
+    Promise<GenerateTextOutput<InferGenerateOutput<TOutput>>>;
 };
 
 const assertStreamingSupport = (model: LanguageModel, capabilities: { streaming: boolean }) => {
@@ -1046,10 +1053,11 @@ const assertStreamingSupport = (model: LanguageModel, capabilities: { streaming:
 
 export const streamText = <
   TModel extends LanguageModel,
-  TContext = unknown
+  TContext = unknown,
+  TOutput extends GenerateOutputOption | undefined = GenerateOutputOption
 >(
-  input: GenerateTextOptions<TModel, TContext>
-): StreamTextResult => {
+  input: GenerateTextOptions<TModel, TContext> & { output?: TOutput }
+): StreamTextResult<InferGenerateOutput<TOutput>> => {
   const { execution, tools } = prepareExecution(input);
   let options = execution.options;
   const activeRedaction = execution.redaction;
@@ -1252,5 +1260,5 @@ export const streamText = <
       }
     })(),
     collect: async () => finalResultPromise
-  };
+  } as StreamTextResult<InferGenerateOutput<TOutput>>;
 };

@@ -259,6 +259,10 @@ Official references:
 - [Authentication](https://platform.claude.com/docs/en/manage-claude/authentication)
 - [Workload Identity Federation](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation)
 
+## Unknown models
+
+Unrecognized model IDs keep their historical capabilities by default. Pass `unknownModelCapabilities: "conservative"` to limit them to text and streaming, `modelCapabilities` to declare verified features by model ID, and `warnOnUnknownModel: true` to log unrecognized IDs. A declaration can also enable `structuredOutput` for a new model. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).
+
 Repository and full documentation:
 
 - <https://github.com/Zhivex/zhivex-ai-sdk>

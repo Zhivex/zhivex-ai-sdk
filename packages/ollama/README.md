@@ -51,7 +51,23 @@ Muse Spark Open is recognized as `muse-spark-open` and `muse-spark-open:cloud`. 
 
 Returned `message.thinking` content is preserved as Ollama `provider-data`, including streamed deltas, and is sent back with assistant tool calls during multi-step loops. `budgetTokens`, reasoning `mode`/`context`, and hiding thinking while an explicit effort is active are rejected instead of being silently ignored.
 
-Use either the shared `reasoning` option or native `providerOptions.think`, not both. Shared reasoning is advertised only for recognized thinking-model families; custom or newly released models can use `providerOptions.think` as the explicit escape hatch.
+Use either the shared `reasoning` option or native `providerOptions.think`, not both. Shared reasoning is advertised only for recognized thinking-model families; custom or newly released models can declare `reasoning: true` in `modelCapabilities` or use `providerOptions.think` as the explicit escape hatch.
+
+## Declaring model capabilities
+
+By default every model ID advertises tools, vision and, on a local daemon, structured output. Describe what an installed model supports with `modelCapabilities`, keyed by the exact ID you pass to the factory:
+
+```ts
+const ollama = createOllama({
+  unknownModelCapabilities: "conservative",
+  modelCapabilities: {
+    "my-coder:14b": { tools: true, structuredOutput: true, jsonMode: true },
+    "my-thinker:8b": { reasoning: true, reasoningEfforts: ["none", "low", "medium", "high"] }
+  }
+});
+```
+
+`unknownModelCapabilities: "conservative"` limits unrecognized IDs to text and streaming. Recognized IDs are the official library names of the thinking families above and `llama3.2`, with any tag. Namespaced models such as `someone/qwen3` need a declaration. Declaring `reasoning: true` maps shared reasoning to Ollama's `think` field. Declarations also work under the default `"legacy"` policy, for example to turn off `vision` for a text-only model. `warnOnUnknownModel: true` logs each unrecognized ID once. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).
 
 ## Ollama Cloud
 

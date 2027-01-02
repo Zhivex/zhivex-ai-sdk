@@ -17,7 +17,7 @@ import {
 import {
   GatewayError, type GatewayAgentRequest, type GatewayAgentResponse, type GatewayAgentStreamResult, type GatewayAttempt, type GatewayConfig, type GatewayGenerateObjectRequest,
   type GatewayModelTarget, type GatewayObjectResponse, type GatewayObjectSchema, type GatewayProviderId, type GatewayRequest, type GatewayResponse,
-  type GatewayStreamObjectResult, type GatewayStreamTextResult
+  type GatewayGenerationMethods, type GatewayStreamObjectResult, type GatewayStreamTextResult
 } from "./types.js";
 
 export type { GatewayDecisionTarget, GatewayDecisionRequest, GatewayDecisionResult } from "./decisions.js";
@@ -52,6 +52,7 @@ export type {
   GatewayRouteDecisionReasonCode,
   GatewayRoutingMode,
   GatewayRoutingScoreContext,
+  GatewayStandardObjectRequest,
   GatewayStreamObjectResult,
   GatewayStreamTextResult,
   GatewayTaskIntent,
@@ -180,6 +181,14 @@ const enrichObjectResult = <TSchema extends GatewayObjectSchema>(
   routeDecision
 });
 
+const objectSchemaOptions = (request: GatewayGenerateObjectRequest<GatewayObjectSchema> & { jsonSchema?: Record<string, unknown> }) => ({
+  schema: request.schema,
+  mode: request.mode,
+  schemaName: request.schemaName,
+  schemaDescription: request.schemaDescription,
+  ...(request.jsonSchema !== undefined ? { jsonSchema: request.jsonSchema } : {})
+});
+
 const buildGateway = (config: GatewayConfig) => {
   for (const value of [config.resourceTimeoutMs, config.cache?.timeoutMs]) {
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > 60000)) throw new GatewayError("Invalid resource/cache timeout.", false);
@@ -258,10 +267,7 @@ const buildGateway = (config: GatewayConfig) => {
       const route = createObjectRoute(request, { measureInputText: true });
       const result = await generateObject({
         ...createTextOptions(route, request),
-        schema: request.schema,
-        mode: request.mode,
-        schemaName: request.schemaName,
-        schemaDescription: request.schemaDescription
+        ...objectSchemaOptions(request)
       } as GenerateObjectOptions<TSchema>);
 
       return enrichObjectResult(
@@ -286,10 +292,7 @@ const buildGateway = (config: GatewayConfig) => {
       });
       const streamResult = streamObject({
         ...createTextOptions(route, request, resolveStreamBuffer(config.streamBuffer, request.streamBuffer)),
-        schema: request.schema,
-        mode: request.mode,
-        schemaName: request.schemaName,
-        schemaDescription: request.schemaDescription
+        ...objectSchemaOptions(request)
       } as GenerateObjectOptions<TSchema>) as StreamObjectResult<TSchema>;
 
       return {
@@ -372,23 +375,19 @@ const buildGateway = (config: GatewayConfig) => {
     flushControls: executor.flush,
     flushObservers: router.flushObservers,
     diagnostics: () => ({ ...router.diagnostics(), ...executor.diagnostics() }),
-    generate: (request: GatewayRequest) => managedCall(request, gateway.generate),
-    generateObject: <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema>) => managedCall(request, gateway.generateObject<TSchema>),
+    generate: ((request: GatewayRequest) => managedCall(request, gateway.generate)) as GatewayGenerationMethods<GatewayProviderId>["generate"],
+    generateObject: ((request: GatewayGenerateObjectRequest<GatewayObjectSchema>) => managedCall(request, gateway.generateObject)) as GatewayGenerationMethods<GatewayProviderId>["generateObject"],
     runAgent: (request: GatewayAgentRequest) => managedCall(request, gateway.runAgent),
-    streamText: (request: GatewayRequest) => managedStream(request, gateway.streamText),
-    streamObject: <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema>) => managedStream(request, gateway.streamObject<TSchema>),
+    streamText: ((request: GatewayRequest) => managedStream(request, gateway.streamText)) as GatewayGenerationMethods<GatewayProviderId>["streamText"],
+    streamObject: ((request: GatewayGenerateObjectRequest<GatewayObjectSchema>) => managedStream(request, gateway.streamObject)) as GatewayGenerationMethods<GatewayProviderId>["streamObject"],
     streamAgent: (request: GatewayAgentRequest) => managedStream(request, gateway.streamAgent)
   };
 };
 
 type GatewayWithProviders<TProvider extends string> = Omit<ReturnType<typeof buildGateway>,
   "generate" | "generateObject" | "runAgent" | "streamText" | "streamObject" | "streamAgent"
-> & {
-  generate: (request: GatewayRequest<TProvider>) => Promise<GatewayResponse<TProvider>>;
-  generateObject: <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema, TProvider>) => Promise<GatewayObjectResponse<TSchema, TProvider>>;
+> & GatewayGenerationMethods<TProvider> & {
   runAgent: (request: GatewayAgentRequest<TProvider>) => Promise<GatewayAgentResponse<TProvider>>;
-  streamText: (request: GatewayRequest<TProvider>) => GatewayStreamTextResult<TProvider>;
-  streamObject: <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema, TProvider>) => GatewayStreamObjectResult<TSchema, TProvider>;
   streamAgent: (request: GatewayAgentRequest<TProvider>) => GatewayAgentStreamResult<TProvider>;
 };
 

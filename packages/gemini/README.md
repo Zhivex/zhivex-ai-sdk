@@ -1,6 +1,6 @@
 # @zhivex-ai/gemini
 
-Model serving policy is maintained internally in `src/model-profiles.ts`: the current text-model profiles declare supported reasoning efforts, provider-managed sampling and assistant-prefill policy. Capabilities and request validation consume the same profile. Adding a model served by an existing protocol requires updating its profile, the SDK catalog fragment and conformance fixtures; a new protocol still requires adapter implementation. Message/schema mapping, usage normalization and media encoding have separate internal modules. These source paths are not public package imports. See [model onboarding](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/maintainers/MODEL_ONBOARDING.md).
+Model serving policy is maintained internally in `src/model-profiles.ts`: the current text-model profiles declare supported reasoning efforts, provider-managed sampling and assistant-prefill policy. Capabilities and request validation consume the same profile. Adding a model served by an existing protocol requires updating its profile, the SDK catalog fragment and conformance fixtures; a new protocol still requires adapter implementation. Message/schema mapping and usage normalization live in the [shared transport](#shared-generatecontent-transport-beta), and media encoding has a separate internal module. These source paths are not public package imports. See [model onboarding](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/maintainers/MODEL_ONBOARDING.md).
 
 Gemini adapter for Zhivex AI SDK.
 
@@ -237,6 +237,10 @@ See Google's current [latest-model migration guide](https://ai.google.dev/gemini
 
 Model Garden-style coverage is intentionally raw/prediction based. The adapter does not add a dedicated wrapper for every Google model family.
 
+## Unknown models
+
+Unrecognized model IDs keep their historical capabilities by default. Pass `unknownModelCapabilities: "conservative"` to limit them to text and streaming, `modelCapabilities` to declare verified features by model ID, and `warnOnUnknownModel: true` to log unrecognized IDs. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).
+
 Repository and full documentation:
 
 - <https://github.com/Zhivex/zhivex-ai-sdk>
@@ -360,6 +364,15 @@ Cancellation/truncation leaves the latest snapshot partial/unknown.
 ### Google hosted-tool ownership
 
 Import Google hosted-tool helpers from this package for new code; Core/SDK imports remain compatible. See [ownership and support boundaries](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/ARCHITECTURE.md#provider-implementation-boundaries).
+
+## Shared GenerateContent transport (Beta)
+
+Hosts that serve Gemini models can reuse this adapter's protocol through two Beta entrypoints. Applications should keep using `createGemini()`.
+
+- `@zhivex-ai/gemini/transport` exports `createGenerateContentModel({ provider, modelId, capabilities, send, policy })`. The host's `send({ action, body, signal })` owns the endpoint, authentication, retries and HTTP errors. `policy.responsePolicy` selects `"immediate"` (default), which emits tool calls as they arrive, or `"validated"`, which holds them until a valid `STOP` and fails on truncated responses. The entrypoint also exports the individual mappers, the long decode helpers and the Google hosted-tool helpers.
+- `@zhivex-ai/gemini/profiles` exports model facts shared across hosts, such as `usesGeminiLongDecode`, `usesGeminiThinkingLevel` and `geminiImageGenerationConfig`.
+
+`@zhivex-ai/gemini/neon` and the root `usesGeminiThinkingLevel` and `geminiImageGenerationConfig` exports are deprecated aliases.
 
 ## GenerateContent request logging
 

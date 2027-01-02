@@ -573,6 +573,8 @@ Use the shared `temperature`, `maxTokens`, `toolChoice` and `structuredOutput`
 fields; the additional provider options are `top_p`, `parallel_tool_calls` and
 `store: false`. Hosted tools, reasoning controls and arbitrary OpenAI options are
 rejected before network access. `chatModel()` remains the Chat Completions route.
+The route shares the `@zhivex-ai/openai/transport` engine; invalid tool calls
+report `provider: "vertex"` with the `OPENAI_RESPONSES_TOOL_CALL_INVALID` code.
 Live validation passed for `xai/grok-4.20-reasoning` on global: streaming, native
 schema, a single-execution function loop and synthetic-invoice vision (JSON and
 streaming). Other IDs and broader vision quality remain separately unverified. Reproduce with the live smoke
@@ -1228,6 +1230,8 @@ Repository: <https://github.com/Zhivex/zhivex-ai-sdk>
 
 Import Google hosted-tool helpers from this package for new code; Core/SDK imports remain compatible. See [ownership and support boundaries](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/ARCHITECTURE.md#provider-implementation-boundaries).
 
+Gemini models on Vertex run on the Beta `@zhivex-ai/gemini/transport` entrypoint with its `"validated"` response policy, and read shared model facts from `@zhivex-ai/gemini/profiles`. Vertex keeps its own authentication, endpoints, retries, capabilities and per-model validation.
+
 ### Gemini Helium
 
 Use `provider("gemini-helium")` in `global` or `us`. The [Helium guide](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium)
@@ -1289,3 +1293,7 @@ HTTP contracts; this is not live credentialed certification.
 ## December routes
 
 Use `vertex("gemini-4-carbon")` with low, medium or high thinking, implicit caching and provider-managed sampling. Use `vertex.imageGenerationModel!("gemini-nano-banana-3")` for image creation and edits. Check the [Google Cloud model lifecycle](https://docs.cloud.google.com/gemini/platform/models/model-versions) before migrating deployments.
+
+## Unknown models
+
+Unrecognized model IDs keep their historical capabilities by default. Pass `unknownModelCapabilities: "conservative"` to limit them to text and streaming, `modelCapabilities` to declare verified features by model ID, and `warnOnUnknownModel: true` to log unrecognized IDs. Managed partner chat models accept declared `tools`, `toolChoice`, `parallelToolCalls`, `structuredOutput`, `jsonMode` and `vision`, through `languageModel()` or `chatModel()`. Self-deployed endpoints keep using their own `capabilities` option. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).

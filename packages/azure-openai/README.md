@@ -59,7 +59,50 @@ Pass `apiKey` or a `tokenProvider` function, not both. `tokenProvider` is called
 
 Map opaque deployment names with `deployments: { "my-gpt": { model: "gpt-5" } }` or `providerOptions.baseModel`. The deployments map selects capabilities at construction. `baseModel` on a single call overrides that model for token limits and Responses versus Chat. Reasoning validation uses that per-call model when core calls `LanguageModel.resolveCapabilities`. `@zhivex-ai/core` 1.30.1 does not, so keep the base model in `deployments` for model-specific reasoning checks on that release. Reasoning chat models (`gpt-5`, `gpt-6`, `o1`, `o3`, `o4`, `codex-mini`) send `max_completion_tokens` even when `reasoning` is omitted.
 
+### Deployment capabilities
+
+Declare verified features for a deployment in `deployments[name].capabilities` or in `modelCapabilities`, keyed by deployment name or base model. When several apply, the deployment entry wins over the deployment name, which wins over the base model.
+
+```ts
+const azure = createAzureOpenAI({
+  unknownModelCapabilities: "conservative",
+  deployments: {
+    production: { model: "gpt-5", capabilities: { vision: false } }
+  },
+  modelCapabilities: {
+    "internal-finetune": { tools: true, toolChoice: true, structuredOutput: true }
+  }
+});
+```
+
+With `unknownModelCapabilities: "conservative"`, a deployment whose base model is not a recognized family supports text and streaming until you declare more. `providerOptions.baseModel` selects the profile for a single call. The default `"legacy"` policy keeps the historical capabilities, and `warnOnUnknownModel: true` logs unrecognized base models. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).
+
 Responses requests always go to `{endpoint}/openai/v1/responses` and include `model`, including when `apiVersion` selects the dated deployment path for Chat Completions. Calls that omit `maxRetries` retry twice. `retry-after-ms` and `x-ms-retry-after-ms` are honored with a small jitter. An HTTP 400 whose error code is `content_filter` is `AzureOpenAIContentFilterError` and is not retried. Usage reports cached input tokens and reasoning tokens when Azure sends them.
+
+## Responses API
+
+Select Responses with `providerOptions: { apiMode: "responses" }`. Hosted Responses tools and GPT-6 Astra select it automatically. The route uses the shared engine from `@zhivex-ai/openai/transport`, which this package installs as a dependency. Authentication, retries, typed HTTP errors, usage mapping and model rules stay in this adapter. Chat Completions is unchanged.
+
+```ts
+const result = await generateText({
+  model: azure("gpt-5.4"),
+  prompt: "Summarize the release notes.",
+  reasoning: { effort: "low", includeThoughts: true },
+  providerOptions: { apiMode: "responses", store: false, text: { verbosity: "low" } }
+});
+```
+
+- **Continuation.** Generation and streaming both continue from the last stored response with `previous_response_id`. With `providerOptions.store: false`, the adapter replays the earlier output items, including the encrypted reasoning that Azure returns by default in that mode. Assistant messages keep those items in a `responses_output` `provider-data` part.
+- **Rebuilt history.** When a turn has no stored output, function calls go out as top-level `function_call` items and assistant text as a string. History saved by earlier releases is still read. Its reasoning items are replayed only when they carry `encrypted_content`.
+- **Options.** `providerOptions.text` and `providerOptions.tool_choice` reach the request when the shared options leave them unset. The nested `{ type: "function", function: { name } }` choice is converted to the flat Responses form. `reasoning.includeThoughts` requests a reasoning summary. `providerOptions.headers` adds request headers, such as `x-ms-oai-image-generation-deployment`, and cannot replace credentials.
+- **Sampling.** `topP` is sent as `top_p`. Set `apiMode: "responses"` so core recognizes the option. Microsoft lists `top_p` as unsupported on most reasoning models, and Astra rejects it locally. `seed` and `stopSequences` warn and are omitted.
+- **Results.** Refusals appear as text with `finishReason: "refusal"`. Tool calls from incomplete or failed responses, and malformed tool calls, fail with a non-retryable `ProviderToolCallError` (`AZURE_OPENAI_RESPONSE_FAILED` or `AZURE_OPENAI_MALFORMED_TOOL_USE`). A stream without a terminal event fails, with `AZURE_OPENAI_STREAM_INTERRUPTED` when hosted tools may have had effects.
+- **Input and extensions.** Direct model calls encode file parts as `input_file`; the adapter does not advertise file input to core. Audio input, Programmatic Tool Calling and Multi-agent requests fail with `UnsupportedFeatureError`. `computer_call` items remain `provider-data`.
+- **Shell and apply patch.** `azureOpenAIShellTool` requests the local shell environment. The default executor runs every command in `action.commands`, uses the call's `timeout_ms` when `timeoutMs` is unset, and returns `{ output: [...] }` for several commands. The output repeats the call's `max_output_length`. Calls are identified by `providerMetadata.responsesToolType`, so custom tool names work. Older history is recognized by the names `shell` and `apply_patch` unless an ordinary function declares that name. A shell or apply patch call for an undeclared tool stays `provider-data`.
+
+The grounded model encodes its input the same way and reads text from output items.
+
+See Microsoft's [Responses API guide](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses), [reasoning models](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning) and [shell tool](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/shells) documentation.
 
 ## GPT-6 Astra and Responses deployments
 

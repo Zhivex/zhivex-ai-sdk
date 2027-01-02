@@ -1,3 +1,4 @@
+import { parseSchemaAsync } from "../standard-schema.js";
 import { assertStateSize } from "./state.js";
 import { resolveRunPolicy } from "./lifecycle.js";
 import { resolveStepCeiling } from "../loop-controls.js";
@@ -291,7 +292,7 @@ export const resolveContext = async <
     : undefined;
   let parsedContext = input.context as unknown as TContext | undefined;
   if (agent.contextSchema) {
-    const result = await agent.contextSchema.safeParseAsync(input.context);
+    const result = await parseSchemaAsync(agent.contextSchema, input.context);
     if (!result.success) {
       throw new ValidationError(`Invalid agent context: ${result.error.message}`);
     }

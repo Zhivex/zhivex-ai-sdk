@@ -319,6 +319,63 @@ console.log(recipe.object);
 console.log(recipe.objectMode);
 ```
 
+### Typed output on generateText and streamText
+
+`generateText()` and `streamText()` accept `output: Output.object({ schema })` or `output: Output.text()`, together with `tools` in the same call. The type of `result.output` comes from that option.
+
+```ts
+import { Output, generateText } from "@zhivex-ai/sdk";
+
+const result = await generateText({
+  model,
+  prompt: "Return JSON with title and servings.",
+  output: Output.object({ schema: z.object({ title: z.string(), servings: z.number() }) })
+});
+
+console.log(result.output?.servings); // number | undefined
+```
+
+`output` stays optional because a call paused for tool approval has no output. Its type remains `unknown` when the option is omitted, when the options are typed as `GenerateTextOptions`, or when `generateText<MyModel>()` fixes the type arguments explicitly.
+
+### Standard Schema
+
+`Output.object()`, `generateObject()`, `streamObject()`, `tool()`, `dynamicTool()`, `createAgent()`, and `new Agent()` accept [Standard Schema](https://standardschema.dev) validators, such as those from Valibot or ArkType, in addition to Zod. Zod schemas keep their existing behavior. No extra dependency is needed.
+
+The model needs a JSON Schema. When the validator implements Standard JSON Schema, core reads it from `~standard.jsonSchema.input`. Otherwise pass `jsonSchema` next to the schema; omitting it throws `ValidationError`.
+
+```ts
+import { Output, generateText, tool } from "@zhivex-ai/sdk";
+
+const orderJsonSchema = {
+  type: "object",
+  properties: { id: { type: "string" } },
+  required: ["id"]
+};
+
+const lookup = tool({
+  name: "lookup",
+  schema: orderSchema, // any Standard Schema v1 validator
+  jsonSchema: orderJsonSchema,
+  execute: ({ id }) => ({ id, status: "shipped" })
+});
+
+const result = await generateText({
+  model,
+  prompt: "Describe order a1.",
+  tools: { lookup },
+  maxSteps: 3,
+  output: Output.object({ schema: orderSchema, jsonSchema: orderJsonSchema })
+});
+```
+
+- `execute` and the result receive the validator's output, including transforms. Asynchronous validators are supported.
+- Recoverable tool input errors report each issue with code `"custom"` and its path.
+- Core wraps the validator in a real Zod schema and stores that in `schema`. Its `parse()`, `safeParseAsync()`, and `z.toJSONSchema()` work, and existing schema types stay unchanged. Use the asynchronous methods when the validator is asynchronous.
+- Define tools with `tool()` or `dynamicTool()`. A plain object passed in `tools` is not adapted.
+- Agents accept Standard Schema in `outputSchema` and `contextSchema` through `createAgent()` or `new Agent()`. Pass `outputJsonSchema` when `outputSchema` cannot produce JSON Schema. `contextSchema` only validates and needs none. To use a plain definition object with `runAgent()`, wrap it in `createAgent()` first.
+- The gateway infers `response.output` and accepts Standard Schema in `generateObject()` and `streamObject()`.
+- The low-level `structuredOutput` option takes a Zod schema or the `schema` returned by `Output.object()`.
+
 ## Structured Output Streaming
 
 ```ts
@@ -390,3 +447,15 @@ The call then fails with a `ParseError` through `eventStream` and `collect()`. T
 Several built-in adapters already reject a truncated stream in either mode. These include Azure OpenAI, OpenRouter, MiniMax, Kimi, Z.ai, Bedrock, the Responses route of Qwen, the Gemini route of Vertex, and the Chat Completions routes of OpenAI and xAI. Their own error reaches the caller unchanged, so a truncated stream can also surface as `ConfigurationError`, `ProviderToolCallError`, `ValidationError`, or `ProviderHTTPError`.
 
 The Gemini adapter does not emit `finish` when a prompt is blocked (`promptFeedback.blockReason` with no candidates). With `missingFinishMode: "error"`, that response fails with `ParseError` as if it were truncated. `generateText()` returns the same response without a `finishReason`.
+
+## Deprecated generation aliases
+
+These aliases keep working in 1.x and may be removed in 2.0.
+
+| Deprecated | Use instead |
+| --- | --- |
+| `toolsContext: value` | `toolContext: { context: value }` |
+| `stepNumber` in `prepareStep` (zero-based) | `step` (one-based), the same index the other lifecycle hooks receive |
+| `inputSchema` in `tool()` | `schema` |
+
+Without `stepOffset`, `stepNumber === 0` corresponds to `step === 1`. `step` includes `stepOffset`, which durable agent runs set when they resume. `dynamicTool()` keeps `inputSchema` as its only schema field.

@@ -1,3 +1,4 @@
+import { type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import { randomUUID } from "node:crypto"; // Node 18 has no global Web Crypto.
 import { AUDIO4_LIVE, audio4LiveCallbacks } from "./audio4-live.js";
 import { parseImage35, validateImage35, validateImage35Reference, type QwenImage35Model } from "./image-35.js";
@@ -121,7 +122,16 @@ import {
   type VideoGenerationResult
 } from "@zhivex-ai/core/provider";
 
-export interface QwenProviderOptions {
+/** Families whose capabilities this adapter vouches for under the conservative policy. */
+const isKnownModel = (modelId: string) => {
+  const id = modelId.toLowerCase();
+  return isModernReasoningModel(id) || isQwenTranslation(id) || isQwenCharacter(id) || isQwen38Open(id) || isQwen38OmniFlash(id) ||
+    isQwenOmniLanguageModel(id) || thirdPartyProfile(modelId) !== undefined || id === "qwen-audio-3.1-understanding" ||
+    responsesOutputLimitFamilies.has(id.replace(/-\d{4}(?:-\d{2}-\d{2})?$/, "")) ||
+    /^(?:qwen-(?:max|plus|flash|turbo|long)|qwen3\.5-ocr|qwen3-(?:coder-(?:plus|flash)|vl-(?:plus|flash)|\d+b(?:-a\d+b)?)|qwq-plus)(?:$|-(?:latest|(?:instruct-|thinking-)?\d{4}(?:-\d{2}-\d{2})?|preview)$)/.test(id);
+};
+
+export interface QwenProviderOptions extends ModelCapabilityPolicyOptions {
   apiKey?: string;
   workspaceId?: string;
   region?: QwenRegion;
@@ -3610,7 +3620,7 @@ export const createQwen = (
   return createProviderAdapter({
     name: "qwen",
     experimentalDecisionModel: (modelId = "decision-model-preview") => createPortableQwenDecisionModel(modelId, { apiKey, baseURL: options.decisionBaseURL ?? baseURL, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints }),
-    languageModel: (modelId) => {
+    languageModel: withModelCapabilityPolicy(options, isKnownModel, (modelId) => {
       if (modelId === "qwen-audio-3.1-understanding") {
         if (!options.taskBaseURL && !options.baseURL && options.region && (!["singapore", "beijing"].includes(options.region) || (options.region === "beijing" && !options.workspaceId))) {
           throw new ConfigurationError("Qwen Audio Understanding supports the international endpoint or a Singapore or Beijing workspace.");
@@ -3623,7 +3633,11 @@ export const createQwen = (
       assertQwenLanguageModel(modelId);
       if (isLiveTranslate38(modelId)) throw new UnsupportedFeatureError("Qwen 3.8 LiveTranslate requires realtimeModel(), not languageModel().");
       return new QwenLanguageModel(modelId, apiKey, baseURL, fetcher);
-    },
+    }, {
+      // Only unrecognized IDs use the generic mapping that these flags rely on.
+      extensible: (modelId) => isKnownModel(modelId) ? [] :
+        ["tools", "structuredOutput", "jsonMode", "toolChoice", "parallelToolCalls", "vision", "audioInput", "reasoning"]
+    }),
     embeddingModel: (modelId) => createQwenTextEmbeddingModel(modelId, apiKey, baseURL, taskBaseURL, fetcher),
     decisionModel: (modelId = "decision-model-preview") => createQwenDecisionModel(modelId, { apiKey, baseURL: options.decisionBaseURL ?? baseURL, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints }),
     textEmbeddingModel: (modelId: string) => createQwenTextEmbeddingModel(modelId, apiKey, baseURL, taskBaseURL, fetcher),

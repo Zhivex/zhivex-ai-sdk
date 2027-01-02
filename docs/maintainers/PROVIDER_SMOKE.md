@@ -88,6 +88,18 @@ Repeat the affected scope on a new commit, model, deployment or endpoint, after 
 
 Each route uses a fixed model and endpoint from the [suite manifest](../../scripts/ci/adapter-contract/manifest.ts), so environment overrides for live tests do not change offline evidence. A new integration route needs an entry there.
 
+## Transport characterization suite
+
+[`scripts/ci/transport-characterization-responses.test.ts`](../../scripts/ci/transport-characterization-responses.test.ts) and [`scripts/ci/transport-characterization-gemini.test.ts`](../../scripts/ci/transport-characterization-gemini.test.ts) pin the current behavior of the Responses adapters (OpenAI, xAI, Vertex, Azure OpenAI), xAI Chat and the GenerateContent adapters (Gemini, Vertex). They call each adapter directly over a simulated transport and compare request bodies, results, stream events, continuation and errors with the recordings in `scripts/ci/transport-characterization/fixtures/`. Both run as part of `bun run test`.
+
+A recording describes what an adapter does today, including known quirks. After an intentional change, regenerate the recordings and review the diff:
+
+```bash
+ZHIVEX_UPDATE_CHARACTERIZATION=1 bunx vitest run scripts/ci/transport-characterization
+```
+
+The conversations in `scripts/ci/transport-characterization/history/` stand for history that applications have already stored. Regeneration adds missing entries and keeps existing ones, so keep them when the output format changes.
+
 ## Evidence bound to adapter versions
 
 Every result records the adapter package version. When `--merge` loads a passing result observed on a different version than the checkout, the result becomes `stale`, keeps its original `observedStatus` and records `metadata.staleReason`.
@@ -296,6 +308,41 @@ bun run smoke:providers
 
 For a release confidence note, record the provider report along with whether `test:integration` ran live provider cases or skipped them due to missing credentials.
 
+
+## Azure OpenAI Responses smoke
+
+The common Azure OpenAI integration route uses Chat Completions for its default
+model. [`scripts/smoke/azure-responses-live-smoke.ts`](../../scripts/smoke/azure-responses-live-smoke.ts)
+checks the Responses route with up to 16 billable requests. Run it from a checkout
+after `bun install --frozen-lockfile --ignore-scripts` and `bun run build`.
+
+```bash
+AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com \
+AZURE_OPENAI_API_KEY=... \
+AZURE_OPENAI_INTEGRATION_MODEL=gpt-5.4-nano \
+bun run scripts/smoke/azure-responses-live-smoke.ts
+```
+
+To use Microsoft Entra ID, replace the API key with `AZURE_OPENAI_AUTH_TOKEN`, a
+bearer token for `https://cognitiveservices.azure.com/.default` from an identity
+with the Cognitive Services OpenAI User role. Set only one credential. The
+deployment defaults to `gpt-5.4-nano`. When its name differs from the model, also
+set `AZURE_OPENAI_INTEGRATION_BASE_MODEL`, for example `gpt-5.4`. The resource
+region must support the Responses API.
+
+The scenarios cover stored and `store: false` continuation, tool loops in
+generation and streaming, rebuilt history, native structured output, raw
+`providerOptions` and a length-limited response. Reasoning models run with `low`
+effort. Other models also check `topP`. Add `--harness` for four more requests
+that exercise the shell and apply patch tools with canned output; no command runs
+and no file changes. Use a deployment that supports both tools.
+
+Each request allows 2,048 output tokens, times out after 60 seconds and is not
+retried. Stored scenarios leave synthetic responses in the resource for Azure's
+default 30-day retention. Output is one JSON line per scenario with the result,
+usage and error identifiers, without credentials or model text. Any failure exits
+nonzero. [`scripts/ci/azure-responses-smoke.test.ts`](../../scripts/ci/azure-responses-smoke.test.ts)
+checks the script offline.
 
 ## Vertex batch lifecycle smoke
 

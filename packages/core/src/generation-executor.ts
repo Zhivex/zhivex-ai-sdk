@@ -46,7 +46,7 @@ export interface ExecutorOperations<TOptions extends ExecutorOptions, TPlan exte
   preflightModelResponse(toolCalls: ToolCall[], options: TOptions, context: PreflightContext, response: GenerateResult, usages: Array<TokenUsage | undefined>, publish?: Publish): Promise<TPreflight | undefined>;
   executeTools(preflight: TPreflight, options: TOptions, context: StepContext): Promise<ToolExecutionResult[]>;
   aggregateUsage(usages: Array<TokenUsage | undefined>): TokenUsage | undefined;
-  present(options: TOptions, output: GenerateTextOutput, redaction: ActiveGenerationRedaction | undefined): GenerateTextOutput;
+  present(options: TOptions, output: GenerateTextOutput, redaction: ActiveGenerationRedaction | undefined): GenerateTextOutput | Promise<GenerateTextOutput>;
 }
 
 export interface ExecutedStep {
