@@ -53,7 +53,9 @@ describe("provider certification scope", () => {
   it("accounts for packages independently of integration routes", () => {
     const plan = inventory();
     expect(plan.adapters).toHaveLength(15);
-    expect(plan.adapters.find(a => a.id === "minimax")).toMatchObject({ coverage: "offline_only", routes: [] });
+    expect(plan.adapters.find(a => a.id === "minimax")).toMatchObject({
+      coverage: "integration_registry", routes: [{ name: "minimax", requirements: ["MINIMAX_API_KEY"] }]
+    });
     expect(plan.adapters.find(a => a.id === "bedrock")?.routes.map(r => r.name))
       .toEqual(["bedrock-converse", "bedrock-openai"]);
     const replaced = [...integrationProviderStatuses];

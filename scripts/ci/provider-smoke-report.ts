@@ -20,13 +20,23 @@ import {
   integrationProviderStatuses,
   type IntegrationProviderStatus
 } from "../../packages/core/tests/integration-registry.js";
+import {
+  contractCapabilities,
+  contractChecks,
+  contractRouteNames,
+  contractRoutes,
+  contractSuiteFile,
+  contractSuiteTitle,
+  transportCapabilities,
+  type ContractRouteName
+} from "./adapter-contract/manifest.js";
 
 interface CliOptions {
   jsonPath?: string;
   markdownPath?: string;
   baselinePath?: string;
   mergePaths: string[];
-  offlinePassed: boolean;
+  runOffline: boolean;
   runLive: boolean;
   gate: "off" | "warn" | "required";
   ttlHours: number;
@@ -77,14 +87,14 @@ const parseRequirement = (value: string): ProviderConformanceRequirement => {
 export const parseProviderConformanceCliOptions = (args: string[]): CliOptions => {
   const options: CliOptions = {
     mergePaths: [],
-    offlinePassed: false,
+    runOffline: false,
     runLive: false,
     gate: "off",
     ttlHours: 168,
     requirements: []
   };
   for (const argument of args) {
-    if (argument === "--offline-passed") options.offlinePassed = true;
+    if (argument === "--run-offline" || argument === "--offline-passed") options.runOffline = true;
     else if (argument === "--run-live") options.runLive = true;
     else if (readArgValue(argument, "--json") !== undefined) options.jsonPath = readArgValue(argument, "--json");
     else if (readArgValue(argument, "--markdown") !== undefined) options.markdownPath = readArgValue(argument, "--markdown");
@@ -106,7 +116,8 @@ export const parseProviderConformanceCliOptions = (args: string[]): CliOptions =
     } else if (argument === "--help") {
       console.log([
         "Usage: bun run scripts/ci/provider-smoke-report.ts [options]",
-        "  --offline-passed              Record the already-completed offline suite.",
+        "  --run-offline                 Run the simulated adapter contract suite and record per-capability results.",
+        "  --offline-passed              Alias for --run-offline.",
         "  --run-live                    Run common live provider tests and record per-capability results.",
         "  --merge=one.json,two.json     Merge evidence for the same repository and git SHA.",
         "  --baseline=report.json        Compare against a versioned baseline.",
@@ -171,13 +182,15 @@ const createResult = (input: {
   durationMs?: number;
   error?: ProviderConformanceCapabilityResult["error"];
   missingRequirements?: string[];
+  route?: { modelId: string; endpoint: string };
+  metadata?: ProviderConformanceCapabilityResult["metadata"];
 }): ProviderConformanceCapabilityResult => ({
   capability: input.capability,
   evidence: input.evidence,
   status: input.status,
   required: input.required ?? false,
-  modelId: modelIdForCapability(input.provider, input.capability),
-  endpoint: input.provider.endpoint,
+  modelId: input.route?.modelId ?? modelIdForCapability(input.provider, input.capability),
+  endpoint: input.route?.endpoint ?? input.provider.endpoint,
   artifact: {
     kind: "checkout",
     packageName: input.provider.packageName,
@@ -188,7 +201,8 @@ const createResult = (input: {
   attempts: input.attempts ?? 0,
   durationMs: input.durationMs,
   error: input.error,
-  missingRequirements: input.missingRequirements
+  missingRequirements: input.missingRequirements,
+  ...(input.metadata ? { metadata: input.metadata } : {})
 });
 
 const assertionCapability = (assertion: VitestAssertion): string | undefined => {
@@ -214,12 +228,14 @@ const sanitizeFailureSummary = (message: string): string => {
   return diagnosticRedaction.redactText(firstLine.slice(0, 500));
 };
 
-export const runLiveTests = (selection?: { file: string; pattern?: string }): {
+interface VitestOutcome {
   report: VitestJsonReport;
   processStatus: number;
-} => {
-  const directory = mkdtempSync(join(tmpdir(), "zhivex-provider-conformance-"));
-  const outputPath = join(directory, "vitest.json");
+}
+
+export const runOfflineTests = (): VitestOutcome => runVitest("vitest.config.ts", [contractSuiteFile]);
+
+export const runLiveTests = (selection?: { file: string; pattern?: string }): VitestOutcome => {
   const files = [
     "packages/core/tests/text-streaming.integration.test.ts",
     "packages/core/tests/tools-structured-output.integration.test.ts",
@@ -229,6 +245,14 @@ export const runLiveTests = (selection?: { file: string; pattern?: string }): {
   if (process.env.ZHIVEX_AGENT_LIVE_CERTIFICATION === "1") {
     files.push("packages/core/tests/agent-live.integration.test.ts");
   }
+  return runVitest("vitest.integration.config.ts", selection
+    ? [selection.file, ...(selection.pattern ? ["--testNamePattern", selection.pattern] : [])]
+    : files);
+};
+
+const runVitest = (config: string, selection: string[]): VitestOutcome => {
+  const directory = mkdtempSync(join(tmpdir(), "zhivex-provider-conformance-"));
+  const outputPath = join(directory, "vitest.json");
   try {
     const outcome = spawnSync(
       "bunx",
@@ -236,9 +260,8 @@ export const runLiveTests = (selection?: { file: string; pattern?: string }): {
         "vitest",
         "run",
         "--config",
-        "vitest.integration.config.ts",
-        ...(selection ? [selection.file] : files),
-        ...(selection?.pattern ? ["--testNamePattern", selection.pattern] : []),
+        config,
+        ...selection,
         "--reporter=json",
         `--outputFile=${outputPath}`
       ],
@@ -344,10 +367,84 @@ const liveResults = (
   return results;
 };
 
+const offlineResults = (
+  report: VitestJsonReport,
+  provider: IntegrationProviderStatus,
+  observedAt: string,
+  expiresAt: string,
+  requirements: ProviderConformanceRequirement[]
+): ProviderConformanceCapabilityResult[] => {
+  const route = contractRoutes[provider.name as ContractRouteName];
+  if (!route || route.packageName !== provider.packageName) return [];
+  const assertions = (report.testResults ?? []).flatMap(file => file.assertionResults ?? []);
+  return contractCapabilities.flatMap(capability => {
+    const suite = contractSuiteTitle(provider.name, capability);
+    const observed = assertions.filter(assertion => assertion.ancestorTitles?.includes(suite));
+    if (observed.length === 0) return [];
+    const expected: readonly string[] = contractChecks[capability];
+    const failed = observed.find(assertion => assertion.status === "failed");
+    const missing = expected.filter(check => !observed.some(assertion => assertion.title === check && assertion.status === "passed"));
+    const base = {
+      provider, capability, observedAt, expiresAt, route,
+      evidence: "offline" as const,
+      attempts: observed.length,
+      durationMs: observed.reduce((total, assertion) => total + (assertion.duration ?? 0), 0),
+      metadata: { suite: contractSuiteFile, checks: [...expected] }
+    };
+    const explicitRequired = requirements.some(requirement =>
+      requirement.provider === provider.name && requirement.capability === capability && requirement.evidence === "offline");
+    if (!failed && missing.length === 0) {
+      return [createResult({ ...base, status: "offline_passed", required: explicitRequired })];
+    }
+    return [createResult({
+      ...base,
+      status: "failed",
+      required: true,
+      error: {
+        code: "offline_contract_failure",
+        message: sanitizeFailureSummary(failed
+          ? `${failed.title}: ${failed.failureMessages?.[0] ?? "failed"}`
+          : `Contract checks did not pass: ${missing.join(", ")}`),
+        retryable: false
+      }
+    })];
+  });
+};
+
+/**
+ * Evidence only describes the adapter version it was observed on. Passing
+ * results for any other version become stale and keep their original status.
+ */
+export const bindEvidenceToAdapterVersions = (
+  report: ProviderConformanceReport,
+  currentVersion: (packageName: string) => string = packageVersion
+): ProviderConformanceReport => ({
+  ...report,
+  providers: report.providers.map(({ provider, results }) => ({
+    provider,
+    results: results.map((result): ProviderConformanceCapabilityResult => {
+      if (result.status !== "offline_passed" && result.status !== "installed_passed" && result.status !== "live_passed") return result;
+      const expected = integrationProviderStatuses.find(status => status.name === provider)?.packageName;
+      const version = expected === result.artifact.packageName ? currentVersion(expected) : undefined;
+      if (version === result.artifact.packageVersion) return result;
+      return {
+        ...result,
+        status: "stale",
+        observedStatus: result.status,
+        metadata: {
+          ...result.metadata,
+          staleReason: version ? "adapter_version_mismatch" : "unknown_adapter_package",
+          ...(version ? { currentPackageVersion: version } : {})
+        }
+      };
+    })
+  }))
+});
+
 export const createProviderConformanceReport = (input: {
   now?: Date;
   ttlHours?: number;
-  offlinePassed?: boolean;
+  offlineReport?: VitestJsonReport;
   vitestReport?: VitestJsonReport;
   requirements?: ProviderConformanceRequirement[];
 } = {}): ProviderConformanceReport => {
@@ -382,7 +479,13 @@ export const createProviderConformanceReport = (input: {
     },
     providers: integrationProviderStatuses.map((provider) => {
       const results: ProviderConformanceCapabilityResult[] = [];
-      for (const capability of capabilityNames(provider)) {
+      const offline = input.offlineReport
+        ? offlineResults(input.offlineReport, provider, observedAt, expiresAt, requirements)
+        : [];
+      const declared = capabilityNames(provider);
+      declared.push(...offline.map(result => result.capability)
+        .filter(capability => transportCapabilities.includes(capability) && !declared.includes(capability)));
+      for (const capability of declared) {
         results.push(createResult({
           provider,
           capability,
@@ -396,23 +499,8 @@ export const createProviderConformanceReport = (input: {
             requirement.evidence === "declared"
           )
         }));
-        if (input.offlinePassed) {
-          results.push(createResult({
-            provider,
-            capability,
-            evidence: "offline",
-            status: "offline_passed",
-            observedAt,
-            expiresAt,
-            required: requirements.some((requirement) =>
-              requirement.provider === provider.name &&
-              requirement.capability === capability &&
-              requirement.evidence === "offline"
-            ),
-            attempts: 1
-          }));
-        }
       }
+      results.push(...offline);
       results.push(...(live.get(provider.name) ?? []));
       return { provider: provider.name, results };
     })
@@ -456,16 +544,17 @@ export const mergeCheckedReports = (reports: ProviderConformanceReport[]) => {
   return mergeProviderConformanceReports(reports);
 };
 
-export const runProviderConformanceCli = (args: string[]): number => {
+export const runProviderConformanceCli = (args: string[], offlineRunner = runOfflineTests): number => {
   const options = parseProviderConformanceCliOptions(args);
+  const offlineOutcome = options.runOffline ? offlineRunner() : undefined;
   const liveOutcome = options.runLive ? runLiveTests() : undefined;
   const generated = createProviderConformanceReport({
     ttlHours: options.ttlHours,
-    offlinePassed: options.offlinePassed,
+    offlineReport: offlineOutcome?.report,
     vitestReport: liveOutcome?.report,
     requirements: options.requirements
   });
-  const reports = [generated, ...options.mergePaths.map(path => readReport(path))];
+  const reports = [generated, ...options.mergePaths.map(path => bindEvidenceToAdapterVersions(readReport(path)))];
   const report = reports.length === 1 ? generated : mergeCheckedReports(reports);
   const baseline = options.baselinePath ? readReport(options.baselinePath, false) : undefined;
   const gate = evaluateProviderConformanceGate(report, {
@@ -483,6 +572,14 @@ export const runProviderConformanceCli = (args: string[]): number => {
     for (const issue of gate.issues) console.error(`${prefix}: ${issue.message}`);
   }
   if (options.gate === "required" && !gate.ok) return 1;
+  if (offlineOutcome) {
+    const recorded = generated.providers.flatMap(provider => provider.results).filter(result => result.evidence === "offline");
+    if (recorded.length !== contractRouteNames.length * contractCapabilities.length) {
+      console.error("error: The adapter contract suite did not report every route and capability.");
+      return 1;
+    }
+    if (offlineOutcome.processStatus !== 0 || !offlineOutcome.report.success) return 1;
+  }
   if (options.runLive && liveOutcome?.processStatus && liveOutcome.processStatus !== 0) return 1;
   return 0;
 };

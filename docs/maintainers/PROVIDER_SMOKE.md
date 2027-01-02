@@ -37,7 +37,7 @@ On a fresh checkout, run `bun install --frozen-lockfile --ignore-scripts` and `b
 
 Run `bun run provider:inventory` before selecting a target. This offline command reads the checkout SHA, SDK, Core, Agents and adapter versions, the [maintenance registry](../../scripts/ci/provider-registry.ts) and the [integration registry](../../packages/core/tests/integration-registry.ts). It lists logical endpoints, configured models, resource requirements and blockers without printing credential values. A ready configuration still needs an access and quota check. Save the snapshot with the run. The release maintainer owns all missing resources and reviews them by the snapshot's `reviewBy` date or before the next attempt, whichever comes first.
 
-There are 15 adapter packages. The 15 common integration routes represent 14 packages. Bedrock has separate Converse and OpenAI-compatible routes. MiniMax has offline tests and no common live route. The inventory checks identities, including that exception. A package import, a text request, an agent restart and a realtime session each have their own scope.
+There are 15 adapter packages and 16 common integration routes. Every package has a route, and Bedrock has separate Converse and OpenAI-compatible routes. The inventory checks that each package is registered. A package import, a text request, an agent restart and a realtime session each have their own scope.
 
 | Scope | Required routes | What a pass demonstrates |
 | --- | --- | --- |
@@ -72,6 +72,36 @@ bun run provider:certify verify durable .release/durable/report.json
 
 Repeat the affected scope on a new commit, model, deployment or endpoint, after a failure or omission, or at seven days, whichever comes first. Each observation and the report itself must still be valid. A failed check keeps the scope uncertified. Preserve earlier reports separately. The conformance CLI rejects overlapping measurements and conflicting declarations before merging. The generic baseline remains a warning in pull requests.
 
+## Offline adapter contract suite
+
+[`scripts/ci/adapter-contract.test.ts`](../../scripts/ci/adapter-contract.test.ts) runs the same checks against every integration route with a simulated transport. It needs no credentials, blocks real network access and runs as part of `bun run test`. Bedrock Converse goes through the installed AWS client with a simulated request handler.
+
+| Capability | What a pass demonstrates |
+| --- | --- |
+| `generateText` | The prompt reaches the wire, and text, finish reason and usage are decoded. |
+| `streamText` | Text deltas arrive in order and the stream ends with a finish event. |
+| `tools` | Tool calls decode in both modes and a two-step loop sends the tool result back. |
+| `agent_tool_loop` | The agent runtime completes the same tool loop. |
+| `retryAfter` | `Retry-After` is exposed as `retryAfterMs` and delays the next attempt. |
+| `abort` | Aborting cancels pending requests and open streams without retrying. |
+| `errors` | HTTP failures map to typed errors. Client errors are not retried and server errors are. |
+
+Each route uses a fixed model and endpoint from the [suite manifest](../../scripts/ci/adapter-contract/manifest.ts), so environment overrides for live tests do not change offline evidence. A new integration route needs an entry there.
+
+## Evidence bound to adapter versions
+
+Every result records the adapter package version. When `--merge` loads a passing result observed on a different version than the checkout, the result becomes `stale`, keeps its original `observedStatus` and records `metadata.staleReason`.
+
+`bun run provider:evidence` compares the latest live observation for each route and capability with the current checkout. It reads the [recorded runs](../../scripts/fixtures/recorded-live-evidence.json) and any additional conformance reports passed as arguments. Use `--json` for machine-readable output.
+
+```bash
+bun run provider:evidence .release/text/report.json
+```
+
+An observation is `current` only for the same adapter package, version, model and logical endpoint, within its validity window. Otherwise it is `stale` and lists the reasons, such as `adapter_version_mismatch` or `expired`. This summary is advisory: CI adds it to the job summary, and stale or missing live evidence does not block CI or a release. `provider:certify verify` remains stricter and still requires the same commit.
+
+Renewing live evidence requires provider credentials and an approved budget. After a successful protected run, add it to the recorded runs file so the summary outlives the artifact retention period.
+
 ## Report Contract
 
 `PROVIDER_CONFORMANCE_REPORT_SCHEMA_VERSION` and the report helpers are Beta exports from `@zhivex-ai/core`, `@zhivex-ai/sdk`, and `@zhivex-ai/sdk/evals`.
@@ -81,27 +111,27 @@ The allowed result states are:
 | State | Meaning |
 | --- | --- |
 | `implemented` | Capability is declared by the checkout. No test or provider call is implied. |
-| `offline_passed` | Offline adapter/contract suite passed. No provider availability is implied. |
+| `offline_passed` | Every check for this capability passed in the offline adapter contract suite. No provider availability is implied. |
 | `installed_passed` | The packed and installed package surface passed its consumer smoke. |
 | `live_passed` | The exact provider/model/capability passed an authenticated live check. |
 | `skipped_missing_credentials` | Live evidence was not attempted because required configuration was absent. |
 | `failed` | The attempted evidence failed; the error summary is redacted. |
-| `stale` | Previously observed evidence exceeded its TTL. |
+| `stale` | Previously observed evidence exceeded its TTL, or was merged from another adapter version. |
 
 Every result records the exact model, logical endpoint (never a tenant-bearing URL), package name/version, checkout or installed artifact, git SHA, observation time, expiry, attempts, and whether the evidence is required. Prompts, responses, headers, keys, and full provider payloads are not part of the schema. Error and JSON metadata pass through credential/email redaction before persistence.
 
-Generate machine-readable JSON and Markdown after the offline suite has already passed:
+Run the offline contract suite and generate machine-readable JSON and Markdown:
 
 ```bash
 bun run provider:conformance \
-  --offline-passed \
+  --run-offline \
   --baseline=scripts/fixtures/provider-conformance-baseline-v1.json \
   --gate=warn \
   --json=.artifacts/provider-conformance.json \
   --markdown=.artifacts/provider-conformance.md
 ```
 
-`--offline-passed` is an assertion by the caller; CI invokes it only after `bun run test` succeeds. The default TTL is seven days and can be changed with `--ttl-hours`. Use repeatable requirements such as `--required=openai:generateText:live:checkout` with `--gate=required` when the evidence must fail closed.
+`--run-offline` records one result per route and capability. A failed or incomplete capability is recorded as `failed`, and the command exits with a non-zero code. `--offline-passed` is an alias. Capabilities outside the suite, such as `structuredOutput`, `embeddings` and `reasoning`, stay `implemented` until live evidence exists. The default TTL is seven days and can be changed with `--ttl-hours`. Use repeatable requirements such as `--required=openai:generateText:live:checkout` with `--gate=required` when the evidence must fail closed.
 
 The repository baseline covers the four priority provider families (OpenAI, Anthropic, Gemini, and Azure OpenAI). Baseline regressions are warnings in the initial CI rollout; changing the CI invocation to `--gate=required` makes them mandatory.
 
@@ -120,7 +150,7 @@ The common integration tests cover:
 
 Provider-specific integration files may cover additional adapter behavior.
 
-The generic provider smoke records `agent_tool_loop` as declared/offline support but does not certify durable agent persistence or approval/resume. For the
+The generic provider smoke records `agent_tool_loop` as declared and offline support but does not certify durable agent persistence or approval/resume. For the
 fail-closed Gemini, DeepSeek, Qwen, approval/resume, streaming, and real
 Postgres gate, run `bun run test:integration:agents` as documented in
 [`AGENT_RELEASE.md`](./AGENT_RELEASE.md).
@@ -137,6 +167,7 @@ Postgres gate, run `bun run test:integration:agents` as documented in
 | `gemini` | `GEMINI_API_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY` |
 | `openrouter` | `OPENROUTER_API_KEY` |
 | `deepseek` | `DEEPSEEK_API_KEY` |
+| `minimax` | `MINIMAX_API_KEY`; optional `MINIMAX_INTEGRATION_MODEL` (defaults to `MiniMax-M4`). Run `bun run test:integration:minimax`. The route omits sampling and forced tool choice, uses `low` reasoning effort and prompted structured output. |
 | `zai` | `ZAI_API_KEY`; optional `ZAI_BASE_URL`, `ZAI_ENDPOINT=general|coding`, `ZAI_INTEGRATION_MODEL` (defaults to `glm-5.3-flash`), `ZAI_INTEGRATION_IMAGE_URL`, and `ZAI_INTEGRATION_IMAGE_MEDIA_TYPE`. |
 | `qwen` | `QWEN_API_KEY` or `DASHSCOPE_API_KEY`; optional `QWEN_WORKSPACE_ID`, `QWEN_REGION`, endpoint overrides, and model overrides for extended multimodal/realtime coverage |
 | `kimi` | `KIMI_API_KEY` or `MOONSHOT_API_KEY`; optional `KIMI_BASE_URL` or `MOONSHOT_BASE_URL`, plus `KIMI_INTEGRATION_MODEL` (defaults to `kimi-k3`) |

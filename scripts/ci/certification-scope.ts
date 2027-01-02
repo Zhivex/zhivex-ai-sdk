@@ -46,7 +46,7 @@ export function certificationRequirements(scope: Scope) {
 export function inventory(statuses = integrationProviderStatuses, now = new Date()) {
   const expectedNames = new Set<string>();
   const adapters = maintenanceProviders.map(({ id, packageName }) => {
-    const names = id === "bedrock" ? ["bedrock-converse", "bedrock-openai"] : id === "minimax" ? [] : [id];
+    const names = id === "bedrock" ? ["bedrock-converse", "bedrock-openai"] : [id];
     const registered = names.map(name => {
       expectedNames.add(name);
       const route = statuses.find(entry => entry.name === name);
@@ -59,7 +59,7 @@ export function inventory(statuses = integrationProviderStatuses, now = new Date
     });
     return {
       id, packageName, version: packageVersion(packageName), routes: registered,
-      coverage: registered.length ? "integration_registry" : "offline_only"
+      coverage: "integration_registry"
     };
   });
   if (statuses.length !== expectedNames.size) throw new Error("Unexpected or duplicate integration routes.");
