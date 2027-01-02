@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
-  ConflictError, createInMemoryAgentRunStore, createMcpToolSet, IndeterminateToolExecutionError, streamLiveAgent, tool,
-  type AgentLiveEvent, type AgentRunState, type AgentRunStore, type AgentTelemetryEvent, type LiveAgentDefinition, type LiveAgentRunInput,
+  ConflictError, createAgent, createInMemoryAgentRunStore, createMcpToolSet, createTextMessage, GuardrailTriggeredError,
+  IndeterminateToolExecutionError, runAgent, streamLiveAgent, tool,
+  type AgentLiveEvent, type LanguageModel, type AgentRunState, type AgentRunStore, type AgentTelemetryEvent, type LiveAgentDefinition,
   type McpClient, type RealtimeEvent, type RealtimeModel, type ToolDefinition, type ToolExecutionResult
 } from "../src/index.js";
 import { reportsToolDispatch } from "../src/tool-execution-outcome.js";
@@ -55,7 +56,7 @@ const stores = [
   ["with a store", () => createInMemoryAgentRunStore()]
 ] as const;
 
-const run = (agent: LiveAgentDefinition, input: LiveAgentRunInput = {}) =>
+const run = (agent: LiveAgentDefinition, input: { abortSignal?: AbortSignal; timeoutMs?: number; idempotencyKey?: string; scope?: { tenantId: string } } = {}) =>
   streamLiveAgent(agent, { runId: "run", prompt: "go", ...input });
 
 describe("live agent cancellation", () => {
@@ -278,5 +279,167 @@ describe("live agent checkpoints", () => {
     await expect(run({ model: live().model }, { idempotencyKey: "k" }).collect()).rejects.toThrow('The live agent "idempotencyKey" option');
     await expect(run({ model: live().model, store: { load: () => undefined, save: () => {} } }, { idempotencyKey: "k" }).collect())
       .rejects.toThrow('The live agent run "store" must implement');
+  });
+});
+
+describe("live agent tool hooks", () => {
+  const block = () => ({ triggered: true as const, reason: "blocked" });
+  const decline = () => { throw new Error("declined"); };
+
+  it.each(stores)("runs hooks in the same order as runAgent %s", async (_label, createStore) => {
+    const order: string[] = [];
+    const session = live();
+    await run({
+      id: "cashier", model: session.model, store: createStore(),
+      toolApprovalPolicy: () => { order.push("approval"); return true; },
+      tools: { pay: payTool({
+        isEnabled: (_input, context) => {
+          expect(context).toMatchObject({ runId: "run", agentId: "cashier", idempotencyKey: "run:call-1", toolCall: call });
+          order.push("enabled");
+          return true;
+        },
+        inputGuardrails: [() => { order.push("input"); }],
+        execute: () => { order.push("execute"); return { paid: true }; },
+        outputGuardrails: [({ output }) => { order.push("output"); expect(output).toEqual({ paid: true }); }]
+      }) }
+    }).collect();
+    expect(order).toEqual(["enabled", "input", "approval", "enabled", "execute", "output"]);
+    expect(session.sent).toMatchObject([{ isError: false, output: { paid: true } }]);
+  });
+
+  it.each([
+    ["a disabled tool", { isEnabled: () => false }, 'Tool "pay" is disabled for this execution context.'],
+    ["invalid input for a gated tool", { isEnabled: () => true, schema: z.object({ amount: z.number() }) }, 'Invalid input for tool "pay"'],
+    ["an input guardrail", { inputGuardrails: [block] }, "blocked"]
+  ] as Array<[string, Partial<ToolDefinition>, string]>)("stops before approval on %s", async (_label, overrides, message) => {
+    const store = createInMemoryAgentRunStore();
+    const execute = vi.fn(() => ({ paid: true }));
+    const toolApprovalPolicy = vi.fn(() => true);
+    const onError = vi.fn();
+    await expect(run({ model: live().model, store, toolApprovalPolicy, tools: { pay: payTool({ execute, onError, ...overrides }) } }).collect())
+      .rejects.toThrow(message);
+    for (const callback of [execute, toolApprovalPolicy, onError]) expect(callback).not.toHaveBeenCalled();
+    expect(await store.load("run")).toMatchObject({ status: "failed", error: { message: expect.stringContaining(message) } });
+    expect(await store.listToolCalls!("run")).toEqual([]);
+  });
+
+  it("rechecks availability after approval", async () => {
+    let enabled = true;
+    const execute = vi.fn(() => ({ paid: true }));
+    const session = live();
+    await run({
+      model: session.model, toolApprovalPolicy: () => { enabled = false; return true; },
+      tools: { pay: payTool({ execute, isEnabled: () => enabled }) }
+    }).collect();
+    expect(execute).not.toHaveBeenCalled();
+    expect(session.sent).toMatchObject([{ isError: true, error: { message: 'Tool "pay" is disabled for this execution context.' } }]);
+  });
+
+  it.each(stores)("withholds output blocked by a guardrail %s", async (_label, createStore) => {
+    const store: AgentRunStore | undefined = createStore();
+    const session = live();
+    const onError = vi.fn();
+    const error = await run({
+      model: session.model, store, tools: { pay: payTool({ externalEffects: true, outputGuardrails: [block], onError }) }
+    }).collect().catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(GuardrailTriggeredError);
+    expect(error).toMatchObject({ stage: "tool-output", message: "blocked" });
+    expect(session.sent).toEqual([]);
+    expect(onError).not.toHaveBeenCalled();
+    if (store) expect(await store.listToolCalls!("run")).toMatchObject([{ status: "completed" }]);
+  });
+
+  it("treats a crashed output guardrail like runAgent", async () => {
+    const crash = () => { throw new Error("guardrail crashed"); };
+    const session = live();
+    await run({ model: session.model, tools: { pay: payTool({ outputGuardrails: [crash] }) } }).collect();
+    expect(session.sent).toMatchObject([{ isError: true, error: { message: "guardrail crashed" } }]);
+    await expect(run({ model: live().model, tools: { pay: payTool({ externalEffects: true, outputGuardrails: [crash] }) } }).collect())
+      .rejects.toBeInstanceOf(IndeterminateToolExecutionError);
+  });
+
+  it.each(stores)("recovers through onError %s", async (_label, createStore) => {
+    const store: AgentRunStore | undefined = createStore();
+    const session = live();
+    const onError = vi.fn(() => ({ paid: false }));
+    const guardrail = vi.fn();
+    await run({ model: session.model, store, tools: { pay: payTool({ execute: decline, onError, outputGuardrails: [guardrail] }) } }).collect();
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "declined" }), expect.objectContaining({ input: {} }));
+    expect(guardrail).toHaveBeenCalledWith(expect.objectContaining({ output: { paid: false } }));
+    expect(session.sent).toMatchObject([{ isError: false, output: { paid: false } }]);
+    if (store) expect(await store.listToolCalls!("run")).toMatchObject([{ status: "failed" }]);
+  });
+
+  it("keeps the error when onError declines and guards recovered output", async () => {
+    const session = live();
+    await run({ model: session.model, tools: { pay: payTool({ execute: decline, onError: () => undefined }) } }).collect();
+    expect(session.sent).toMatchObject([{ isError: true, error: { message: "declined" } }]);
+    await expect(run({ model: live().model, tools: { pay: payTool({ execute: decline, onError: () => ({}), outputGuardrails: [block] }) } }).collect())
+      .rejects.toBeInstanceOf(GuardrailTriggeredError);
+  });
+
+  it("never offers interruptions or unknown outcomes to onError", async () => {
+    const onError = vi.fn(() => ({}));
+    await expect(run({ model: live().model, toolExecution: { timeoutMs: 10 }, tools: { pay: payTool({ execute: never, onError }) } }).collect())
+      .rejects.toThrow("Tool execution timed out after 10ms.");
+    await expect(run({ model: live().model, tools: { pay: payTool({ execute: () => { throw new IndeterminateToolExecutionError(); }, onError }) } }).collect())
+      .rejects.toBeInstanceOf(IndeterminateToolExecutionError);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting for hooks on cancellation", async () => {
+    const before = new AbortController();
+    const execute = vi.fn(() => ({ paid: true }));
+    const early = run({
+      model: live().model,
+      tools: { pay: payTool({ externalEffects: true, execute, inputGuardrails: [hangAfter(() => before.abort(new Error("stop")))] }) }
+    }, { abortSignal: before.signal });
+    const earlyState = finalState(early.eventStream);
+    await expect(early.collect()).rejects.toThrow("stop");
+    expect(execute).not.toHaveBeenCalled();
+    expect((await earlyState).error).toEqual({ message: "stop" });
+
+    const after = new AbortController();
+    const late = run({
+      model: live().model,
+      tools: { pay: payTool({ externalEffects: true, outputGuardrails: [hangAfter(() => after.abort(new Error("stop")))] }) }
+    }, { abortSignal: after.signal });
+    const lateState = finalState(late.eventStream);
+    await expect(late.collect()).rejects.toThrow("stop");
+    expect(await lateState).toMatchObject({ error: indeterminate, taskOutcome: unresolved });
+  });
+});
+
+describe("task outcome of a healthy run", () => {
+  const recordingStore = () => {
+    const base = createInMemoryAgentRunStore();
+    const outcomes: Array<string | undefined> = [];
+    const store: AgentRunStore = {
+      ...base,
+      save(state, options) { outcomes.push(state.taskOutcome?.status); return base.save(state, options); }
+    };
+    return { store, outcomes };
+  };
+  const slowTool = () => payTool({ execute: async () => { await new Promise(resolve => setTimeout(resolve, 5)); return { paid: true }; } });
+
+  it("stays in progress around in-flight tools in both runtimes", async () => {
+    const liveRun = recordingStore();
+    await run({ model: live().model, store: liveRun.store, tools: { pay: slowTool() } }).collect();
+
+    const textRun = recordingStore();
+    let calls = 0;
+    const model = {
+      provider: "fixture", modelId: "fixture", capabilities: { tools: true },
+      generate: async () => ++calls === 1
+        ? { messages: [{ role: "assistant", parts: [{ type: "tool-call", toolCall: call }] }], finishReason: "tool-calls" }
+        : { messages: [createTextMessage("assistant", "done")], text: "done", finishReason: "stop" }
+    } as unknown as LanguageModel;
+    await runAgent(createAgent({ model, store: textRun.store, maxSteps: 3, tools: { pay: slowTool() } }), { prompt: "go" });
+
+    for (const { outcomes } of [liveRun, textRun]) {
+      expect(outcomes).toContain("in_progress");
+      expect(outcomes).not.toContain("needs_reconciliation");
+      expect(outcomes.at(-1)).toBe("resolved");
+    }
   });
 });

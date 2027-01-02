@@ -884,7 +884,7 @@ const agent = createAgent({
 });
 ```
 
-Local tools also support `isEnabled`, input/output guardrails, and `onError`. `contextSchema` parses and validates ephemeral application context before each run or resume; its transformed or defaulted value is available consistently to policies, guardrails, and tool execution. `outputSchema` validates the terminal result and exposes it as `result.finalOutput`; select `outputMode: "auto"`, `"native"`, or `"prompted"`. Prompted mode injects the generated JSON Schema into the model instructions and still validates the terminal JSON locally.
+Local tools also support `isEnabled`, input/output guardrails, and `onError`, including in [`streamLiveAgent()`](./REALTIME.md#tool-execution-and-checkpoints). `contextSchema` parses and validates ephemeral application context before each run or resume; its transformed or defaulted value is available consistently to policies, guardrails, and tool execution. `outputSchema` validates the terminal result and exposes it as `result.finalOutput`; select `outputMode: "auto"`, `"native"`, or `"prompted"`. Prompted mode injects the generated JSON Schema into the model instructions and still validates the terminal JSON locally.
 
 Agents also support first-class input and output guardrails. A triggered guardrail fails the run, persists the failed state, and emits telemetry:
 

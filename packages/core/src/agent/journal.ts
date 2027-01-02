@@ -92,6 +92,8 @@ export interface AgentToolExecution {
   isInterruption?: (error: Error) => boolean;
   /** False when `execute` gave up before invoking the tool. */
   started?: () => boolean;
+  /** Hands an unjournaled output to the caller, which then checks and serializes it. */
+  deferSerialization?: boolean;
   /** Receives ordinary tool failures, including replayed ones, which otherwise reject. Claim errors always reject. */
   onToolFailure?: (error: Error) => void;
 }
@@ -128,7 +130,7 @@ export const executeAgentTool = async (execution: AgentToolExecution): Promise<J
   try {
     const rawOutput = await execution.execute();
     returned = true;
-    if (!claim) return serializeJsonValue(rawOutput);
+    if (!claim) return execution.deferSerialization ? rawOutput as JsonValue : serializeJsonValue(rawOutput);
     // Tools without a result persist `null`, the same value a replay returns.
     const output = rawOutput === undefined ? null : serializeJsonValue(rawOutput);
     if (externalEffects && abortSignal?.aborted) {

@@ -1,6 +1,7 @@
 import { callModel, validateInputParts, validateReasoningConfig, validateReasoningSupport, type CallModel } from "./call-capabilities.js";
 import { createHash } from "node:crypto";
 import { enforceEgressPolicy } from "./egress-policy.js";
+import { assertToolEnabled, handleToolFailure, runToolGuardrails } from "./tool-hooks.js";
 import {
   createHeldTextRedactor,
   holdbackForPolicy,
@@ -17,7 +18,6 @@ import { mergeCacheWriteTokensDetails } from "./cache-write-usage.js";
 import { normalizeMessages as buildMessages } from "./normalize-messages.js";
 import { BoundedReplayBroadcast } from "./bounded-broadcast.js";
 import {
-  GuardrailTriggeredError,
   ParseError,
   ProviderToolCallError,
   UnsupportedFeatureError,
@@ -514,9 +514,7 @@ const validateToolCalls = async (
       });
       continue;
     }
-    if (tool.isEnabled && !(await tool.isEnabled(parsed.data, executionContext))) {
-      throw new ValidationError(`Tool "${call.name}" is disabled for this execution context.`);
-    }
+    await assertToolEnabled(tool, call, parsed.data, executionContext);
     validated.push({
       call,
       tool,
@@ -667,30 +665,6 @@ const preflightTools = async (
   };
 };
 
-const runToolGuardrails = async (
-  item: ValidatedToolCall,
-  stage: "input" | "output",
-  output?: unknown
-) => {
-  if (!item.tool) return;
-  const guardrails = stage === "input" ? item.tool.inputGuardrails : item.tool.outputGuardrails;
-  for (const guardrail of guardrails ?? []) {
-    const trigger = await guardrail({
-      tool: item.tool,
-      input: item.parsedInput,
-      context: item.executionContext,
-      ...(stage === "output" ? { output } : {})
-    } as never);
-    if (trigger?.triggered) {
-      throw new GuardrailTriggeredError(
-        stage === "input" ? "tool-input" : "tool-output",
-        trigger.reason ?? `Tool "${item.call.name}" ${stage} guardrail triggered.`,
-        { metadata: trigger.metadata }
-      );
-    }
-  }
-};
-
 const executeTools = async (
   preflight: ToolPreflightResult,
   options: AnyGenerateTextOptions,
@@ -764,9 +738,7 @@ const executeTools = async (
         throw new ValidationError(`Invalid input for tool "${call.name}": ${reparsed.error.message}`);
       }
       item.parsedInput = reparsed.data;
-      if (tool.isEnabled && !(await tool.isEnabled(reparsed.data, item.executionContext))) {
-        throw new ValidationError(`Tool "${call.name}" is disabled for this execution context.`);
-      }
+      await assertToolEnabled(tool, call, reparsed.data, item.executionContext);
       const rawOutput = await withToolTimeout(
         async (abortSignal) => tool.execute(item.parsedInput, {
           ...item.executionContext,
@@ -805,24 +777,12 @@ const executeTools = async (
       if (error instanceof ToolExecutionSuspendedError || isUnknownToolExecution(error) || isComputerEffectTool(tool)) {
         throw error;
       }
-      if (externalEffects && returned && !(error instanceof GuardrailTriggeredError)) {
-        throw unknownToolExecution(error);
-      }
-      const normalizedError = error instanceof Error ? error : new Error(String(error));
-      let recoveredOutput: unknown;
-      if (tool.onError && !(normalizedError instanceof GuardrailTriggeredError)) {
-        recoveredOutput = await tool.onError(normalizedError, {
-          tool,
-          input: item.parsedInput,
-          context: item.executionContext
-        });
-      }
-      if (recoveredOutput !== undefined) {
-        await runToolGuardrails(item, "output", recoveredOutput);
+      const outcome = await handleToolFailure({ ...item, tool }, error, { returned });
+      if (outcome.recovered) {
         const recoveredResult = {
           toolCallId: call.id,
           toolName: call.name,
-          output: serializeJsonValue(recoveredOutput),
+          output: outcome.output,
           isError: false,
           providerMetadata: call.providerMetadata
         } satisfies ToolExecutionResult;
@@ -841,9 +801,7 @@ const executeTools = async (
         });
         return;
       }
-      if (normalizedError instanceof GuardrailTriggeredError) {
-        throw normalizedError;
-      }
+      const normalizedError = outcome.error;
       const result = {
         toolCallId: call.id,
         toolName: call.name,

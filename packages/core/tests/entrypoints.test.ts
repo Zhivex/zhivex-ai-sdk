@@ -394,7 +394,7 @@ describe("facade dependency policies", () => {
 
   it("shares agent runtime primitives with live agents without loading Node built-ins or generation", async () => {
     const names = [...await collectRuntimeDependencies("realtime-entry.ts")].map((file) => path.relative(sourceRoot, file));
-    expect(names).toEqual(expect.arrayContaining(["agent/journal.ts", "agent/checkpoint.ts", "agent/shared.ts"]));
+    expect(names).toEqual(expect.arrayContaining(["agent/journal.ts", "agent/checkpoint.ts", "agent/shared.ts", "tool-hooks.ts"]));
     expect(names).not.toContain("generate-text.ts");
   });
 

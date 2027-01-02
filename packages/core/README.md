@@ -150,7 +150,7 @@ If a journaled tool returns and its output cannot be serialized or saved, the ru
 
 `createMcpToolSet()` throws `IndeterminateToolExecutionError` by default when an MCP call fails with code `INDETERMINATE` or is interrupted after dispatch. `createMcpToolSet()`, `createHttpTool()`, and `createRemoteA2aAgentTool()` accept `externalEffects`.
 
-`streamLiveAgent()` shares these journal and outcome rules. When cancellation interrupts such a call, it keeps its usual cancellation behavior and records the possible effects in `state.error` and `state.taskOutcome`.
+`streamLiveAgent()` shares these journal and outcome rules and enforces per-tool `isEnabled`, guardrails, and `onError`. When cancellation interrupts such a call, it keeps its usual cancellation behavior and records the possible effects in `state.error` and `state.taskOutcome`.
 
 ### Errors across duplicate core copies
 

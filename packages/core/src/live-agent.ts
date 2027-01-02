@@ -24,7 +24,8 @@ import {
   toAgentRunError,
   type EmitAgentTelemetry
 } from "./agent/shared.js";
-import { isUnknownToolExecution, trackToolDispatch, type ToolDispatchTracker } from "./tool-execution-outcome.js";
+import { hasExternalEffects, isUnknownToolExecution, trackToolDispatch, unknownToolExecution, type ToolDispatchTracker } from "./tool-execution-outcome.js";
+import { assertToolEnabled, handleToolFailure, runToolGuardrails, type ToolHookCall } from "./tool-hooks.js";
 import { normalizeMessages } from "./normalize-messages.js";
 import { createTextMessage, getTextFromParts, isCallableToolDefinition, serializeJsonValue, toolResultPart } from "./messages.js";
 import { createSecureId } from "#secure-id";
@@ -52,6 +53,7 @@ import type {
   ToolCall,
   ToolCollection,
   ToolDefinition,
+  ToolExecutionContext,
   ToolExecutionResult,
   ToolSet
 } from "./types.js";
@@ -684,6 +686,19 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         await raceWithAbort(session!.sendToolResult(result), lifetime.signal);
       };
 
+      const toolContext = (call: ToolCall, abortSignal: AbortSignal): ToolExecutionContext => ({
+        abortSignal,
+        toolCall: call,
+        step: 1,
+        model: agent.model,
+        realtimeConfig,
+        runId: state!.runId,
+        agentId: state!.agentId,
+        scope: state!.scope,
+        metadata: state!.metadata,
+        idempotencyKey: `${input.idempotencyKey ?? state!.runId}:${call.id}`
+      });
+
       const executeTool = async (
         definition: ToolDefinition,
         call: ToolCall,
@@ -691,62 +706,94 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         serializedInput: JsonValue,
         executionSignal: AbortSignal
       ): Promise<ToolExecutionResult> => {
-        const idempotencyKey = `${input.idempotencyKey ?? state!.runId}:${call.id}`;
+        const executionContext = toolContext(call, executionSignal);
+        const idempotencyKey = executionContext.idempotencyKey!;
+        const hooks: ToolHookCall & { tool: ToolDefinition } = { call, tool: definition, parsedInput, executionContext };
         const operation = { toolCallId: call.id, toolName: call.name, idempotencyKey };
         if (!agent.store && unresolvedOperations.some((known) => known.toolCallId === call.id)) {
           throw journalIndeterminateError(call.name, idempotencyKey);
         }
         const awaitStore = <T>(storeOperation: () => T | Promise<T>) => awaitWithAbort(storeOperation, executionSignal);
+        const awaitHook = <T>(hook: () => T | Promise<T>) => awaitWithAbort(() => Promise.resolve().then(hook), executionSignal);
         const isInterruption = (error: unknown) => executionSignal.aborted || error instanceof ToolExecutionTimeoutError;
         let started = false;
         let dispatch: ToolDispatchTracker | undefined;
         let failure: Error | undefined;
+        let executing = false;
+        let returned = false;
         try {
-          const output = await executeAgentTool({
-            tool: definition,
-            abortSignal: executionSignal,
-            journal: agent.store ? {
-              store: agent.store,
-              entry: { runId: state!.runId, scope: state!.scope, ...operation, input: serializedInput },
-              verifyExisting: (entry) => {
-                if (entry.toolName !== call.name || !sameJson(entry.input, serializedInput)) {
-                  throw new ConflictError(`Realtime tool call id "${call.id}" was reused with a different payload.`);
+          let output: JsonValue = null;
+          try {
+            // Availability may change while an approval is pending.
+            if (definition.isEnabled) await awaitHook(() => assertToolEnabled(definition, call, parsedInput, executionContext));
+          } catch (error) {
+            if (executionSignal.aborted) throw error;
+            failure = error instanceof Error ? error : new Error(String(error));
+          }
+          if (!failure) {
+            executing = true;
+            const executed = await executeAgentTool({
+              tool: definition,
+              abortSignal: executionSignal,
+              journal: agent.store ? {
+                store: agent.store,
+                entry: { runId: state!.runId, scope: state!.scope, ...operation, input: serializedInput },
+                verifyExisting: (entry) => {
+                  if (entry.toolName !== call.name || !sameJson(entry.input, serializedInput)) {
+                    throw new ConflictError(`Realtime tool call id "${call.id}" was reused with a different payload.`);
+                  }
+                },
+                awaitStore
+              } : undefined,
+              execute: () => withToolTimeout(
+                async (abortSignal) => {
+                  started = true;
+                  return definition.execute(parsedInput, { ...executionContext, abortSignal });
+                },
+                (input.toolExecution ?? agent.toolExecution)?.timeoutMs,
+                executionSignal,
+                (signal) => { dispatch = trackToolDispatch(signal); }
+              ),
+              started: () => started,
+              // A remote call already sent cannot report its unknown outcome before this interruption wins.
+              dispatched: () => dispatch?.dispatched === true,
+              isInterruption,
+              deferSerialization: true,
+              onToolFailure: (error) => { failure = error; }
+            });
+            executing = false;
+            output = executed;
+          }
+          try {
+            if (failure) throw failure;
+            returned = true;
+            if (definition.outputGuardrails?.length) {
+              try {
+                await awaitHook(() => runToolGuardrails(hooks, "output", output));
+              } catch (error) {
+                // Without a journal, nothing else records an effect whose output was abandoned here.
+                if (executionSignal.aborted && !agent.store && (hasExternalEffects(definition) || dispatch?.dispatched)) {
+                  throw unknownToolExecution(error);
                 }
-              },
-              awaitStore
-            } : undefined,
-            execute: () => withToolTimeout(
-              async (abortSignal) => {
-                started = true;
-                return definition.execute(parsedInput, {
-                  abortSignal,
-                  toolCall: call,
-                  step: 1,
-                  model: agent.model,
-                  realtimeConfig,
-                  runId: state!.runId,
-                  agentId: state!.agentId,
-                  scope: state!.scope,
-                  metadata: state!.metadata,
-                  idempotencyKey
-                });
-              },
-              (input.toolExecution ?? agent.toolExecution)?.timeoutMs,
-              executionSignal,
-              (signal) => { dispatch = trackToolDispatch(signal); }
-            ),
-            started: () => started,
-            // A remote call already sent cannot report its unknown outcome before this interruption wins.
-            dispatched: () => dispatch?.dispatched === true,
-            isInterruption,
-            onToolFailure: (error) => { failure = error; }
-          });
-          return failure
-            ? { toolCallId: call.id, toolName: call.name, error: { message: failure.message }, isError: true }
-            : { toolCallId: call.id, toolName: call.name, output, isError: false };
+                throw error;
+              }
+            }
+            if (!agent.store) output = serializeJsonValue(output);
+          } catch (error) {
+            if (executionSignal.aborted && (returned || definition.onError)) throw error;
+            const outcome = await handleToolFailure(hooks, error, { returned, wait: awaitHook });
+            if (!outcome.recovered) {
+              return { toolCallId: call.id, toolName: call.name, error: { message: outcome.error.message }, isError: true };
+            }
+            output = outcome.output;
+          }
+          return { toolCallId: call.id, toolName: call.name, output, isError: false };
         } catch (error) {
           // Any interruption of a claimed execution leaves its journal entry open.
-          const unresolved = isUnknownToolExecution(error) || (agent.store !== undefined && started && isInterruption(error));
+          // A completed journal entry already holds the output a guardrail failed to check.
+          const unresolved = agent.store
+            ? !returned && (isUnknownToolExecution(error) || (executing && started && isInterruption(error)))
+            : isUnknownToolExecution(error);
           // Persisted operations require identifiers; `state.error` still carries the diagnostic without them.
           if (unresolved && call.id && call.name) {
             unresolvedOperations.push(unresolvedToolOperation(operation));
@@ -858,6 +905,10 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
             }
 
             const parsed = definition.schema.safeParse(event.toolCall.input);
+            // Availability predicates require valid input, so these tools stay strict as in `runAgent()`.
+            if (!parsed.success && definition.isEnabled) {
+              throw new ValidationError(`Invalid input for tool "${event.toolCall.name}": ${parsed.error.message}`);
+            }
             if (!parsed.success) {
               const result = {
                 toolCallId: event.toolCall.id,
@@ -867,6 +918,14 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
               } satisfies ToolExecutionResult;
               await recordToolResult(result, fingerprint);
               continue;
+            }
+
+            if (definition.isEnabled || definition.inputGuardrails?.length) {
+              const executionContext = toolContext(event.toolCall, callLifetime.signal);
+              await awaitWithAbort(() => Promise.resolve().then(async () => {
+                await assertToolEnabled(definition, event.toolCall, parsed.data, executionContext);
+                await runToolGuardrails({ call: event.toolCall, tool: definition, parsedInput: parsed.data, executionContext }, "input");
+              }), callLifetime.signal);
             }
 
             const approval = await raceWithAbort(

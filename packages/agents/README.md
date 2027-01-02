@@ -221,7 +221,7 @@ Keep realtime dependencies explicit through the dedicated stable entry point:
 import { streamLiveAgent } from "@zhivex-ai/agents/realtime";
 ```
 
-Live agents share the tool journal and checkpoints of `runAgent()`. When cancellation interrupts a tool that may have taken effect, `collect()` still rejects with the abort error, and `state.error` and `state.taskOutcome` record the possible effects. See [live cancellation](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/REALTIME.md#cancellation-and-possible-effects).
+Live agents share the tool journal, per-tool `isEnabled`, guardrails and `onError`, and checkpoints of `runAgent()`. When cancellation interrupts a tool that may have taken effect, `collect()` still rejects with the abort error, and `state.error` and `state.taskOutcome` record the possible effects. See [live cancellation](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/REALTIME.md#cancellation-and-possible-effects).
 
 Tests can use deterministic doubles without adding them to the production root surface:
 
