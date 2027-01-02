@@ -54,6 +54,11 @@ export interface StreamImageGenerationEvent {
 
 export interface StreamFinishEvent {
   type: "finish";
+  /**
+   * Set by `streamText`. `"step"` ends one model response; `"operation"` ends the
+   * whole call and carries aggregated usage. Absent on events emitted by adapters.
+   */
+  scope?: "step" | "operation";
   providerRequestCount?: number;
   finishReason?: FinishReason;
   providerFinishReason?: string;

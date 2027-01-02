@@ -23,3 +23,13 @@ it("keeps order and metadata in unchanged redacted streams through the SDK facad
   const result = await streamText({ model, prompt: "go", redaction: {} }).collect();
   expect(result.messages.at(-1)?.parts).toEqual([data, { type: "text", text: "hello", providerMetadata }]);
 });
+
+it("exposes finish scope and truncation handling through the SDK facade", async () => {
+  const model = createMockLanguageModel({ streamEvents: [[{ type: "finish", finishReason: "stop" }], []] });
+  const scopes: unknown[] = [];
+  for await (const event of streamText({ model, prompt: "go", missingFinishMode: "error" }).eventStream) {
+    if (event.type === "finish") scopes.push(event.scope);
+  }
+  expect(scopes).toEqual(["step", "operation"]);
+  await expect(streamText({ model, prompt: "go", missingFinishMode: "error" }).collect()).rejects.toThrow(/without a finish event/);
+});

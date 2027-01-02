@@ -162,6 +162,8 @@ Adapters can set `capabilities.preserveStreamPartOrder` to keep text, tool calls
 
 `maxSteps` must be a positive safe integer; invalid values throw `ValidationError` before generation. The default remains one step.
 
+`streamText` sets `scope` on `finish` events: `"step"` for each model response and `"operation"` for the final event with aggregated usage. A model stream that ends without `finish` is reported as `"stop"` by default. Set `missingFinishMode: "error"` on `streamText` or `streamObject` to fail with `ParseError` before that step's tools run. Adapters that already reject truncated streams keep raising their own error.
+
 `generateText` and `streamText` check `abortSignal` between steps. Completed tool results still reach `onToolExecutionComplete`, and the call then rejects with the signal's reason before the next model request, even if the model ignores the signal.
 
 Text, object, and agent streams accept `streamBuffer: { maxHistory, maxSubscriberQueue, replayOverflow }`. Defaults retain 4,096 replay events and queue up to 256 events per active subscriber, with `replayOverflow: "error"`. Full replay can therefore reach its limit even with an active reader. For long responses, explicitly select `replayOverflow: "drop-oldest"`: active subscribers keep ordered delivery with backpressure, while readers starting later receive only the retained tail. `collect()` still returns the complete generated result. Retention limits count events, not tokens or bytes.
