@@ -1,3 +1,4 @@
+import { type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import {
   ConfigurationError,
   UnsupportedFeatureError,
@@ -30,7 +31,11 @@ import { createDeepSeekClients, type DeepSeekClients } from "./clients.js";
 
 export * from "./clients.js";
 
-export interface DeepSeekProviderOptions {
+/** Families whose capabilities this adapter vouches for under the conservative policy. */
+const isKnownModel = (modelId: string) =>
+  isDeepSeekVisionModel(modelId) || /^deepseek-(?:v4-pro|chat|reasoner)$/.test(modelId.trim().toLowerCase());
+
+export interface DeepSeekProviderOptions extends ModelCapabilityPolicyOptions {
   apiKey?: string;
   baseURL?: string;
   /** Base URL for DeepSeek beta APIs. Defaults to `<baseURL>/beta`. */
@@ -997,9 +1002,11 @@ export const createDeepSeek = (
     allowUnsafeEndpoints: options.allowUnsafeEndpoints
   });
 
+  const languageModel = withModelCapabilityPolicy(options, isKnownModel, (modelId) => new DeepSeekLanguageModel(modelId, apiKey, baseURL, betaBaseURL, fetcher));
+
   return createProviderAdapter({
     name: "deepseek",
-    languageModel: (modelId) => new DeepSeekLanguageModel(modelId, apiKey, baseURL, betaBaseURL, fetcher),
+    languageModel,
     ...clients,
     rawFetch
   });

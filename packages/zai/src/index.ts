@@ -1,3 +1,4 @@
+import { type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import {
   ConfigurationError,
   ParseError,
@@ -35,7 +36,10 @@ export const ZAI_CODING_BASE_URL = "https://api.z.ai/api/coding/paas/v4";
 export type ZAIEndpoint = "general" | "coding";
 export type ZAIReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
-export interface ZAIProviderOptions {
+/** Families whose capabilities this adapter vouches for under the conservative policy. */
+const isKnownModel = (modelId: string) => isAlwaysThinking(modelId) || isGLM52(modelId);
+
+export interface ZAIProviderOptions extends ModelCapabilityPolicyOptions {
   apiKey?: string;
   /** Overrides the selected official endpoint. */
   baseURL?: string;
@@ -877,10 +881,12 @@ export const createZAI = (
   }).toString().replace(/\/+$/, "");
   const rawFetch = options.fetch ?? globalThis.fetch;
   const fetcher = withManualRedirect(rawFetch);
+  const languageModel = withModelCapabilityPolicy(options, isKnownModel, (modelId) => new ZAILanguageModel(modelId, apiKey, baseURL, fetcher));
+
   return createProviderAdapter({
     name: "zai",
     endpoint,
-    languageModel: (modelId) => new ZAILanguageModel(modelId, apiKey, baseURL, fetcher),
+    languageModel,
     rawFetch
   });
 };

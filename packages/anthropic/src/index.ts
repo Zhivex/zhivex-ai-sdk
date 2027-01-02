@@ -1,3 +1,4 @@
+import { type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import type Anthropic from "@anthropic-ai/sdk";
 import { getAnthropicClient } from "#anthropic-client";
 import type { defaultCredentials } from "@anthropic-ai/sdk/lib/credentials/credential-chain";
@@ -62,7 +63,10 @@ const samplingParametersRemovedByApiVersion = (
   return names;
 };
 
-export interface AnthropicProviderOptions {
+/** Families whose capabilities this adapter vouches for under the conservative policy. */
+const isKnownModel = (modelId: string) => /^claude-(?:3(?:-[57])?-(?:opus|sonnet|haiku)|(?:opus|sonnet|haiku)-[45]|(?:fable|mythos)-5)(?:[-@]|$)/.test(normalizeModelId(modelId));
+
+export interface AnthropicProviderOptions extends ModelCapabilityPolicyOptions {
   /** Static API key or an async provider invoked before every request. */
   apiKey?: string | AnthropicApiKeyProvider | null;
   /** Static OAuth/WIF bearer token. Defaults to ANTHROPIC_AUTH_TOKEN. */
@@ -1986,15 +1990,17 @@ export const createAnthropic = (
   };
   let managedClient: AnthropicManagedAgentsClient | undefined;
 
+  const languageModel = withModelCapabilityPolicy(options, isKnownModel, (modelId) => new AnthropicLanguageModel(
+    modelId,
+    new DirectAnthropicMessagesTransport(auth, anthropicVersion, fetcher),
+    "anthropic",
+    {},
+    anthropicVersion
+  ), { extensible: () => ["structuredOutput"] });
+
   return createProviderAdapter({
     name: "anthropic",
-    languageModel: (modelId) => new AnthropicLanguageModel(
-      modelId,
-      new DirectAnthropicMessagesTransport(auth, anthropicVersion, fetcher),
-      "anthropic",
-      {},
-      anthropicVersion
-    ),
+    languageModel,
     rawFetch,
     get managedAgents() {
       if (!managedClient) {

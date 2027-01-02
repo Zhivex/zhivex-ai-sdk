@@ -1,3 +1,4 @@
+import { type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import {
   ConfigurationError,
   ProviderHTTPError,
@@ -60,7 +61,11 @@ export type {
   XAIVideoGenerationOptions
 } from "./media.js";
 
-export interface XAIProviderOptions {
+/** Families whose capabilities this adapter vouches for under the conservative policy. */
+const isKnownModel = (modelId: string) =>
+  isGrok5Beta(modelId) || /^grok-(?:4(?:\.(?:1|20|3|5|6|7))?|3|build-0\.1|code-fast-1)(?:[-@]|$)/.test(normalizedModelId(modelId));
+
+export interface XAIProviderOptions extends ModelCapabilityPolicyOptions {
   apiKey?: string;
   baseURL?: string;
   /** `us` selects https://us.api.x.ai/v1. Do not combine with baseURL. */
@@ -714,7 +719,7 @@ export const createXAI = (
 
   return createProviderAdapter({
     name: "xai",
-    languageModel,
+    languageModel: withModelCapabilityPolicy(options, isKnownModel, languageModel),
     groundedLanguageModel: (modelId) => new XAIGroundedLanguageModel(modelId, languageModel(modelId)),
     files: new XAIFilesClient(apiKey, baseURL, fetcher),
     rawFetch: fetcher,

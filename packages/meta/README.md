@@ -66,6 +66,10 @@ The shared Zhivex `audio` part is supported for MP3 and WAV input. Chat Completi
 
 Meta Model API has a native `computer` tool on Responses. The current Zhivex Meta adapter does not yet map native `computer_call` and `computer_call_output` items, so its native `computerUse` capability remains `false`. Use `runComputerUse()` for the SDK's portable function-and-screenshot path.
 
+## Unknown models
+
+Unrecognized model IDs keep their historical capabilities by default. Pass `unknownModelCapabilities: "conservative"` to limit them to text and streaming, `modelCapabilities` to declare verified features by model ID, and `warnOnUnknownModel: true` to log unrecognized IDs. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).
+
 Repository and full documentation:
 
 - <https://github.com/Zhivex/zhivex-ai-sdk>

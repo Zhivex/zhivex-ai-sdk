@@ -112,6 +112,10 @@ Image models are `grok-imagine-image` and `grok-imagine-image-2.0`. Prefer `grok
 
 `grok-tts` is text-to-speech (`POST /v1/tts`). `grok-voice-transcribe-2.0` is speech-to-text (`POST /v1/stt`). `grok-voice-3.0` is the speech-to-speech model. `grok-voice-2.0` is deprecated and is rejected.
 
+## Unknown models
+
+Unrecognized model IDs keep their historical capabilities by default. Pass `unknownModelCapabilities: "conservative"` to limit them to text and streaming, `modelCapabilities` to declare verified features by model ID, and `warnOnUnknownModel: true` to log unrecognized IDs. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).
+
 Repository and full documentation:
 
 - <https://github.com/Zhivex/zhivex-ai-sdk>

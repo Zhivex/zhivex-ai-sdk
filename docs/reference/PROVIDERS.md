@@ -143,6 +143,50 @@ console.log(fromAnthropic.text);
 ```
 
 
+## Unknown models
+
+Every adapter except OpenAI, OpenRouter and MiniMax accepts the same three factory options for language model IDs it does not recognize, such as a model released after your installed version, an opaque Azure deployment or a custom Ollama model.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `unknownModelCapabilities` | `"legacy"` | `"legacy"` keeps the adapter's historical assumptions. `"conservative"` advertises text generation and streaming only. |
+| `modelCapabilities` | none | Declares capabilities by exact model ID, under either policy and for known or unknown IDs. |
+| `warnOnUnknownModel` | `false` | Logs one `console.warn` per unrecognized, undeclared ID for each provider instance. |
+
+```ts
+import { createOllama } from "@zhivex-ai/ollama";
+
+const ollama = createOllama({
+  unknownModelCapabilities: "conservative",
+  warnOnUnknownModel: true,
+  modelCapabilities: {
+    "my-model:14b": { tools: true, structuredOutput: true, jsonMode: true, reasoning: true }
+  }
+});
+
+const model = ollama("my-model:14b");
+```
+
+The conservative profile turns off tools, native structured output, JSON mode, media input, reasoning, hosted tools and agent features, and reports agent Tier C. It keeps the adapter's sampling support. `generateObject()` in `auto` mode falls back to prompted output. Requests that use a disabled feature fail with `UnsupportedFeatureError` before reaching the provider, including direct `model.generate()` and `model.stream()` calls. The check covers the shared request fields and the native `tool_choice`, `parallel_tool_calls`, `response_format`, `text.format`, `output_config.format` and Ollama `format` options. Other `providerOptions` fields pass through to the adapter.
+
+A declaration can restore features that the adapter implements for that model, or turn features off. Nested `agentCapabilities` and `sampling` merge with the profile, and declared reasoning lists narrow the accepted values. Enabling a feature the adapter does not implement for that model fails with `ConfigurationError` when the model is created. Some adapters also accept features whose mapping is generic:
+
+| Adapter | Additional declarable features |
+| --- | --- |
+| Anthropic | `structuredOutput` |
+| Kimi, Ollama | `reasoning` |
+| Qwen | `tools`, `toolChoice`, `parallelToolCalls`, `structuredOutput`, `jsonMode`, `vision`, `audioInput` and `reasoning` on unrecognized IDs |
+| Vertex partner chat | `tools`, `toolChoice`, `parallelToolCalls`, `structuredOutput`, `jsonMode` and `vision` |
+
+Recognized IDs keep their current capabilities under both policies. Each adapter recognizes the model families it has profiles for, which include every text model in the [default catalog](../MODEL_CATALOG.md). The policy applies to `languageModel()` and the callable factory. Dedicated factories such as `groundedLanguageModel()` and `embeddingModel()` are unchanged.
+
+- **Azure OpenAI:** recognition uses the base model from `deployments` or `providerOptions.baseModel`. Declare capabilities in `deployments[name].capabilities` or in `modelCapabilities`, keyed by deployment name or base model.
+- **Ollama:** official library names such as `qwen3` or `llama3.2` are recognized with any tag. Namespaced and custom models need a declaration under the conservative policy.
+- **Vertex:** `chatModel()` follows the policy for managed models. Self-deployed endpoints keep their own `capabilities` option.
+- **OpenAI and OpenRouter** already default to `"conservative"` and accept `modelCapabilities`. **MiniMax** rejects unknown IDs.
+
+Set `warnOnUnknownModel: true` to find the IDs your application relies on, declare their verified features, and then switch to `"conservative"`.
+
 ## OpenAI GPT-6 Astra
 
 The OpenAI CLI starter and canonical Quickstart use `gpt-6-astra`. The adapter selects the Responses API automatically, including for tool calling and structured output. Existing explicit model selections and lower-cost alternatives remain available.

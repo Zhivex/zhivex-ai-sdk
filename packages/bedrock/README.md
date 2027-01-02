@@ -125,6 +125,10 @@ You can pass either `runtimeArn` plus `region` or an explicit AgentCore/Gateway 
 
 AgentCore tool annotations are untrusted by default, so SDK-managed tools require local approval even when the server advertises `readOnlyHint`. Set `trustServerToolAnnotations: true` only for a server whose annotation integrity you control. Destructive or open-world tools still require approval. Declared MCP `outputSchema` values are checked against `structuredContent`, and listing/calls are bounded by the configured page, tool-count, and timeout limits.
 
+## Unknown models
+
+Unrecognized model IDs keep their historical capabilities by default. Pass `unknownModelCapabilities: "conservative"` to limit them to text and streaming, `modelCapabilities` to declare verified features by model ID, and `warnOnUnknownModel: true` to log unrecognized IDs. Both runtimes apply it. Application inference profile ARNs and other opaque IDs count as unknown. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).
+
 Repository and full documentation:
 
 - <https://github.com/Zhivex/zhivex-ai-sdk>
