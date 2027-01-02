@@ -25,7 +25,6 @@ import type {
   AgentExecutionEnvironmentBinding,
   AgentRunInput,
   AgentRunState,
-  AgentRunStore,
   JsonValue,
   LanguageModel,
   ModelMessage
@@ -40,9 +39,12 @@ import {
 import {
   invokeOperationalHook
 } from "./telemetry.js";
+import { ensureValidIdempotencyInput, ensureValidScope, injectContextMessages } from "./shared.js";
 import {
   applyApprovalResponses
 } from "./approvals.js";
+
+export { ensureValidIdempotencyInput, ensureValidScope } from "./shared.js";
 
 /** Explicit maxSteps wins. stopWhen alone uses the shared safety ceiling, not 1 and not unlimited. */
 export const resolveAgentStepCeiling = (
@@ -133,44 +135,6 @@ const ensureValidStateInput = (input: AgentRunInput) => {
   ) {
     throw new ValidationError('The provided agent state belongs to a different tenant/user scope.');
   }
-};
-
-export const ensureValidIdempotencyInput = (input: AgentRunInput, store: AgentRunStore | undefined) => {
-  if (!input.idempotencyKey) {
-    return;
-  }
-
-  if (!store) {
-    throw new ValidationError('The "idempotencyKey" option requires an agent run "store".');
-  }
-
-  if (!store.claimIdempotencyKey) {
-    throw new ValidationError('The agent run "store" must implement "claimIdempotencyKey()" to use "idempotencyKey" safely.');
-  }
-};
-
-export const ensureValidScope = (scope: AgentRunInput["scope"]) => {
-  if (!scope) return;
-  if (typeof scope.tenantId !== "string" || scope.tenantId.length === 0) {
-    throw new ValidationError('Agent scope "tenantId" must be a non-empty string.');
-  }
-  for (const field of ["userId", "namespace"] as const) {
-    if (scope[field] !== undefined && (typeof scope[field] !== "string" || scope[field]!.length === 0)) {
-      throw new ValidationError(`Agent scope "${field}" must be a non-empty string when provided.`);
-    }
-  }
-};
-
-const injectContextMessages = (messages: ModelMessage[], extraMessages: ModelMessage[]): ModelMessage[] => {
-  if (!extraMessages.length) {
-    return messages;
-  }
-
-  if (messages[0]?.role === "system") {
-    return [messages[0], ...extraMessages, ...messages.slice(1)];
-  }
-
-  return [...extraMessages, ...messages];
 };
 
 const loadMemoryMessages = <TModel extends AgentDefinition["model"]>(

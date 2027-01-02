@@ -250,7 +250,35 @@ const result = await live.collect();
 console.log(result.outputText);
 ```
 
-When a store is configured and a tool returns but its output cannot be saved, `streamLiveAgent()` fails with `INDETERMINATE_TOOL_EXECUTION` and leaves the journal entry open. With `externalEffects: true`, a tool timeout or an unrecordable output produces the same diagnostic, with or without a store. Unlike `runAgent()`, a live agent still treats an `undefined` output as unrecordable, and a lost journal acknowledgement is reported as a tool error or, with `externalEffects: true`, as an unknown outcome.
+### Tool execution and checkpoints
+
+`streamLiveAgent()` keeps its own realtime loop and uses the same tool journal, outcome rules, and revisioned checkpoints as `runAgent()`.
+
+- Per-tool `isEnabled`, `inputGuardrails`, `outputGuardrails`, and `onError` run in the same order and with the same results as in `runAgent()`. `isEnabled` and input guardrails run before approval, and `isEnabled` runs again after it. A disabled tool before approval, invalid input for a tool with `isEnabled`, or a triggered guardrail fails the run. `onError` can replace an ordinary tool failure with an output, which output guardrails also check. It is not called for timeouts, cancellations, guardrail decisions, or unknown outcomes. Output guardrails run after the journal commit, as in `runAgent()`.
+- With a store, each tool call is journaled under the provider's call id with the idempotency key `<idempotencyKey or runId>:<toolCallId>`. Completed and failed entries are replayed, and an open entry rejects with `ConflictError`.
+- If a journaled tool returns and its output cannot be serialized or saved, the run fails with `IndeterminateToolExecutionError` and the journal entry stays open. A tool that returns `undefined` is journaled with `null`. When the store confirms that the completion was saved and only its acknowledgement was lost, the run continues with the persisted output.
+- With [`externalEffects: true`](./TOOLS.md#tools-with-external-effects), a tool timeout or an unrecordable output fails the run the same way, with or without a store. Tools from `createMcpToolSet()` do so by default when `toolExecution.timeoutMs` expires after dispatch. A timeout of any other tool still fails the run with `Tool execution timed out after <n>ms.`
+- `state.taskOutcome` reports the same projection as `runAgent()`. `needs_reconciliation` lists each unresolved call with its id, tool name, and idempotency key. Without a store, it lists the calls whose outcome was unknown. Checkpoints are written before and after each call, so a healthy in-flight call stays `in_progress`. Live approvals are immediate, so a denied call appears only as a tool error and the outcome is never `denied`.
+- When a checkpoint is saved and only its acknowledgement is lost, the runtime recognizes its own revision and can still persist the failure.
+
+### Cancellation and possible effects
+
+Cancellation can leave an external effect unknown when it interrupts a tool with `externalEffects: true` after it started, an MCP call after dispatch, or the journal write that follows any tool. Without a store, this includes an interruption while output guardrails check such a call.
+
+- If `abortSignal`, `connectOptions.signal`, or the run `timeoutMs` interrupts such a call, `collect()` still rejects with the abort or timeout error, and the status is still `cancelled` or `timed_out`. `state.error` keeps that message and adds `effectsPossible: true`, `retryable: false`, and `diagnosticCode: "INDETERMINATE_TOOL_EXECUTION"`. `state.taskOutcome` identifies the call.
+- If the provider cancels only that call through `session.toolCallSignal()`, the conversation continues without a tool result. The call is checkpointed in `state.taskOutcome` and is not executed again in the same run.
+
+Read these fields from the store, memory, `run-finish` telemetry, or the `agent-run-finish` event. The rejection of `collect()` does not carry them.
+
+`reconcileAgentToolExecution()` refuses cancelled runs and moves other runs to `queued`, which `streamLiveAgent()` cannot resume. Resolve live operations in your application. See [external effect reconciliation](../AGENTS.md#external-effect-reconciliation-beta).
+
+### Differences from `runAgent()`
+
+Live agents run tools one at a time and use only `toolExecution.timeoutMs`. Unknown tools and invalid input return a tool error, except invalid input for a tool with `isEnabled`. There is no application `context` for tool hooks. Live agents take no worker lease, apply no `maxStateBytes` limit, propagate telemetry and memory hook failures, and also save failed states to memory.
+
+### Compatibility
+
+Public types, entry points, journal ids, and idempotency keys are unchanged, and states saved earlier remain readable. Review code that compared live state or telemetry exactly, because `state.taskOutcome` and the `agentName`, `startedAt`, and `finishedAt` telemetry fields are now present. Tools that declare `isEnabled`, guardrails, or `onError` now enforce them in live agents. Also review code that relied on an `undefined` journaled output failing, on a lost acknowledgement being reported as an error, or on an MCP timeout after dispatch rejecting with the timeout message.
 
 Maintainers certify `streamLiveAgent()` separately from ordinary provider smoke.
 The opt-in gate uses real Gemini, Qwen, and OpenAI realtime sessions, requires one

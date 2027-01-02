@@ -14,6 +14,7 @@ assert.equal(agents.AGENT_RUN_STATE_SCHEMA_VERSION, 1);
 assert.equal(typeof agents.normalizeAgentRunState, "function");
 assert.equal(typeof agents.runAgent, "function");
 assert.equal(typeof agents.tool, "function");
+assert.equal(new agents.IndeterminateToolExecutionError().outcome, "unknown");
 assert.equal("createAgentRunLedger" in agents, false);
 
 assert.equal(typeof ops.createInMemoryAgentRunStore, "function");
@@ -22,6 +23,7 @@ assert.equal(typeof ops.runAgentEvaluation, "function");
 
 assert.equal(typeof controlPlane.createAgentControlPlane, "function");
 assert.equal(typeof controlPlane.normalizeAgentApprovalQueueItem, "function");
+assert.equal(typeof controlPlane.getAgentApprovalQueueErrorCode, "function");
 assert.equal("getHostedToolClass" in controlPlane, false);
 
 assert.equal(typeof beta.createAgentControlPlane, "function");

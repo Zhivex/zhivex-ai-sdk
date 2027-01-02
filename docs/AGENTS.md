@@ -125,7 +125,7 @@ Use `compaction` to bound active model context without rewriting prior completed
 
 ### Run store capabilities
 
-Every built-in run store exposes a read-only `store.capabilities` descriptor (`AgentRunStoreCapabilities`). Use it to inspect a store before deploying it, for example to require `store.capabilities?.durable` in production.
+Every built-in run store exposes a read-only `store.capabilities` descriptor (`AgentRunStoreCapabilities`, also exported from `@zhivex-ai/agents/ops`). Use it to inspect a store before deploying it, for example to require `store.capabilities?.durable` in production.
 
 | Store | `durable` | `coordination` | `listing` | `history` |
 | --- | --- | --- | --- | --- |
@@ -217,7 +217,7 @@ Context is ephemeral and must be supplied again on resume. Use `contextSchema` t
 
 For app-facing queues, import `createAgentApprovalQueue()` from `@zhivex-ai/agents/control-plane` to turn pending requests into redacted items with cryptographically random approval tokens, fingerprints, expiration, and resume URLs. Persist the queue item and token server-side, authorize the caller in the application, then call `controlPlane.resumeApproval()`; it validates the token, expiry, request fingerprint, and durable pending state before using store CAS to consume the approval exactly once. The SDK does not provide an HTTP authorization boundary.
 
-Rejections from the approval queue remain `ValidationError` instances with their existing messages and also carry a stable `code`. Read it with `getAgentApprovalQueueErrorCode(error)` from `@zhivex-ai/sdk`, `@zhivex-ai/core`, or `@zhivex-ai/core/control-plane`:
+Rejections from the approval queue remain `ValidationError` instances with their existing messages and also carry a stable `code`. Read it with `getAgentApprovalQueueErrorCode(error)` from `@zhivex-ai/sdk`, `@zhivex-ai/core`, `@zhivex-ai/core/control-plane`, or `@zhivex-ai/agents/control-plane`:
 
 | Code | Meaning |
 | --- | --- |
@@ -307,7 +307,7 @@ reconciliation even when the technical status is completed.
 
 If a journaled tool returns and its output cannot be serialized or saved, the run fails with `INDETERMINATE_TOOL_EXECUTION` and the journal entry stays `running` for reconciliation. This applies to every tool. A tool that returns `undefined` is journaled with `null` as its output. When the store confirms that the completion was saved and only its acknowledgement was lost, the run continues with the persisted output, as a replay would. A tool with `externalEffects` that was interrupted during that write still fails as indeterminate.
 
-Declare `externalEffects: true` on [tools with external effects](./reference/TOOLS.md#tools-with-external-effects) so that a timeout or cancellation after execution starts has the same result. Agents without a journal record the same diagnostic and refuse an automatic resume. Tools from `createMcpToolSet()` report an indeterminate MCP call the same way by default.
+Declare `externalEffects: true` on [tools with external effects](./reference/TOOLS.md#tools-with-external-effects) so that a timeout or cancellation after execution starts has the same result. Agents without a journal record the same diagnostic and refuse an automatic resume. Tools from `createMcpToolSet()` report an indeterminate MCP call the same way by default. `streamLiveAgent()` shares these rules and records cancellations in run state; see [live tool execution](./reference/REALTIME.md#tool-execution-and-checkpoints).
 
 Use `reconcileAgentToolExecution` from `@zhivex-ai/sdk` or
 `@zhivex-ai/agents/beta` with FileAgentRunStore, InMemoryAgentRunStore, SqliteAgentRunStore, or PostgresAgentRunStore:

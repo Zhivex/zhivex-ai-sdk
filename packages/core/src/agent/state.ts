@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "../deep-equal.js";
+import { confirmedCheckpoints, notifyCheckpoint, saveStateWithRevision } from "./checkpoint.js";
 import { synchronizeAgentCancellation } from "./cancellation-intent.js";
 import { observeChildState, reconcileChildRuns } from "./children.js";
 import {
@@ -25,7 +26,6 @@ import type {
   AgentRunOutput,
   AgentRunState,
   AgentRunPolicy,
-  AgentRunStore,
   AgentStep,
   GenerateTextOutput,
   LanguageModel,
@@ -41,11 +41,10 @@ import {
   invokeOperationalHook
 } from "./telemetry.js";
 
+export { saveStateWithRevision } from "./checkpoint.js";
+
 const DEFAULT_AGENT_MAX_STATE_BYTES = 4 * 1024 * 1024;
 
-// Only successful writes establish provenance. Keep an immutable snapshot tied
-// to the store and worker object, rather than trusting its mutable current state.
-const confirmedCheckpoints = new WeakMap<AgentRunState, { store: AgentRunStore; state: AgentRunState }>();
 const withoutCancellationTransition = (state: AgentRunState) => {
   const { revision, status, updatedAt, cancelledAt, cancellationReason, cancellationCascade, error, ...durable } = state;
   return durable;
@@ -119,31 +118,6 @@ export const finalizeState = <TOutput>(
   state.updatedAt = Date.now();
 
   return toOutput(state);
-};
-
-export const saveStateWithRevision = async (store: AgentRunStore, state: AgentRunState, serializedNextState?: string) => {
-  const expectedRevision = state.revision ?? 0;
-  const nextRevision = expectedRevision + 1;
-  const nextState = { ...state, revision: nextRevision } satisfies AgentRunState;
-  // A serialized checkpoint always comes from a normalized state, so parsing it
-  // again yields an independent confirmed copy without another validation pass.
-  const payload = serializedNextState === undefined ? cloneState(nextState) : JSON.parse(serializedNextState) as AgentRunState;
-  const confirmed = serializedNextState === undefined ? cloneState(payload) : JSON.parse(serializedNextState) as AgentRunState;
-  try {
-    await store.save(payload, { expectedRevision });
-  } catch (error) {
-    // Some stores commit and then fail to acknowledge. Only the exact payload
-    // proves this revision is ours. Never adopt a competing writer's revision.
-    if (!(error instanceof ConflictError)) {
-      try {
-        const saved = await store.load(state.runId, state.scope);
-        if (saved && isDeepStrictEqual(cloneState(saved), confirmed)) state.revision = nextRevision;
-      } catch { /* Preserve the original write error. */ }
-    }
-    throw error;
-  }
-  state.revision = nextRevision;
-  confirmedCheckpoints.set(state, { store, state: confirmed });
 };
 
 export const claimAgentExecution = async <TModel extends LanguageModel>(
@@ -230,30 +204,14 @@ export const persistState = async <TModel extends LanguageModel>(
       }
     }
   }
-  await emitTelemetryEvent(agent, {
-    type: "state-saved",
-    runId: state.runId,
-    agentId: state.agentId,
-    status: state.status
+  await notifyCheckpoint(state, {
+    emit: (event) => emitTelemetryEvent(agent, event),
+    // Provisional provider responses are only for recovery, never for memory.
+    memory: state.pendingOutputFromStep !== undefined || state.status === "failed" ? undefined : agent.memory,
+    saveMemory: async (save) => {
+      await invokeOperationalHook(agent, "memory", "save", state.runId, save, undefined);
+    }
   });
-  // Provisional provider responses are only for recovery, never for memory.
-  if (state.pendingOutputFromStep !== undefined || state.status === "failed") return;
-  await invokeOperationalHook(
-    agent,
-    "memory",
-    "save",
-    state.runId,
-    agent.memory?.save
-      ? () => agent.memory!.save!({
-          runId: state.runId,
-          agentId: state.agentId,
-          scope: state.scope,
-          state: cloneState(state),
-          metadata: state.metadata
-        })
-      : undefined,
-    undefined
-  );
 };
 
 /** Emergency terminal update has a 4 KiB allowance above the last durable

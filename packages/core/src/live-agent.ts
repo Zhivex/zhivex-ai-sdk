@@ -1,8 +1,31 @@
 import { BoundedReplayBroadcast } from "./bounded-broadcast.js";
 import { ConflictError, GuardrailTriggeredError, ValidationError } from "./errors.js";
 import { AGENT_RUN_STATE_SCHEMA_VERSION, normalizeAgentRunState } from "./agent-state.js";
-import { interpretJournalClaim, isJournalExecutionCompleted, journalIndeterminateError, completeJournalExecution } from "./agent/journal.js";
-import { hasExternalEffects, isUnknownToolExecution, unknownToolExecution } from "./tool-execution-outcome.js";
+import {
+  notifyCheckpoint,
+  projectAgentTaskOutcome,
+  saveStateWithRevision,
+  unresolvedToolOperation,
+  type UnresolvedToolOperation
+} from "./agent/checkpoint.js";
+import { canonicalJson, executeAgentTool, hasToolJournal, journalIndeterminateError } from "./agent/journal.js";
+import {
+  applyGuardrailFailure,
+  cloneMetadata,
+  cloneState,
+  emitRunFinishEvent,
+  emitRunStartEvents,
+  ensureValidIdempotencyInput,
+  ensureValidScope,
+  evaluateGuardrails,
+  indeterminateRunError,
+  injectContextMessages,
+  joinInstructions,
+  toAgentRunError,
+  type EmitAgentTelemetry
+} from "./agent/shared.js";
+import { hasExternalEffects, isUnknownToolExecution, trackToolDispatch, unknownToolExecution, type ToolDispatchTracker } from "./tool-execution-outcome.js";
+import { assertToolEnabled, handleToolFailure, runToolGuardrails, type ToolHookCall } from "./tool-hooks.js";
 import { normalizeMessages } from "./normalize-messages.js";
 import { createTextMessage, getTextFromParts, isCallableToolDefinition, serializeJsonValue, toolResultPart } from "./messages.js";
 import { createSecureId } from "#secure-id";
@@ -17,13 +40,11 @@ import type {
   AgentStoreScope,
   AgentStatus,
   AgentTelemetryEvent,
-  AgentToolCallJournalEntry,
   JsonValue,
   LiveAgentDefinition,
   LiveAgentRunInput,
   LiveAgentRunOutput,
   ModelMessage,
-  RealtimeEvent,
   RealtimeModel,
   RealtimeSession,
   RealtimeSessionConfig,
@@ -32,24 +53,10 @@ import type {
   ToolCall,
   ToolCollection,
   ToolDefinition,
-  ToolExecutionOptions,
+  ToolExecutionContext,
   ToolExecutionResult,
   ToolSet
 } from "./types.js";
-
-const joinInstructions = (...parts: Array<string | undefined>): string | undefined => {
-  const content = parts.map((part) => part?.trim()).filter((part): part is string => Boolean(part));
-  return content.length ? content.join("\n\n") : undefined;
-};
-
-const cloneMetadata = (...values: Array<Record<string, JsonValue> | undefined>) => {
-  const merged = Object.assign({}, ...values.filter(Boolean));
-  return Object.keys(merged).length ? merged : undefined;
-};
-
-// normalizeAgentRunState validates and returns a fresh JSON-compatible deep
-// copy, so a second JSON round trip would only repeat the same work.
-const cloneState = (state: AgentRunState): AgentRunState => normalizeAgentRunState(state);
 
 const createBaseState = (
   provider: string,
@@ -85,18 +92,11 @@ const createBaseState = (
   };
 };
 
-const applyGuardrailFailure = (
-  state: AgentRunState,
-  stage: "input" | "output",
-  trigger: AgentGuardrailTrigger
-): AgentRunState => ({
-  ...state,
-  status: "failed",
-  error: {
-    message: trigger.reason ?? `Agent ${stage} guardrail triggered.`
-  },
-  updatedAt: Date.now()
-});
+const awaitWithAbort = async <T>(operation: () => T | Promise<T>, abortSignal?: AbortSignal): Promise<T> => {
+  if (!abortSignal) return operation();
+  if (abortSignal.aborted) throw abortError(abortSignal);
+  return raceWithAbort(Promise.resolve(operation()), abortSignal);
+};
 
 const emitTelemetryEvent = async <TModel extends RealtimeModel>(
   agent: Pick<LiveAgentDefinition<TModel>, "onTelemetryEvent">,
@@ -108,138 +108,123 @@ const emitTelemetryEvent = async <TModel extends RealtimeModel>(
   else await operation;
 };
 
+const telemetryEmitter = (agent: Pick<LiveAgentDefinition, "onTelemetryEvent">, abortSignal?: AbortSignal): EmitAgentTelemetry =>
+  (event) => emitTelemetryEvent(agent, event, abortSignal);
+
 const checkpointState = async <TModel extends RealtimeModel>(
   agent: LiveAgentDefinition<TModel>,
   state: AgentRunState,
   abortSignal?: AbortSignal
 ) => {
   if (agent.store) {
-    const expectedRevision = state.revision ?? 0;
-    const nextRevision = expectedRevision + 1;
-    if (abortSignal?.aborted) throw abortError(abortSignal);
-    const save = Promise.resolve(
-      agent.store.save(cloneState({ ...state, revision: nextRevision }), { expectedRevision })
-    );
-    if (abortSignal) await raceWithAbort(save, abortSignal);
-    else await save;
-    state.revision = nextRevision;
+    await awaitWithAbort(() => saveStateWithRevision(agent.store!, state), abortSignal);
+  }
+};
+
+/** The journal projection is advisory here: an unreadable journal must not block a checkpoint. */
+const refreshTaskOutcome = async (
+  agent: LiveAgentDefinition,
+  state: AgentRunState,
+  unresolved: readonly UnresolvedToolOperation[],
+  abortSignal?: AbortSignal,
+  readTimeoutMs?: number
+) => {
+  const fallback = await projectAgentTaskOutcome(state, undefined, unresolved);
+  state.taskOutcome = fallback;
+  if (!agent.store?.listToolCalls) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    let read = awaitWithAbort(() => projectAgentTaskOutcome(state, agent.store, unresolved), abortSignal);
+    if (readTimeoutMs !== undefined) {
+      read = Promise.race([read, new Promise<typeof fallback>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), readTimeoutMs);
+      })]);
+    }
+    state.taskOutcome = await read;
+  } catch (error) {
+    if (abortSignal?.aborted) throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 };
 
 const persistState = async <TModel extends RealtimeModel>(
   agent: LiveAgentDefinition<TModel>,
   state: AgentRunState,
-  abortSignal?: AbortSignal
+  abortSignal?: AbortSignal,
+  unresolved: readonly UnresolvedToolOperation[] = [],
+  outcomeReadTimeoutMs?: number
 ) => {
   state.updatedAt = Date.now();
+  await refreshTaskOutcome(agent, state, unresolved, abortSignal, outcomeReadTimeoutMs);
   await checkpointState(agent, state, abortSignal);
-  await emitTelemetryEvent(agent, {
-    type: "state-saved",
-    runId: state.runId,
-    agentId: state.agentId,
-    status: state.status
-  }, abortSignal);
-  if (agent.memory?.save) {
-    const save = Promise.resolve().then(() => agent.memory!.save!({
-      runId: state.runId,
-      agentId: state.agentId,
-      scope: state.scope,
-      state: cloneState(state),
-      metadata: state.metadata
-    }));
-    if (abortSignal) await raceWithAbort(save, abortSignal);
-    else await save;
-  }
+  // Live agents propagate hook failures and keep saving memory for failed runs.
+  await notifyCheckpoint(state, {
+    emit: telemetryEmitter(agent, abortSignal),
+    memory: agent.memory,
+    saveMemory: async (save) => {
+      const operation = Promise.resolve().then(save);
+      if (abortSignal) await raceWithAbort(operation, abortSignal);
+      else await operation;
+    }
+  });
 };
 
-const runGuardrails = async <TRequest>(
+const runGuardrails = <TRequest>(
   agent: Pick<LiveAgentDefinition<RealtimeModel>, "onTelemetryEvent" | "id">,
   state: AgentRunState,
   stage: "input" | "output",
   guardrails: ReadonlyArray<((request: TRequest) => AgentGuardrailTrigger | void | Promise<AgentGuardrailTrigger | void>)> | undefined,
   requestFactory: (index: number) => TRequest,
   abortSignal?: AbortSignal
-) => {
-  for (const [index, guardrail] of (guardrails ?? []).entries()) {
-    const execution = Promise.resolve().then(() => guardrail(requestFactory(index)));
-    const trigger = abortSignal ? await raceWithAbort(execution, abortSignal) : await execution;
-    if (!trigger?.triggered) {
-      continue;
-    }
+) => evaluateGuardrails(state, stage, guardrails, requestFactory, telemetryEmitter(agent, abortSignal), (guardrail) => {
+  const execution = Promise.resolve().then(guardrail);
+  return abortSignal ? raceWithAbort(execution, abortSignal) : execution;
+});
 
-    await emitTelemetryEvent(agent, {
-      type: "guardrail-triggered",
-      runId: state.runId,
-      agentId: state.agentId,
-      stage,
-      reason: trigger.reason ?? `Agent ${stage} guardrail #${index + 1} triggered.`,
-      metadata: trigger.metadata
-    }, abortSignal);
-    return trigger;
-  }
-
-  return undefined;
-};
-
-const emitRunStartTelemetry = async <TModel extends RealtimeModel>(
+const emitRunStartTelemetry = <TModel extends RealtimeModel>(
   agent: LiveAgentDefinition<TModel>,
   state: AgentRunState,
   memoryMessages: ModelMessage[],
+  startedAt: number,
   abortSignal?: AbortSignal
-) => {
-  await emitTelemetryEvent(agent, {
-    type: "run-start",
-    runId: state.runId,
-    agentId: state.agentId,
-    provider: state.provider,
-    modelId: state.modelId,
-    maxSteps: state.maxSteps
-  }, abortSignal);
-  if (memoryMessages.length) {
-    await emitTelemetryEvent(agent, {
-      type: "memory-loaded",
-      runId: state.runId,
-      agentId: state.agentId,
-      messageCount: memoryMessages.length
-    }, abortSignal);
-  }
-};
+) => emitRunStartEvents(telemetryEmitter(agent, abortSignal), state, agent.name, memoryMessages, startedAt);
 
 const emitRunFinishTelemetry = async <TModel extends RealtimeModel>(
   agent: LiveAgentDefinition<TModel>,
   state: AgentRunState,
   abortSignal?: AbortSignal
 ) => {
-  await emitTelemetryEvent(agent, {
-    type: "run-finish",
-    runId: state.runId,
-    agentId: state.agentId,
-    status: state.status,
-    state: cloneState(state)
-  }, abortSignal);
+  await emitRunFinishEvent(telemetryEmitter(agent, abortSignal), state, agent.name);
 };
 
 const withToolTimeout = async <T>(
-  operation: (signal: AbortSignal | undefined) => Promise<T>,
-  timeoutMs?: number,
-  abortSignal?: AbortSignal
+  operation: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number | undefined,
+  abortSignal: AbortSignal,
+  onSignal: (signal: AbortSignal) => void
 ): Promise<T> => {
   const controller = new AbortController();
-  const abortFromCaller = () => controller.abort(abortSignal?.reason);
-  if (abortSignal?.aborted) {
+  const abortFromCaller = () => controller.abort(abortSignal.reason);
+  if (abortSignal.aborted) {
     abortFromCaller();
   } else {
-    abortSignal?.addEventListener("abort", abortFromCaller, { once: true });
+    abortSignal.addEventListener("abort", abortFromCaller, { once: true });
   }
   const signal = controller.signal;
+  onSignal(signal);
   const timer = timeoutMs === undefined
     ? undefined
     : setTimeout(() => controller.abort(new ToolExecutionTimeoutError(timeoutMs)), timeoutMs);
   try {
-    return await raceWithAbort(Promise.resolve().then(() => operation(signal)), signal);
+    return await raceWithAbort(Promise.resolve().then(() => {
+      // An interruption that already won must not start the tool.
+      if (signal.aborted) throw abortError(signal);
+      return operation(signal);
+    }), signal);
   } finally {
     if (timer) clearTimeout(timer);
-    abortSignal?.removeEventListener("abort", abortFromCaller);
+    abortSignal.removeEventListener("abort", abortFromCaller);
   }
 };
 
@@ -249,18 +234,6 @@ class ToolExecutionTimeoutError extends Error {
     this.name = "ToolExecutionTimeoutError";
   }
 }
-
-const injectContextMessages = (messages: ModelMessage[], extraMessages: ModelMessage[]): ModelMessage[] => {
-  if (!extraMessages.length) {
-    return messages;
-  }
-
-  if (messages[0]?.role === "system") {
-    return [messages[0], ...extraMessages, ...messages.slice(1)];
-  }
-
-  return [...extraMessages, ...messages];
-};
 
 const textFromMessage = (message: ModelMessage) => getTextFromParts(message.parts).trim();
 
@@ -272,38 +245,15 @@ const contextInstructions = (messages: ModelMessage[]): string | undefined => {
   return lines.length ? `Conversation context:\n${lines.join("\n")}` : undefined;
 };
 
-const ensureValidScope = (scope: AgentStoreScope | undefined) => {
-  if (!scope) return;
-  if (typeof scope.tenantId !== "string" || scope.tenantId.length === 0) {
-    throw new ValidationError('Live agent scope "tenantId" must be a non-empty string.');
-  }
-  for (const field of ["userId", "namespace"] as const) {
-    if (scope[field] !== undefined && (typeof scope[field] !== "string" || scope[field]!.length === 0)) {
-      throw new ValidationError(`Live agent scope "${field}" must be a non-empty string when provided.`);
-    }
-  }
-};
-
 const ensureDurableConfiguration = (
   agent: LiveAgentDefinition,
   input: LiveAgentRunInput,
   tools: ToolCollection | undefined
 ) => {
-  ensureValidScope(input.scope);
-  if (input.idempotencyKey && !agent.store) {
-    throw new ValidationError('The live agent "idempotencyKey" option requires an agent run "store".');
-  }
-  if (input.idempotencyKey && !agent.store?.claimIdempotencyKey) {
-    throw new ValidationError(
-      'The live agent run "store" must implement "claimIdempotencyKey()" to use "idempotencyKey" safely.'
-    );
-  }
+  ensureValidScope(input.scope, "Live agent");
+  ensureValidIdempotencyInput(input, agent.store, "Live agent");
   const hasCallableTools = Object.values(toToolSet(tools) ?? {}).some(isCallableToolDefinition);
-  if (
-    agent.store &&
-    hasCallableTools &&
-    (!agent.store.claimToolExecution || !agent.store.loadToolExecution || !agent.store.completeToolExecution)
-  ) {
+  if (agent.store && hasCallableTools && !hasToolJournal(agent.store)) {
     throw new ValidationError(
       'A live agent run "store" with local tools must implement claimToolExecution(), loadToolExecution(), and completeToolExecution().'
     );
@@ -376,6 +326,8 @@ const raceWithAbort = async <T>(operation: Promise<T>, signal: AbortSignal): Pro
 };
 
 const TERMINAL_FAILURE_CLEANUP_TIMEOUT_MS = 1_000;
+// Leaves most of the cleanup budget for writing the terminal state.
+const TERMINAL_OUTCOME_READ_TIMEOUT_MS = 250;
 
 const runTerminalFailureCleanup = async (
   operations: Array<(signal: AbortSignal) => void | Promise<void>>
@@ -398,15 +350,6 @@ const runTerminalFailureCleanup = async (
 
 const nextWithAbort = <T>(iterator: AsyncIterator<T>, signal: AbortSignal) =>
   raceWithAbort(Promise.resolve(iterator.next()), signal);
-
-const canonicalJson = (value: JsonValue | undefined): string => {
-  if (value === undefined) return "undefined";
-  if (Array.isArray(value)) return `[${value.map((entry) => canonicalJson(entry)).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
-  }
-  return JSON.stringify(value);
-};
 
 const sameJson = (left: JsonValue | undefined, right: JsonValue | undefined) =>
   canonicalJson(left) === canonicalJson(right);
@@ -524,6 +467,7 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
 
   const runner = (async () => {
     const runId = input.runId ?? createSecureId("run");
+    const invocationStartedAt = Date.now();
     const metadata = cloneMetadata(agent.metadata, input.metadata);
     let resolvedTools: ToolSet = {};
 
@@ -541,6 +485,10 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
     let finalText = "";
     let sessionError: Error | undefined;
     const processedToolCalls = new Map<string, { fingerprint: string; result: ToolExecutionResult }>();
+    // Kept in memory too, so runs without a listable journal still report them.
+    const unresolvedOperations: UnresolvedToolOperation[] = [];
+    let cancelledWithPossibleEffects = false;
+    const persist = (target: AgentRunState) => persistState(agent, target, lifetime.signal, unresolvedOperations);
 
     const closeSession = async () => {
       if (!session) return;
@@ -611,7 +559,7 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
             throw new ConflictError(`Live agent run "${normalized.runId}" is already ${normalized.status}.`);
           }
           state = normalized;
-          await emitRunStartTelemetry(agent, state, [], lifetime.signal);
+          await emitRunStartTelemetry(agent, state, [], invocationStartedAt, lifetime.signal);
           await publish({ type: "agent-run-start", currentStep: 1, maxSteps: 1 });
           await emitRunFinishTelemetry(agent, state, lifetime.signal);
           await publish({ type: "agent-run-finish", status: state.status, state: cloneState(state) });
@@ -644,8 +592,8 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
       const messages = injectContextMessages(baseMessages, memoryMessages);
       transcript = [...messages];
       state.messages = messages;
-      await emitRunStartTelemetry(agent, state, memoryMessages, lifetime.signal);
-      await persistState(agent, state, lifetime.signal);
+      await emitRunStartTelemetry(agent, state, memoryMessages, invocationStartedAt, lifetime.signal);
+      await persist(state);
       await publish({ type: "agent-run-start", currentStep: 1, maxSteps: 1 });
 
       const inputGuardrail = await runGuardrails(
@@ -665,7 +613,7 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
       if (inputGuardrail) {
         const failedState = applyGuardrailFailure(state, "input", inputGuardrail);
         state = failedState;
-        await persistState(agent, failedState, lifetime.signal);
+        await persist(failedState);
         await emitRunFinishTelemetry(agent, failedState, lifetime.signal);
         const error = new GuardrailTriggeredError(
           "input",
@@ -733,10 +681,23 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         transcript.push({ role: "tool", parts: [toolResultPart(result)] });
         state!.messages = transcript;
         state!.toolResults = toolResults;
-        await persistState(agent, state!, lifetime.signal);
+        await persist(state!);
         if (lifetime.signal.aborted) throw abortError(lifetime.signal);
         await raceWithAbort(session!.sendToolResult(result), lifetime.signal);
       };
+
+      const toolContext = (call: ToolCall, abortSignal: AbortSignal): ToolExecutionContext => ({
+        abortSignal,
+        toolCall: call,
+        step: 1,
+        model: agent.model,
+        realtimeConfig,
+        runId: state!.runId,
+        agentId: state!.agentId,
+        scope: state!.scope,
+        metadata: state!.metadata,
+        idempotencyKey: `${input.idempotencyKey ?? state!.runId}:${call.id}`
+      });
 
       const executeTool = async (
         definition: ToolDefinition,
@@ -745,109 +706,104 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         serializedInput: JsonValue,
         executionSignal: AbortSignal
       ): Promise<ToolExecutionResult> => {
-        const idempotencyKey = `${input.idempotencyKey ?? state!.runId}:${call.id}`;
-        let journalClaim: AgentToolCallJournalEntry | undefined;
-        if (agent.store) {
-          const candidate = {
-            runId: state!.runId,
-            scope: state!.scope,
-            toolCallId: call.id,
-            toolName: call.name,
-            status: "pending",
-            idempotencyKey,
-            revision: 0,
-            input: serializedInput,
-            updatedAt: Date.now()
-          } satisfies AgentToolCallJournalEntry;
-          if (executionSignal.aborted) throw abortError(executionSignal);
-          const claim = await raceWithAbort(
-            Promise.resolve(agent.store.claimToolExecution!(candidate)),
-            executionSignal
-          );
-          const decision = interpretJournalClaim(claim);
-          if (decision.kind !== "claimed") {
-            if (decision.entry.toolName !== call.name || !sameJson(decision.entry.input, serializedInput)) {
-              throw new ConflictError(`Realtime tool call id "${call.id}" was reused with a different payload.`);
-            }
-            if (decision.kind === "completed") {
-              return {
-                toolCallId: call.id,
-                toolName: call.name,
-                output: decision.entry.output ?? null,
-                isError: false
-              };
-            }
-            if (decision.kind === "failed") {
-              return {
-                toolCallId: call.id,
-                toolName: call.name,
-                error: { message: decision.entry.error?.message ?? `Tool "${call.name}" previously failed.` },
-                isError: true
-              };
-            }
-            throw journalIndeterminateError(call.name, decision.entry.idempotencyKey);
-          }
-          journalClaim = decision.entry;
+        const executionContext = toolContext(call, executionSignal);
+        const idempotencyKey = executionContext.idempotencyKey!;
+        const hooks: ToolHookCall & { tool: ToolDefinition } = { call, tool: definition, parsedInput, executionContext };
+        const operation = { toolCallId: call.id, toolName: call.name, idempotencyKey };
+        if (!agent.store && unresolvedOperations.some((known) => known.toolCallId === call.id)) {
+          throw journalIndeterminateError(call.name, idempotencyKey);
         }
-
-        const externalEffects = hasExternalEffects(definition);
+        const awaitStore = <T>(storeOperation: () => T | Promise<T>) => awaitWithAbort(storeOperation, executionSignal);
+        const awaitHook = <T>(hook: () => T | Promise<T>) => awaitWithAbort(() => Promise.resolve().then(hook), executionSignal);
+        const isInterruption = (error: unknown) => executionSignal.aborted || error instanceof ToolExecutionTimeoutError;
+        let started = false;
+        let dispatch: ToolDispatchTracker | undefined;
+        let failure: Error | undefined;
+        let executing = false;
         let returned = false;
-        let committing = false;
         try {
-          const rawOutput = await withToolTimeout(
-            async (abortSignal) => definition.execute(parsedInput, {
-              abortSignal,
-              toolCall: call,
-              step: 1,
-              model: agent.model,
-              realtimeConfig,
-              runId: state!.runId,
-              agentId: state!.agentId,
-              scope: state!.scope,
-              metadata: state!.metadata,
-              idempotencyKey
-            }),
-            (input.toolExecution ?? agent.toolExecution)?.timeoutMs,
-            executionSignal
-          );
-          returned = true;
-          const output = serializeJsonValue(rawOutput);
-          if (journalClaim) {
-            if (executionSignal.aborted) throw abortError(executionSignal);
-            committing = true;
-            await raceWithAbort(
-              completeJournalExecution(agent.store!, journalClaim, { status: "completed", output }),
-              executionSignal
-            );
+          let output: JsonValue = null;
+          try {
+            // Availability may change while an approval is pending.
+            if (definition.isEnabled) await awaitHook(() => assertToolEnabled(definition, call, parsedInput, executionContext));
+          } catch (error) {
+            if (executionSignal.aborted) throw error;
+            failure = error instanceof Error ? error : new Error(String(error));
+          }
+          if (!failure) {
+            executing = true;
+            const executed = await executeAgentTool({
+              tool: definition,
+              abortSignal: executionSignal,
+              journal: agent.store ? {
+                store: agent.store,
+                entry: { runId: state!.runId, scope: state!.scope, ...operation, input: serializedInput },
+                verifyExisting: (entry) => {
+                  if (entry.toolName !== call.name || !sameJson(entry.input, serializedInput)) {
+                    throw new ConflictError(`Realtime tool call id "${call.id}" was reused with a different payload.`);
+                  }
+                },
+                awaitStore
+              } : undefined,
+              execute: () => withToolTimeout(
+                async (abortSignal) => {
+                  started = true;
+                  return definition.execute(parsedInput, { ...executionContext, abortSignal });
+                },
+                (input.toolExecution ?? agent.toolExecution)?.timeoutMs,
+                executionSignal,
+                (signal) => { dispatch = trackToolDispatch(signal); }
+              ),
+              started: () => started,
+              // A remote call already sent cannot report its unknown outcome before this interruption wins.
+              dispatched: () => dispatch?.dispatched === true,
+              isInterruption,
+              deferSerialization: true,
+              onToolFailure: (error) => { failure = error; }
+            });
+            executing = false;
+            output = executed;
+          }
+          try {
+            if (failure) throw failure;
+            returned = true;
+            if (definition.outputGuardrails?.length) {
+              try {
+                await awaitHook(() => runToolGuardrails(hooks, "output", output));
+              } catch (error) {
+                // Without a journal, nothing else records an effect whose output was abandoned here.
+                if (executionSignal.aborted && !agent.store && (hasExternalEffects(definition) || dispatch?.dispatched)) {
+                  throw unknownToolExecution(error);
+                }
+                throw error;
+              }
+            }
+            if (!agent.store) output = serializeJsonValue(output);
+          } catch (error) {
+            if (executionSignal.aborted && (returned || definition.onError)) throw error;
+            const outcome = await handleToolFailure(hooks, error, { returned, wait: awaitHook });
+            if (!outcome.recovered) {
+              return { toolCallId: call.id, toolName: call.name, error: { message: outcome.error.message }, isError: true };
+            }
+            output = outcome.output;
           }
           return { toolCallId: call.id, toolName: call.name, output, isError: false };
         } catch (error) {
-          const normalizedError = error instanceof Error ? error : new Error(String(error));
-          if (executionSignal.aborted || normalizedError instanceof ToolExecutionTimeoutError) {
-            throw externalEffects && !executionSignal.aborted ? unknownToolExecution(normalizedError) : normalizedError;
+          // Any interruption of a claimed execution leaves its journal entry open.
+          // A completed journal entry already holds the output a guardrail failed to check.
+          const unresolved = agent.store
+            ? !returned && (isUnknownToolExecution(error) || (executing && started && isInterruption(error)))
+            : isUnknownToolExecution(error);
+          // Persisted operations require identifiers; `state.error` still carries the diagnostic without them.
+          if (unresolved && call.id && call.name) {
+            unresolvedOperations.push(unresolvedToolOperation(operation));
           }
-          if (isUnknownToolExecution(error)) throw error;
-          if (returned && (externalEffects || (journalClaim &&
-            !(committing && await raceWithAbort(isJournalExecutionCompleted(agent.store!, journalClaim), executionSignal))))) {
-            throw unknownToolExecution(normalizedError);
+          // A cancelled run keeps its abort rejection; the terminal state records the possible effects.
+          if (lifetime.signal.aborted && isUnknownToolExecution(error)) {
+            cancelledWithPossibleEffects = true;
+            throw abortError(lifetime.signal);
           }
-          if (journalClaim) {
-            try {
-              if (executionSignal.aborted) throw abortError(executionSignal);
-              await raceWithAbort(
-                completeJournalExecution(agent.store!, journalClaim, { status: "failed", error: { message: normalizedError.message } }),
-                executionSignal
-              );
-            } catch {
-              // Preserve the original tool error. A running journal entry blocks unsafe replay.
-            }
-          }
-          return {
-            toolCallId: call.id,
-            toolName: call.name,
-            error: { message: normalizedError.message },
-            isError: true
-          };
+          throw error;
         }
       };
 
@@ -949,6 +905,10 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
             }
 
             const parsed = definition.schema.safeParse(event.toolCall.input);
+            // Availability predicates require valid input, so these tools stay strict as in `runAgent()`.
+            if (!parsed.success && definition.isEnabled) {
+              throw new ValidationError(`Invalid input for tool "${event.toolCall.name}": ${parsed.error.message}`);
+            }
             if (!parsed.success) {
               const result = {
                 toolCallId: event.toolCall.id,
@@ -958,6 +918,14 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
               } satisfies ToolExecutionResult;
               await recordToolResult(result, fingerprint);
               continue;
+            }
+
+            if (definition.isEnabled || definition.inputGuardrails?.length) {
+              const executionContext = toolContext(event.toolCall, callLifetime.signal);
+              await awaitWithAbort(() => Promise.resolve().then(async () => {
+                await assertToolEnabled(definition, event.toolCall, parsed.data, executionContext);
+                await runToolGuardrails({ call: event.toolCall, tool: definition, parsedInput: parsed.data, executionContext }, "input");
+              }), callLifetime.signal);
             }
 
             const approval = await raceWithAbort(
@@ -1002,6 +970,11 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
           } catch (error) {
             if (!lifetime.signal.aborted && cancellationSignal?.aborted) {
               waitingForPostToolResponse = false;
+              if (unresolvedOperations.some((known) => known.toolCallId === event.toolCall.id)) {
+                state!.messages = transcript;
+                state!.toolResults = toolResults;
+                await persist(state!);
+              }
               continue;
             }
             throw error;
@@ -1075,6 +1048,7 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
       completedState.status = "completed";
       completedState.updatedAt = Date.now();
       completedState.error = undefined;
+      await refreshTaskOutcome(agent, completedState, unresolvedOperations, lifetime.signal);
 
       const result = createResult(completedState);
       const outputGuardrail = await runGuardrails(
@@ -1103,7 +1077,7 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         });
       }
 
-      await persistState(agent, finalState, lifetime.signal);
+      await persist(finalState);
       await emitRunFinishTelemetry(agent, finalState, lifetime.signal);
       await publish({ type: "agent-run-finish", status: finalState.status, state: cloneState(finalState) });
       return createResult(finalState);
@@ -1123,16 +1097,18 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
         state = {
           ...state,
           status,
-          error: isUnknownToolExecution(normalizedError)
-            ? { message: normalizedError.message, effectsPossible: true, retryable: false, diagnosticCode: "INDETERMINATE_TOOL_EXECUTION" }
-            : { message: normalizedError.message },
+          error: cancelledWithPossibleEffects ? indeterminateRunError(normalizedError.message) : toAgentRunError(normalizedError),
           ...(status === "cancelled"
             ? { cancelledAt: Date.now(), cancellationReason: normalizedError.message }
             : {}),
           updatedAt: Date.now()
         };
+        // Finish telemetry runs beside persistence and must already show what this run observed.
+        state.taskOutcome = await projectAgentTaskOutcome(state, undefined, unresolvedOperations);
         await runTerminalFailureCleanup([
-          (cleanupSignal) => ownsRun ? persistState(agent, state!, cleanupSignal) : Promise.resolve(),
+          (cleanupSignal) => ownsRun
+            ? persistState(agent, state!, cleanupSignal, unresolvedOperations, TERMINAL_OUTCOME_READ_TIMEOUT_MS)
+            : Promise.resolve(),
           (cleanupSignal) => emitRunFinishTelemetry(agent, state!, cleanupSignal),
           () => closeSession()
         ]);

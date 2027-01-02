@@ -144,8 +144,10 @@ If a subagent pauses for approval, the parent exposes a `kind: "subagent"` reque
 Use `createAgentApprovalQueue()` when the application needs queue items with approval tokens and resume URLs.
 
 ```ts
-import { createAgentApprovalQueue } from "@zhivex-ai/agents/control-plane";
+import { createAgentApprovalQueue, getAgentApprovalQueueErrorCode } from "@zhivex-ai/agents/control-plane";
 ```
+
+Read the stable code of an approval queue rejection with `getAgentApprovalQueueErrorCode(error)`.
 
 ## Production State
 
@@ -174,7 +176,9 @@ Run stores claim an `idempotencyKey` before model or tool execution and persist 
 
 SQLite and Postgres support renewable worker leases, expired-run recovery, model/tool checkpoints, paginated run queries, retention cleanup, and a durable tool journal. The journal reuses completed results and refuses to repeat an indeterminate effect. Forward `context.idempotencyKey` and `context.abortSignal` from every side-effecting tool to the external API. The file store is a local-development backend with best-effort cross-process coordination.
 
-Set `policy: { leaseMode: "required" }` to reject a run with `ConfigurationError` unless its store implements `acquireLease`, `renewLease`, and `releaseLease`. The check runs before any state is written or resumed. When `leaseMode` is omitted, leases are used only if the store supports them; `"disabled"` skips them. A failure to save a tool result after the tool returned leaves the journal entry indeterminate for reconciliation. Set `externalEffects: true` on side-effecting tools to apply the same rule when a timeout or cancellation interrupts them.
+Set `policy: { leaseMode: "required" }` to reject a run with `ConfigurationError` unless its store implements `acquireLease`, `renewLease`, and `releaseLease`. The check runs before any state is written or resumed. When `leaseMode` is omitted, leases are used only if the store supports them; `"disabled"` skips them. A failure to save a tool result after the tool returned leaves the journal entry indeterminate for reconciliation. Set `externalEffects: true` on side-effecting tools to apply the same rule when a timeout or cancellation interrupts them. The run then rejects with `IndeterminateToolExecutionError`, which a tool can also throw when it cannot tell whether its effect happened.
+
+Built-in run stores describe their durability, coordination, and listing guarantees in `store.capabilities` (`AgentRunStoreCapabilities` from `@zhivex-ai/agents/ops`).
 
 Store keys are canonical opaque digests of the full identity tuple, so delimiter-containing tenant, user, session, workflow, artifact, run, and memory identifiers remain isolated. File stores create new directories and files with private permissions (`0700`/`0600`). Matching legacy delimiter-based records remain readable and are removed after a successful migrated write.
 
@@ -216,6 +220,8 @@ Keep realtime dependencies explicit through the dedicated stable entry point:
 ```ts
 import { streamLiveAgent } from "@zhivex-ai/agents/realtime";
 ```
+
+Live agents share the tool journal, per-tool `isEnabled`, guardrails and `onError`, and checkpoints of `runAgent()`. When cancellation interrupts a tool that may have taken effect, `collect()` still rejects with the abort error, and `state.error` and `state.taskOutcome` record the possible effects. See [live cancellation](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/REALTIME.md#cancellation-and-possible-effects).
 
 Tests can use deterministic doubles without adding them to the production root surface:
 

@@ -63,6 +63,7 @@ export type {
   AgentRunSaveOptions,
   AgentRunSnapshot,
   AgentRunStore,
+  AgentRunStoreCapabilities,
   AgentRunStoreScopeOptions,
   AgentRunTreeCancellationResult,
   AgentRunTreeNode,

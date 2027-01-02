@@ -14,9 +14,7 @@ import type {
   ModelMessage,
   ToolApprovalEvent
 } from "../types.js";
-import {
-  cloneState
-} from "./common.js";
+import { emitRunFinishEvent, emitRunStartEvents } from "./shared.js";
 
 export const invokeOperationalHook = async <TModel extends LanguageModel, TResult>(
   agent: AgentDefinition<TModel>,
@@ -198,34 +196,7 @@ export const emitRunStartTelemetry = async <TModel extends LanguageModel>(
   approvals: AgentApprovalResponse[] | undefined,
   invocationStartedAt: number
 ) => {
-    await emitTelemetryEvent(agent, {
-      type: "run-start",
-      runId: state.runId,
-      agentId: state.agentId,
-      agentName: agent.name,
-      provider: state.provider,
-      modelId: state.modelId,
-      maxSteps: state.maxSteps,
-      startedAt: invocationStartedAt
-  });
-
-  if (state.handoff) {
-    await emitTelemetryEvent(agent, {
-      type: "handoff",
-      runId: state.runId,
-      agentId: state.agentId,
-      handoff: state.handoff
-    });
-  }
-
-  if (memoryMessages.length) {
-    await emitTelemetryEvent(agent, {
-      type: "memory-loaded",
-      runId: state.runId,
-      agentId: state.agentId,
-      messageCount: memoryMessages.length
-    });
-  }
+  await emitRunStartEvents((event) => emitTelemetryEvent(agent, event), state, agent.name, memoryMessages, invocationStartedAt);
 
   for (const approval of approvals ?? []) {
     await emitTelemetryEvent(agent, {
@@ -241,13 +212,5 @@ export const emitRunFinishTelemetry = async <TModel extends LanguageModel>(
   agent: AgentDefinition<TModel>,
   state: AgentRunState
 ) => {
-  await emitTelemetryEvent(agent, {
-    type: "run-finish",
-    runId: state.runId,
-    agentId: state.agentId,
-    agentName: agent.name,
-    status: state.status,
-    state: cloneState(state),
-    finishedAt: Date.now()
-  });
+  await emitRunFinishEvent((event) => emitTelemetryEvent(agent, event), state, agent.name);
 };

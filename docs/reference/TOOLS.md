@@ -223,6 +223,8 @@ const charge = tool({
 
 `payments` is an application-owned client. Forward `context.idempotencyKey` and `context.abortSignal` to it. See [external effect reconciliation](../AGENTS.md#external-effect-reconciliation-beta) for resolving an interrupted agent tool call.
 
+`streamLiveAgent()` applies the same rules. When the run or a single call is cancelled, it records the possible effects in run state and keeps its usual cancellation behavior; see [live cancellation](./REALTIME.md#cancellation-and-possible-effects).
+
 `createMcpToolSet()`, `createHttpTool()`, and `createRemoteA2aAgentTool()` accept `externalEffects` and apply it to their own timeouts and response handling, as described below and in [A2A](../A2A.md#client).
 
 ## MCP
@@ -246,7 +248,7 @@ SDK-managed MCP tools are supervised by default, and server annotations are untr
 By default, every tool from `createMcpToolSet()` throws `IndeterminateToolExecutionError`, with the original failure in `cause`, in these cases:
 
 - The client rejects with code `INDETERMINATE`, as the HTTP and stdio clients do after a request was sent.
-- `callToolTimeoutMs`, `toolExecution.timeoutMs` in `generateText()`, `streamText()`, or an agent run, or the caller's abort signal interrupts a call after dispatch.
+- `callToolTimeoutMs`, `toolExecution.timeoutMs` in `generateText()`, `streamText()`, `streamLiveAgent()`, or an agent run, or the caller's abort signal interrupts a call after dispatch. Cancelling a live run [records this in run state](./REALTIME.md#cancellation-and-possible-effects).
 - The [MCP server](../MCP_SERVER.md#unknown-outcomes) reports an unknown outcome.
 
 The HTTP and stdio clients report when they dispatch, so failures before that point remain ordinary tool errors. For any other client, invoking `callTool` counts as dispatch and a `TimeoutError` it raises is also indeterminate. A custom client can report the same outcome by throwing an `Error` with `code: "INDETERMINATE"`. A call that is already aborted is not sent.
