@@ -1,6 +1,6 @@
 {
   "name": "@zhivex-ai/gemini",
-  "version": "0.18.1",
+  "version": "0.19.0",
   "description": "Gemini adapter for Zhivex AI SDK.",
   "license": "MIT",
   "type": "module",
@@ -53,6 +53,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@zhivex-ai/core": "^1.44.0"
+    "@zhivex-ai/core": "^1.45.0"
   }
 }

@@ -1,5 +1,35 @@
 # @zhivex-ai/vertex
 
+## 2.1.0
+
+### Minor Changes
+
+- a607ecd: Stop returning `thought: true` parts as ordinary text or media. `reasoning.includeThoughts: true` now requests thought summaries from `generateContent`, which arrive as `provider-data` of type `reasoning_summary` and are omitted when history is replayed. Unrequested thoughts and intermediate thought images are dropped, and Vertex Live reports thoughts as `realtime-provider-data`.
+- 38bd4af: Add the opt-in `unknownModelCapabilities: "conservative"` policy, per-model `modelCapabilities` declarations and the `warnOnUnknownModel` warning for language models. Azure OpenAI also accepts `capabilities` in each `deployments` entry, and Ollama maps shared reasoning for models declared with `reasoning: true`. The default behavior is unchanged.
+
+### Patch Changes
+
+- 6c409f6: Report blocked GenerateContent responses as `finishReason: "content-filter"`. Gemini now recognizes `promptFeedback.blockReason` and filtering reasons such as `SAFETY` and `RECITATION`, and a blocked prompt ends a stream with a `finish` event, so `missingFinishMode: "error"` no longer treats it as truncated. Grounded generation on Gemini and Vertex uses the same mapping. The Beta `@zhivex-ai/gemini/transport` entrypoint exports `normalizeGenerateContentFinish()`.
+- c79af7c: Add the Beta `@zhivex-ai/gemini/transport` and `@zhivex-ai/gemini/profiles` entrypoints, which share the GenerateContent protocol and model facts between Gemini and Vertex. `@zhivex-ai/gemini/neon` and the root `usesGeminiThinkingLevel` and `geminiImageGenerationConfig` exports are deprecated aliases. Existing requests and responses are unchanged.
+- 42a2270: Run xAI language models and Vertex Grok Responses on the shared `@zhivex-ai/openai/transport` engine. Requests, results and stored history are unchanged. Errors and warnings that used to name OpenAI now name `xai` or `vertex`, including `ProviderToolCallError.provider`; `diagnosticCode` and `reason` stay the same.
+- Updated dependencies [0529abf]
+- Updated dependencies [6c409f6]
+- Updated dependencies [c79af7c]
+- Updated dependencies [a607ecd]
+- Updated dependencies [0f350c1]
+- Updated dependencies [4540676]
+- Updated dependencies [a5b9669]
+- Updated dependencies [672ba9a]
+- Updated dependencies [82479ce]
+- Updated dependencies [5cde66f]
+- Updated dependencies [26e7257]
+- Updated dependencies [5d76e17]
+- Updated dependencies [38bd4af]
+  - @zhivex-ai/openai@0.22.0
+  - @zhivex-ai/gemini@0.19.0
+  - @zhivex-ai/core@1.45.0
+  - @zhivex-ai/anthropic@0.18.0
+
 ## 2.0.0
 
 ### Major Changes

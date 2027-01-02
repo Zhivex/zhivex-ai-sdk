@@ -1,6 +1,6 @@
 {
   "name": "@zhivex-ai/anthropic",
-  "version": "0.17.1",
+  "version": "0.18.0",
   "description": "Anthropic adapter for Zhivex AI SDK.",
   "license": "MIT",
   "type": "module",
@@ -48,6 +48,6 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
-    "@zhivex-ai/core": "^1.44.0"
+    "@zhivex-ai/core": "^1.45.0"
   }
 }

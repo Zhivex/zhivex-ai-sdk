@@ -1,6 +1,6 @@
 {
   "name": "@zhivex-ai/sdk",
-  "version": "1.50.0",
+  "version": "1.51.0",
   "description": "Unified high-level SDK for multi-provider AI workflows.",
   "license": "MIT",
   "type": "module",
@@ -136,6 +136,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@zhivex-ai/core": "~1.44.0"
+    "@zhivex-ai/core": "~1.45.0"
   }
 }
