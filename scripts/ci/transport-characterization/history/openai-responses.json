@@ -1,0 +1,108 @@
+{
+  "generated turn": [
+    {"role":"user","parts":[{"type":"text","text":"Weather in Madrid?"}]},
+    {
+      "role": "assistant",
+      "parts": [
+        {"type":"provider-data","provider":"openai","data":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}},
+        {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"}}},
+        {
+          "type": "provider-data",
+          "provider": "openai",
+          "data": {
+            "type": "responses_output",
+            "items": [
+              {"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"},
+              {"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"}
+            ]
+          }
+        },
+        {"type":"provider-data","provider":"openai","data":{"responseId":"resp_1"}}
+      ]
+    },
+    {"role":"tool","parts":[{"type":"tool-result","toolResult":{"toolCallId":"call_1","toolName":"lookup","output":{"forecast":"sunny"},"isError":false}}]},
+    {
+      "role": "assistant",
+      "parts": [
+        {"type":"text","text":"Sunny."},
+        {"type":"provider-data","provider":"openai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+        {"type":"provider-data","provider":"openai","data":{"responseId":"resp_2"}}
+      ]
+    }
+  ],
+  "streamed turn": [
+    {"role":"user","parts":[{"type":"text","text":"Weather in Madrid?"}]},
+    {
+      "role": "assistant",
+      "parts": [
+        {"type":"provider-data","provider":"openai","data":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}},
+        {"type":"provider-data","provider":"openai","data":{"type":"responses_output","items":[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}]}},
+        {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"}}},
+        {"type":"provider-data","provider":"openai","data":{"type":"responses_output","items":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"}]}},
+        {"type":"provider-data","provider":"openai","data":{"responseId":"resp_1"}}
+      ]
+    },
+    {"role":"tool","parts":[{"type":"tool-result","toolResult":{"toolCallId":"call_1","toolName":"lookup","output":{"forecast":"sunny"},"isError":false}}]},
+    {
+      "role": "assistant",
+      "parts": [
+        {"type":"text","text":"Sunny."},
+        {"type":"provider-data","provider":"openai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+        {"type":"provider-data","provider":"openai","data":{"responseId":"resp_2"}}
+      ]
+    }
+  ],
+  "generated stateless turn": [
+    {"role":"user","parts":[{"type":"text","text":"Weather in Madrid?"}]},
+    {
+      "role": "assistant",
+      "parts": [
+        {"type":"provider-data","provider":"openai","data":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}},
+        {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"}}},
+        {"type":"provider-data","provider":"openai","data":{"responseId":"resp_1"}},
+        {
+          "type": "provider-data",
+          "provider": "openai",
+          "data": {
+            "type": "responses_output",
+            "items": [
+              {"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"},
+              {"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"}
+            ]
+          }
+        }
+      ]
+    },
+    {"role":"tool","parts":[{"type":"tool-result","toolResult":{"toolCallId":"call_1","toolName":"lookup","output":{"forecast":"sunny"},"isError":false}}]},
+    {
+      "role": "assistant",
+      "parts": [
+        {"type":"text","text":"Sunny."},
+        {"type":"provider-data","provider":"openai","data":{"responseId":"resp_2"}},
+        {"type":"provider-data","provider":"openai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}}
+      ]
+    }
+  ],
+  "streamed stateless turn": [
+    {"role":"user","parts":[{"type":"text","text":"Weather in Madrid?"}]},
+    {
+      "role": "assistant",
+      "parts": [
+        {"type":"provider-data","provider":"openai","data":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}},
+        {"type":"provider-data","provider":"openai","data":{"type":"responses_output","items":[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"Thinking."}],"encrypted_content":"opaque"}]}},
+        {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"}}},
+        {"type":"provider-data","provider":"openai","data":{"type":"responses_output","items":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"city\":\"Madrid\"}","status":"completed"}]}},
+        {"type":"provider-data","provider":"openai","data":{"responseId":"resp_1"}}
+      ]
+    },
+    {"role":"tool","parts":[{"type":"tool-result","toolResult":{"toolCallId":"call_1","toolName":"lookup","output":{"forecast":"sunny"},"isError":false}}]},
+    {
+      "role": "assistant",
+      "parts": [
+        {"type":"text","text":"Sunny."},
+        {"type":"provider-data","provider":"openai","data":{"type":"responses_output","items":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Sunny.","annotations":[]}]}]}},
+        {"type":"provider-data","provider":"openai","data":{"responseId":"resp_2"}}
+      ]
+    }
+  ]
+}

@@ -88,6 +88,18 @@ Repeat the affected scope on a new commit, model, deployment or endpoint, after 
 
 Each route uses a fixed model and endpoint from the [suite manifest](../../scripts/ci/adapter-contract/manifest.ts), so environment overrides for live tests do not change offline evidence. A new integration route needs an entry there.
 
+## Transport characterization suite
+
+[`scripts/ci/transport-characterization-responses.test.ts`](../../scripts/ci/transport-characterization-responses.test.ts) and [`scripts/ci/transport-characterization-gemini.test.ts`](../../scripts/ci/transport-characterization-gemini.test.ts) pin the current behavior of the Responses adapters (OpenAI, xAI, Vertex, Azure OpenAI), xAI Chat and the GenerateContent adapters (Gemini, Vertex). They call each adapter directly over a simulated transport and compare request bodies, results, stream events, continuation and errors with the recordings in `scripts/ci/transport-characterization/fixtures/`. Both run as part of `bun run test`.
+
+A recording describes what an adapter does today, including known quirks. After an intentional change, regenerate the recordings and review the diff:
+
+```bash
+ZHIVEX_UPDATE_CHARACTERIZATION=1 bunx vitest run scripts/ci/transport-characterization
+```
+
+The conversations in `scripts/ci/transport-characterization/history/` stand for history that applications have already stored. Regeneration adds missing entries and keeps existing ones, so keep them when the output format changes.
+
 ## Evidence bound to adapter versions
 
 Every result records the adapter package version. When `--merge` loads a passing result observed on a different version than the checkout, the result becomes `stale`, keeps its original `observedStatus` and records `metadata.staleReason`.
