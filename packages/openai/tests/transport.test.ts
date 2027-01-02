@@ -236,6 +236,12 @@ describe("createResponsesModel", () => {
     expect(failed.seen.at(-1)).toMatchObject({ type: "finish", finishReason: "error" });
     expect(failed.error).toMatchObject({ reason: "response_failed", effectsPossible: true, usage: { totalTokens: 5 } });
 
+    for (const event of [done(image), { type: "response.image_generation_call.partial_image", partial_image_b64: "AQI=", partial_image_index: 0 }]) {
+      const afterImage = await run(sse(event, terminal("failed")));
+      expect(afterImage.seen[0]).toMatchObject({ type: "image-generation" });
+      expect(afterImage.error).toMatchObject({ effectsPossible: true, retryable: false });
+    }
+
     const incomplete = await run(sse(done({ ...call, status: "incomplete" }), terminal("incomplete")));
     expect(incomplete.error).toBeUndefined();
     expect(incomplete.seen.map((event) => event.type)).toEqual(["provider-data", "finish"]);

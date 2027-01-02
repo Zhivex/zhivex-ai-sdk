@@ -299,6 +299,7 @@ export const streamResponses = async function* (
       );
       if (normalized) {
         recordHostedImageBytes(normalized.image);
+        sawHostedItem = true;
         yield {
           type: "image-generation",
           provider: ctx.provider,
@@ -369,6 +370,7 @@ export const streamResponses = async function* (
       }
 
       if (item?.type === "image_generation_call" && type === "response.output_item.done" && ctx.extensions.hostedImages) {
+        sawHostedItem = true;
         const normalized = normalizeImageGenerationCall(
           item,
           imageGeneration?.outputFormat ?? "png",
