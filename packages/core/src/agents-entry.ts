@@ -5,6 +5,7 @@ export {
   UnsupportedFeatureError,
   GuardrailTriggeredError,
   ToolNotRegisteredError,
+  IndeterminateToolExecutionError,
   ProviderHTTPError,
   ProviderToolCallError,
   ParseError

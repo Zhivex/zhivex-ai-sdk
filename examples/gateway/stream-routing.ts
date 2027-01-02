@@ -9,7 +9,9 @@ const gateway = createGateway({
     openai: createOpenAI({ apiKey: requiredEnv("OPENAI_API_KEY") }),
     anthropic: createAnthropic({ apiKey: requiredEnv("ANTHROPIC_API_KEY") })
   },
-  maxRetries: 1
+  maxRetries: 1,
+  // Long responses can exceed the default 4,096-event replay limit.
+  streamBuffer: { replayOverflow: "drop-oldest" }
 });
 
 section("Gateway Stream");

@@ -115,13 +115,30 @@ For shared stores, always pass `scope: { tenantId, userId?, namespace? }`. It pa
 
 Streams have bounded replay/backpressure and state has a 4 MiB default serialized limit. Request snapshots are incremental, so multi-step histories grow linearly. Telemetry and memory adapters are best effort unless `hookFailurePolicy` explicitly selects strict failure semantics.
 
-Legacy states without a schema version or revision are normalized. Unknown future schema versions are rejected; use `normalizeAgentRunState()` or `migrateAgentRunState()` at application persistence boundaries.
+Legacy states without a schema version or revision are normalized. Unknown future schema versions are rejected; use `normalizeAgentRunState()` or `migrateAgentRunState()` at application persistence boundaries. Both apply an ordered chain of forward-only migrations, so a state moves through each intermediate schema version on its way to the current one.
 
 Capsules created with `createAgentCapsule()` bind a canonical SHA-256 harness fingerprint to their agent definition. Resume with `capsule.agent`; a mismatched id, version, fingerprint, or execution-environment binding is rejected before model or tool work. The legacy migration flags in `AgentRunPolicy` are explicit one-time escape hatches, not compatibility defaults.
 
 Use `executionEnvironment` when the application has a container, microVM, remote worker, or policy boundary that must own tool execution. The runtime acquires it once per run, authorizes every call during atomic batch preflight, reauthorizes immediately before execution, and releases it with the final status. The adapter must provide the actual isolation; the SDK contract alone is not a sandbox. `@zhivex-ai/sandbox-docker` is the experimental reference Docker adapter. It is not a hosted sandbox and it does not include a local Unix fallback.
 
 Use `compaction` to bound active model context without rewriting prior completed runs through `AgentMemoryStore`. The runtime preserves leading system messages and a recent atomic tool tail, persists the compacted messages and digests before the provider call, resets the step snapshot offset at that boundary, and exposes compactions in replay and streaming.
+
+### Run store capabilities
+
+Every built-in run store exposes a read-only `store.capabilities` descriptor (`AgentRunStoreCapabilities`). Use it to inspect a store before deploying it, for example to require `store.capabilities?.durable` in production.
+
+| Store | `durable` | `coordination` | `listing` | `history` |
+| --- | --- | --- | --- | --- |
+| In-memory | `false` | `"process"` | `"scan"` | `"snapshot"` |
+| File | `true` | `"process"` | `"scan"` | `"snapshot"` |
+| SQLite | `true` | `"host"` | `"indexed"` | `"snapshot"`, or `"incremental"` with `history: "incremental"` |
+| Postgres | `true` | `"cluster"` | `"indexed"` | `"snapshot"` |
+
+All four built-in stores also report `compareAndSwap`, `idempotency`, `leases`, `toolJournal`, `reconciliation`, and `retention` as `true`. `coordination` names the widest set of workers the store is intended to coordinate. The file store reports `"process"` because its leases are meant for local development.
+
+The descriptor is optional and informational. The runtime still decides from the methods a store implements, so custom stores without `capabilities` behave as before. A wrapper that removes methods from a built-in store should update or omit the descriptor it copies.
+
+SQLite `list()` and `deleteExpired()` filter, order, and page inside the database and read at most one row more than the page size. Results and cursors are unchanged. The store keeps a derived `<tableName>_list_index` table beside the run table; see [SQLite listing and retention](./maintainers/AGENT_STORE_MIGRATION.md#sqlite-listing-and-retention) for upgrade details.
 
 ## Tools And Safety
 
@@ -200,6 +217,21 @@ Context is ephemeral and must be supplied again on resume. Use `contextSchema` t
 
 For app-facing queues, import `createAgentApprovalQueue()` from `@zhivex-ai/agents/control-plane` to turn pending requests into redacted items with cryptographically random approval tokens, fingerprints, expiration, and resume URLs. Persist the queue item and token server-side, authorize the caller in the application, then call `controlPlane.resumeApproval()`; it validates the token, expiry, request fingerprint, and durable pending state before using store CAS to consume the approval exactly once. The SDK does not provide an HTTP authorization boundary.
 
+Rejections from the approval queue remain `ValidationError` instances with their existing messages and also carry a stable `code`. Read it with `getAgentApprovalQueueErrorCode(error)` from `@zhivex-ai/sdk`, `@zhivex-ai/core`, or `@zhivex-ai/core/control-plane`:
+
+| Code | Meaning |
+| --- | --- |
+| `APPROVAL_QUEUE_ITEM_INVALID` | The queue item is malformed. |
+| `APPROVAL_TOKEN_INVALID` | The token is missing or does not match. |
+| `APPROVAL_DECISION_INVALID` | `approve`, `reason`, or `now` is invalid. |
+| `APPROVAL_EXPIRED` | The queue item has expired. |
+| `APPROVAL_STORE_REQUIRED` | The agent has no run store. |
+| `APPROVAL_RUN_NOT_FOUND` | The run does not exist in this scope. |
+| `APPROVAL_ALREADY_CONSUMED` | The approval is no longer pending. |
+| `APPROVAL_AGENT_MISMATCH`, `APPROVAL_REQUEST_MISMATCH`, `APPROVAL_FINGERPRINT_MISMATCH`, `APPROVAL_KIND_MISMATCH` | The queue item does not match the persisted request. |
+
+A concurrent resume can still raise `ConflictError`, which has no approval code.
+
 Tool execution timeouts abort the `AbortSignal` passed as the second argument to `tool.execute(input, context)`. Tools that perform I/O should forward `context.abortSignal` to their client so cancellation stops the underlying work; timeout cancellation is cooperative for tools that ignore the signal.
 
 Child approvals are promoted to the parent as `kind: "subagent"` requests. The parent embeds the waiting child checkpoint in `state.childRuns`; after the parent decision is collected, `resumeAgent()` re-enters the same unresolved subagent tool and resumes the same child run. Child provider-approval messages remain isolated from the parent model transcript.
@@ -218,11 +250,11 @@ for await (const text of stream.textStream) {
 const final = await stream.collect();
 ```
 
-Use `toUIAgentStreamResponse()` for server routes that need UI stream chunks with agent lifecycle events, approval requests, and tool progress. Step chunks are status summaries, and terminal `agent-run-finish` state is omitted unless `includeAgentRunFinish` is set on `toUIMessageStream`, `toUIMessageStreamResponse`, or `toUIAgentStreamResponse`.
+Use `toUIAgentStreamResponse()` for server routes that need UI stream chunks with agent lifecycle events, approval requests, and tool progress. Step chunks are status summaries, and terminal `agent-run-finish` state is omitted unless `includeAgentRunFinish` is set on `toUIMessageStream`, `toUIMessageStreamResponse`, or `toUIAgentStreamResponse`. For untrusted clients, pass `projection: "public"` to reduce approvals, drop provider data, and hide internal errors; see [server-side chat](./SERVER_CHAT.md).
 
 ## Sessions
 
-`Agent` runs are single-run primitives. For multi-turn applications, use `Runner + SessionService` from `@zhivex-ai/sdk`. The [session recipes](./reference/AGENTS.md#runner-and-sessions) contain the complete two-turn example, storage choices, schema migration and revision semantics. Use Postgres sessions for production serverless deployments.
+`Agent` runs are single-run primitives. For multi-turn applications, use `Runner + SessionService` from `@zhivex-ai/sdk`. The [session recipes](./reference/AGENTS.md#runner-and-sessions) contain the complete two-turn example, storage choices, schema migration and revision semantics. Use Postgres sessions for production serverless deployments. `createChatHandler()` exposes a Runner as a chat endpoint; see [server-side chat](./SERVER_CHAT.md).
 
 ## Multi-Agent Patterns
 
@@ -273,9 +305,9 @@ journal entries; applications must still validate their business success criteri
 A denied approval is reported as `denied`. Agent evaluations reject pending
 reconciliation even when the technical status is completed.
 
-If a journaled tool returns and its output cannot be serialized or saved, the run fails with `INDETERMINATE_TOOL_EXECUTION` and the journal entry stays `running` for reconciliation. This applies to every tool. When the store confirms that the completion was saved and only its acknowledgement was lost, the entry stays `completed` and the original error is reported as before, unless the tool declares `externalEffects`.
+If a journaled tool returns and its output cannot be serialized or saved, the run fails with `INDETERMINATE_TOOL_EXECUTION` and the journal entry stays `running` for reconciliation. This applies to every tool. A tool that returns `undefined` is journaled with `null` as its output. When the store confirms that the completion was saved and only its acknowledgement was lost, the run continues with the persisted output, as a replay would. A tool with `externalEffects` that was interrupted during that write still fails as indeterminate.
 
-Declare `externalEffects: true` on [tools with external effects](./reference/TOOLS.md#tools-with-external-effects) so that a timeout or cancellation after execution starts has the same result. Agents without a journal record the same diagnostic and refuse an automatic resume.
+Declare `externalEffects: true` on [tools with external effects](./reference/TOOLS.md#tools-with-external-effects) so that a timeout or cancellation after execution starts has the same result. Agents without a journal record the same diagnostic and refuse an automatic resume. Tools from `createMcpToolSet()` report an indeterminate MCP call the same way by default.
 
 Use `reconcileAgentToolExecution` from `@zhivex-ai/sdk` or
 `@zhivex-ai/agents/beta` with FileAgentRunStore, InMemoryAgentRunStore, SqliteAgentRunStore, or PostgresAgentRunStore:
@@ -310,6 +342,9 @@ its result within this run; use a distinct operation ID for a new intentional
 mutation. Other inputs are separate operations. Lease ownership is fenced at each
 write. File, memory, SQLite, and PostgreSQL stores implement this fencing
 capability; direct journal editing is not a supported reconciliation workflow.
+PostgreSQL locks the lease row with `FOR SHARE` until each fenced write commits,
+so another worker cannot take over or release that lease in between. The
+database role needs `UPDATE` privilege on the lease table for this lock.
 
 ## Per-invocation memory opt-out
 

@@ -64,6 +64,92 @@ console.log(result.attempts);
 
 The gateway also supports `streamText()`, `generateObject()`, and `streamObject()` through one Core generation loop. A provider is fixed once its stream emits, while a later model step in the same tool loop can still fail over before emitting provider output. Object routes skip incompatible targets before making a provider call: native mode requires `structuredOutput`, prompted mode requires `jsonMode`, and auto mode accepts either capability. In auto mode, the gateway prepares native output or a schema prompt for each destination independently, and `objectMode` reports the mode used by the final provider.
 
+## Generation options
+
+`GatewayRequest` accepts a fixed set of Core `GenerateTextOptions`. Alongside `temperature`, `maxTokens`, `tools`, `toolChoice`, `toolExecution`, `maxSteps`, `reasoning` and `providerOptions`, it forwards these options to the same Core loop:
+
+| Option | Behavior through the gateway |
+| --- | --- |
+| `topP` | Sent to each destination. Adapters that do not support it ignore it, as in Core. |
+| `redaction` | Applies the Core redaction policy to input, output, tool arguments and tool results. Attempt diagnostics keep their own credential masking. |
+| `toolApprovalPolicy` | Decides whether each tool call runs. Pending approvals appear in `approvalRequests`; use `runAgent()` or `streamAgent()` to resume them. |
+| `stopWhen` | Ends the tool loop early. Without `maxSteps`, Core allows up to 20 steps, and `maxTotalAttempts` still applies. |
+| `prepareStep` | Overrides tools, tool choice, system or messages for one step. Returning a different `model` fails, because that call would skip routing, egress, admission and budget checks. |
+| `output` | `Output.text()` or `Output.object({ schema })`. The result is in `response.output`. Object output follows the same capability rules as `generateObject()`. |
+| `streamBuffer` | Replay and subscriber limits for streams. See [long streams](#long-streams). |
+
+```ts
+import { stepCountIs } from "@zhivex-ai/core";
+
+const response = await gateway.generate({
+  primary: { provider: "openai", modelId: "gpt-4o-mini" },
+  messages: [{ role: "user", content: "Classify this ticket: my invoice is wrong." }],
+  tools: supportTools,
+  topP: 0.9,
+  redaction: { includeEmails: true },
+  toolApprovalPolicy: ({ toolCall }) => toolCall.name !== "refund",
+  stopWhen: stepCountIs(3),
+  prepareStep: ({ stepNumber }) => (stepNumber > 1 ? { toolChoice: "none" } : undefined),
+  output: ticketOutput // Output.object({ schema }) from @zhivex-ai/core
+});
+console.log(response.output);
+```
+
+The gateway still owns model selection, retries, deadlines and egress, so Core options such as `model`, `maxRetries` and `egressPolicy` are not forwarded. `generateObject()` and `streamObject()` accept the same options except `output`; use `schema` there. `runAgent()` and `streamAgent()` also accept them except `output`; set `outputSchema` on the configured agent. A request-level `redaction` replaces the policy on a configured agent, and `false` disables it.
+
+When `prepareStep` adds tools or message parts, the gateway skips destinations that cannot handle that step. Tool history that the hook imports follows the same [compatibility rules](#continuing-canonical-tool-history) as request-level history. Keep these options under application control when building requests from client input.
+
+## Long streams
+
+By default Core keeps every stream event for replay and fails after 4,096 events, even while a reader is active. For long responses, set `replayOverflow: "drop-oldest"` on the gateway or on one request:
+
+```ts
+import { createGateway } from "@zhivex-ai/gateway";
+import { createOpenAI } from "@zhivex-ai/openai";
+
+const gateway = createGateway({
+  adapters: { openai: createOpenAI() },
+  streamBuffer: { replayOverflow: "drop-oldest" }
+});
+
+const stream = gateway.streamText({
+  primary: { provider: "openai", modelId: "gpt-4o-mini" },
+  messages: [{ role: "user", content: "Write a long migration guide." }]
+});
+for await (const chunk of stream.textStream) process.stdout.write(chunk);
+console.log((await stream.collect()).usage);
+```
+
+Active readers receive every event in order, readers that start later receive only the retained tail, and `collect()` returns the complete result. Start reading right after creating the stream. Each field in the request overrides the same field from `GatewayConfig`. For `streamAgent()`, a configured agent's `streamBuffer` sits between the two.
+
+## Custom provider IDs
+
+`GatewayProviderId` remains the closed union of built-in providers. To route to your own adapter, opt in with a type argument on `createGateway()` and register the adapter under that ID in `adapters`, or name it in a `deployments` entry:
+
+```ts
+import { openaiCompatible } from "@zhivex-ai/core";
+import { createGateway, createGatewayMetrics, type GatewayProviderId } from "@zhivex-ai/gateway";
+
+type Provider = GatewayProviderId | "acme";
+
+const gateway = createGateway<Provider>({
+  adapters: {
+    acme: openaiCompatible({ name: "acme", baseURL: "https://llm.example.com/v1", apiKey: process.env.ACME_API_KEY! })
+  },
+  providerCostsPer1kTokens: { acme: 0.002 },
+  metrics: createGatewayMetrics<Provider>()
+});
+
+await gateway.generate({
+  primary: { provider: "acme", modelId: "acme-large" },
+  messages: [{ role: "user", content: "Hello" }]
+});
+```
+
+Pass the same type argument when you annotate values yourself, such as `GatewayRequest<Provider>` or `GatewayResponse<Provider>`, and when you create metrics, circuit breakers, admission controllers or routing policies for those IDs. Use `GatewayProviderId | (string & {})` to accept any ID while keeping autocompletion for the built-in ones.
+
+Custom IDs have 1 to 128 letters, digits, dots, underscores or hyphens and start with a letter or digit. An unregistered custom ID fails with `unsupported provider`. Per-provider settings, attempts and `providerUsed` use the same ID. Supply pricing through `providerCostsPer1kTokens` or your own `modelCatalog` when a cost limit applies.
+
 ## Vertex partner routing
 
 Register one Vertex adapter with Google Cloud credentials. The publisher stays
@@ -155,7 +241,10 @@ import type { ModelMessage } from "@zhivex-ai/core";
 import { createAnthropic } from "@zhivex-ai/anthropic";
 import { createGateway, type GatewayRequest } from "@zhivex-ai/gateway";
 
-const gateway = createGateway({ adapters: { anthropic: createAnthropic() } });
+const gateway = createGateway({
+  adapters: { anthropic: createAnthropic() },
+  streamBuffer: { replayOverflow: "drop-oldest" }
+});
 const messages: ModelMessage[] = [
   { role: "user", parts: [{ type: "text", text: "What is the temperature in Buenos Aires?" }] },
   { role: "assistant", parts: [{
@@ -435,7 +524,9 @@ Core cache implementation. No semantic similarity cache is enabled.
 
 Only non-streaming text-only model steps without tools or `providerOptions` are
 eligible. Tool effects, portable tool history, images and provider state bypass
-this cache. Identical simultaneous misses share one upstream call (up to 1024
+this cache. Requests with active `redaction`, `toolApprovalPolicy`, `stopWhen` or
+`prepareStep` also bypass it, including redaction and approval policies inherited
+from a configured agent. `topP` is part of the cache key. Identical simultaneous misses share one upstream call (up to 1024
 active keys). One caller cancelling does not cancel the other subscribers; all
 subscribers leaving aborts the shared call. Cache reads time out after `cache.timeoutMs` (default 50 ms); writes are detached,
 bounded to 256 pending operations and use the same timeout. Cache failures do not

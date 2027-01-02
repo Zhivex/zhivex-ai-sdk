@@ -35,6 +35,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       provider: "openai",
       modelId: "gpt-6.3-astra",
+      modelType: "text",
       contextWindowTokens: 1_050_000,
       contextWindowType: "combined",
       maxInputTokens: 922_000,
@@ -61,6 +62,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       provider: "openai",
       modelId: "gpt-6.2-astra",
+      modelType: "text",
       contextWindowTokens: 1_050_000,
       contextWindowType: "combined",
       maxInputTokens: 922_000,
@@ -87,6 +89,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       provider: "openai",
       modelId: "gpt-6.2-sol",
+      modelType: "text",
       contextWindowTokens: 1_050_000,
       contextWindowType: "combined",
       maxInputTokens: 922_000,
@@ -113,6 +116,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-6.1-terra",
+      "modelType": "text",
       "contextWindowTokens": 1050000,
       "contextWindowType": "combined",
       "maxInputTokens": 922000,
@@ -144,6 +148,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-6.1-sol",
+      "modelType": "text",
       "contextWindowTokens": 1050000,
       "contextWindowType": "combined",
       "maxInputTokens": 922000,
@@ -173,6 +178,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-6-sol",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.002,
       "cachedInputCostPer1kTokens": 0.0002,
       "cacheWriteCostPer1kTokens": 0.0025,
@@ -192,6 +198,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-6-luna",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.0001,
       "cachedInputCostPer1kTokens": 1e-05,
       "cacheWriteCostPer1kTokens": 0.000125,
@@ -211,6 +218,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-6-cyber",
+      "modelType": "text",
       "contextWindowTokens": 1050000,
       "contextWindowType": "combined",
       "maxInputTokens": 922000,
@@ -241,19 +249,23 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     },
     {
       "provider": "openai",
-      "modelId": "gpt-live-1"
+      "modelId": "gpt-live-1",
+      "modelType": "realtime"
     },
     {
       "provider": "openai",
-      "modelId": "gpt-live-1.1"
+      "modelId": "gpt-live-1.1",
+      "modelType": "realtime"
     },
     {
       "provider": "openai",
-      "modelId": "gpt-live-1.2"
+      "modelId": "gpt-live-1.2",
+      "modelType": "realtime"
     },
     {
       "provider": "openai",
       "modelId": "gpt-6-astra",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.01,
       "cachedInputCostPer1kTokens": 0.001,
       "cacheWriteCostPer1kTokens": 0.0125,
@@ -273,6 +285,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-5.6-sol",
+      "modelType": "text",
       pricingTerms: { source: "https://developers.openai.com/api/docs/models/gpt-5.6-sol", verifiedAt: "2026-12-03", notes: "Standard rates. Cache write rate is the 30-minute tier ($12.50 per million for 12 hours)." },
       "aliases": [
         "gpt-5.6"
@@ -297,6 +310,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-5.6-terra",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.002,
       "cachedInputCostPer1kTokens": 0.0002,
       "cacheWriteCostPer1kTokens": 0.0025,
@@ -317,6 +331,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-5.6-luna",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.0002,
       "cachedInputCostPer1kTokens": 2e-05,
       "cacheWriteCostPer1kTokens": 0.00025,
@@ -338,6 +353,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-5.5",
+      "modelType": "text",
       "costPer1kTokens": 0.005,
       "recommendedFor": [
         "chat",
@@ -349,6 +365,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-5.4",
+      "modelType": "text",
       "costPer1kTokens": 0.0025,
       "recommendedFor": [
         "chat",
@@ -360,6 +377,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-5.4-mini",
+      "modelType": "text",
       "costPer1kTokens": 0.00075,
       "recommendedFor": [
         "chat",
@@ -371,6 +389,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-4o-mini",
+      "modelType": "text",
 
       "contextWindowTokens": 128000,
       "contextWindowType": "combined",
@@ -389,6 +408,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-image-2.6-flare",
+      "modelType": "image",
       "pricingTerms": {
         "source": "https://developers.openai.com/api/docs/pricing",
         "verifiedAt": "2026-11-07",
@@ -401,6 +421,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-image-2.6-sunburst",
+      "modelType": "image",
       "pricingTerms": {
         "source": "https://developers.openai.com/api/docs/pricing",
         "verifiedAt": "2026-11-07",
@@ -413,6 +434,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-image-2.5-flare",
+      "modelType": "image",
       "aliases": [
         "gpt-image-2.5-flare-2026-09-08"
       ],
@@ -423,6 +445,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-image-2.5-sunburst",
+      "modelType": "image",
       "aliases": [
         "gpt-image-2.5-sunburst-2026-09-08"
       ],
@@ -433,6 +456,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-image-2",
+      "modelType": "image",
       "recommendedFor": [
         "vision"
       ]
@@ -440,6 +464,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-realtime-2.1",
+      "modelType": "realtime",
       "recommendedFor": [
         "chat",
         "tools",
@@ -450,6 +475,7 @@ export const openaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "openai",
       "modelId": "gpt-realtime-2.1-mini",
+      "modelType": "realtime",
       "recommendedFor": [
         "chat",
         "tools",

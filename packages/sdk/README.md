@@ -36,7 +36,12 @@ Use provider-backed models from Bun, Node.js, route handlers, workers, or other 
 
 Focused entrypoints are available for smaller and more explicit imports:
 
-- `@zhivex-ai/sdk/runtime` for generation and runtime helpers
+- `@zhivex-ai/sdk/generation` for generation and runtime helpers
+- `@zhivex-ai/sdk/runtime` as a compatible alias of `@zhivex-ai/sdk/generation`
+- `@zhivex-ai/sdk/agents` for the agent runtime and safety helpers, without storage backends
+- `@zhivex-ai/sdk/ops` for agent stores, traces, and operational helpers
+- `@zhivex-ai/sdk/control-plane` for capsules, approval queues, and ledgers
+- `@zhivex-ai/sdk/realtime` for the live agent runtime
 - `@zhivex-ai/sdk/workflows` for declarative workflows and state services
 - `@zhivex-ai/sdk/ui` for UI message and SSE contracts
 - `@zhivex-ai/sdk/mcp-http` for opt-in Stable MCP HTTP transport and OAuth with host-owned token storage
@@ -45,6 +50,8 @@ Focused entrypoints are available for smaller and more explicit imports:
 - `@zhivex-ai/sdk/a2a` for the opt-in Experimental Agent2Agent 1.0 server and client. Browser bundles keep the client and throw from the server factory
 - `@zhivex-ai/sdk/evals` for agent, workflow, and Beta comparative model evaluations
 - `@zhivex-ai/agents` for the dedicated agent-first facade
+
+`@zhivex-ai/sdk/generation`, `agents`, `ops`, `control-plane`, and `realtime` expose the same symbols as the `@zhivex-ai/core` subpaths of the same name.
 
 The release-managed default model inventory is available from the SDK root or
 `@zhivex-ai/sdk/catalog`. `@zhivex-ai/core` keeps catalog contracts and the
@@ -71,6 +78,7 @@ runtime symbols with `getApiStability()` and review
 - Quickstart: <https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/QUICKSTART.md>
 - Agents guide: <https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md>
 - Next.js guide: <https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/NEXTJS.md>
+- Server-side chat guide: <https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/SERVER_CHAT.md>
 - Production guide: <https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/PRODUCTION.md>
 - Workflows guide: <https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/WORKFLOWS.md>
 - Artifact Service: <https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/ARTIFACTS.md>
@@ -102,4 +110,8 @@ Import `streamText` from `@zhivex-ai/sdk`; `model` is your provider-backed model
 
 ## Tools with external effects
 
-Set `externalEffects: true` in `tool()` for operations such as payments. A timeout or cancellation after execution starts then stops the run with an unknown outcome (`effectsPossible: true`, `retryable: false`). For agents, `policy: { leaseMode: "required" }` rejects runs whose store cannot hold worker leases. See [tools with external effects](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/TOOLS.md#tools-with-external-effects).
+Set `externalEffects: true` in `tool()` for operations such as payments. A timeout or cancellation after execution starts then stops the run with an unknown outcome (`effectsPossible: true`, `retryable: false`). The error is an `IndeterminateToolExecutionError`, which tools can also throw themselves. `createMcpToolSet()` raises it by default for indeterminate MCP calls, and `createMcpToolSet()` and `createHttpTool()` accept `externalEffects`. For agents, `policy: { leaseMode: "required" }` rejects runs whose store cannot hold worker leases. See [tools with external effects](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/TOOLS.md#tools-with-external-effects).
+
+## Run store capabilities
+
+Built-in run stores describe their guarantees in `store.capabilities` (`AgentRunStoreCapabilities`), including durability, worker coordination, leases, reconciliation, and listing strategy. See [run store capabilities](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#run-store-capabilities).

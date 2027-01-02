@@ -1,4 +1,4 @@
-import { openAuthenticatedWebSocketConnection } from "#realtime-transport";
+import { openAuthenticatedWebSocketConnection, openFallbackWebSocketConnection } from "#realtime-transport";
 import { BoundedReplayBroadcast, StreamBufferOverflowError } from "./bounded-broadcast.js";
 import { ConfigurationError, ConflictError, UnsupportedFeatureError, ValidationError } from "./errors.js";
 import type {
@@ -797,12 +797,6 @@ export const openWebSocketConnection: RealtimeConnectionFactory = async (url, he
   }
 
   const WebSocketCtor = (globalThis as { WebSocket?: WebSocketCtor }).WebSocket;
-  if (!WebSocketCtor) {
-    throw new ConfigurationError(
-      'No global WebSocket implementation is available. Provide a "realtimeConnectionFactory" for realtime sessions.'
-    );
-  }
-
   const maxIncomingFrameBytes = options?.maxIncomingFrameBytes ?? 16 * 1024 * 1024;
   if (!Number.isSafeInteger(maxIncomingFrameBytes) || maxIncomingFrameBytes <= 0) {
     throw new ConfigurationError(
@@ -816,6 +810,9 @@ export const openWebSocketConnection: RealtimeConnectionFactory = async (url, he
     throw new ConfigurationError(
       'The realtime "timeoutMs" option must be a positive safe integer.'
     );
+  }
+  if (!WebSocketCtor) {
+    return openFallbackWebSocketConnection(url, headers, options);
   }
   const socket = new WebSocketCtor(url, options?.subprotocols);
   await waitForOpen(socket, options?.signal, options?.timeoutMs);

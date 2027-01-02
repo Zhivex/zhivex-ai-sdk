@@ -1,11 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
 import { ConflictError } from "./errors.js";
-import {
-  createRunner,
-  type AgentSession,
-  type SessionService
-} from "./runner.js";
+import { createRunner } from "./runner-runtime.js";
+import type { AgentSession, SessionService } from "./session-service/shared.js";
 import {
   A2A_TASK_INDEX_SESSION_ID,
   A2aProtocolError,

@@ -8,6 +8,7 @@ Use Bun 1.4.2+ and Node.js 22.12+ for repository development. Read the [code of 
 
 ```bash
 bun install --frozen-lockfile --ignore-scripts
+bun run lint
 bun run docs:check
 bun run typecheck
 bun run test
@@ -21,6 +22,10 @@ bun run build
 - Keep provider adapters focused on translating between external APIs and the shared SDK contract.
 - Prefer explicit capabilities or typed errors over provider-specific implicit behavior.
 - Keep the public API small and consistent. If you export something new, review both `packages/core/src/index.ts` and `packages/sdk/src/index.ts`.
+- Keep new Experimental APIs off the package roots. Export them from the `/experimental` subpath or a dedicated opt-in subpath.
+- Inside workspace packages, import Core runtime values from a focused subpath such as `@zhivex-ai/core/provider`. `bun run provider:check` enforces this.
+- After adding a package or changing its `exports`, run `bun run aliases:sync` to refresh `tsconfig.base.json`. Vitest derives its aliases from the manifests automatically.
+- `bun run lint` runs the correctness rules in `.oxlintrc.json`. The repository does not enforce a formatter.
 
 ## Tests
 
@@ -44,8 +49,9 @@ bun run build
 
 - Keep changes focused and incremental.
 - Add or update tests for behavioral changes.
-- Make sure `bun run docs:check`, `bun run typecheck`, `bun run test`, and `bun run build` pass before opening a PR.
+- Make sure `bun run lint`, `bun run docs:check`, `bun run typecheck`, `bun run test`, and `bun run build` pass before opening a PR.
 - If you change public capability behavior, run `bun run test:integration` with any provider credentials you have available and keep the capability-first suites in sync.
+- Run `bun run snapshots:update:api` after intentional declaration changes in core, sdk, agents, react, gateway, vertex, or bedrock.
 - Include a changeset when the change affects published packages.
 - See [package previews](./docs/maintainers/PR_PREVIEWS.md) for eligibility and how to test a PR tarball.
 

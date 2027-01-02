@@ -1,10 +1,8 @@
 import { museMedia } from "./media.js";
-import { withManualRedirect } from "./manual-redirect.js";
 
 import {
   imageInputToDataUrl,
   ConfigurationError,
-  ProviderHTTPError,
   UnsupportedFeatureError,
   assertTrustedEndpoint,
   createProviderAdapter,
@@ -16,11 +14,11 @@ import {
   openOpenAICompatibleEvents,
   openOpenAICompatibleStream,
   providerDataPart,
-  readErrorBodyWithLimit,
   readJsonWithLimit,
   streamSSE,
+  withManualRedirect,
   withOpenAICompatibleAttempt,
-  withRetry,
+  withResponseRetry,
   withTimeoutSignal,
   type CallableProviderAdapter,
   type FileDeleteInput,
@@ -136,26 +134,13 @@ const stripProviderOptions = (options: Record<string, unknown> | undefined) => {
   return rest;
 };
 
-const assertMetaResponseOk = async (response: Response) => {
-  if (!response.ok) {
-    const body = await readErrorBodyWithLimit(response);
-    throw new ProviderHTTPError(`Meta request failed with status ${response.status}.`, response.status, {
-      responseBody: body
-    });
-  }
-  return response;
-};
-
 const fetchMetaWithRetry = (
   fetcher: typeof globalThis.fetch,
   url: string,
   init: RequestInit,
   retryOptions: RetryOptions
 ) =>
-  withRetry(async () => {
-    const response = await fetcher(url, init);
-    return assertMetaResponseOk(response);
-  }, retryOptions);
+  withResponseRetry(() => fetcher(url, init), retryOptions, "Meta");
 
 const parseJson = async (response: Response) => {
   return readJsonWithLimit<any>(response, {

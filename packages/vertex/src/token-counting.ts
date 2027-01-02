@@ -1,7 +1,8 @@
 import {
-  ConfigurationError, ProviderHTTPError, readErrorBodyWithLimit, readJsonWithLimit,
-  withRetry, withTimeoutSignal, type JsonValue, type RetryOptions
+  ConfigurationError, readJsonWithLimit,
+  withTimeoutSignal, type JsonValue, type RetryOptions
 } from "@zhivex-ai/core/provider";
+import { withVertexResponseRetry } from "./http-retry.js";
 
 /** Native Claude message blocks, including tools, images and documents. */
 export interface VertexClaudeTokenCountInput extends RetryOptions {
@@ -30,13 +31,9 @@ export const createVertexClaudeClient = (baseURL: string, fetcher: typeof global
     if (new TextEncoder().encode(body).byteLength > 30_000_000) throw new ConfigurationError("Vertex Claude token count request exceeds 30 MB.");
     const { signal, cleanup } = withTimeoutSignal(input);
     try {
-      const response = await withRetry(async () => {
-        const result = await fetcher(`${baseURL}/publishers/anthropic/models/count-tokens:rawPredict`, {
-          method: "POST", headers: { "content-type": "application/json" }, body, signal, redirect: "error"
-        });
-        if (!result.ok) throw new ProviderHTTPError(`Vertex Claude token counting failed with status ${result.status}.`, result.status, { responseBody: await readErrorBodyWithLimit(result) });
-        return result;
-      }, { ...input, abortSignal: signal });
+      const response = await withVertexResponseRetry(() => fetcher(`${baseURL}/publishers/anthropic/models/count-tokens:rawPredict`, {
+        method: "POST", headers: { "content-type": "application/json" }, body, signal, redirect: "error"
+      }), { ...input, abortSignal: signal }, "Vertex Claude token counting");
       const result: any = await readJsonWithLimit(response, { maxBytes: 1024 * 1024 });
       if (!Number.isInteger(result?.input_tokens) || result.input_tokens < 0) throw new ConfigurationError("Vertex Claude returned an invalid token count.");
       return { inputTokens: result.input_tokens, rawResponse: result };

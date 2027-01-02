@@ -217,7 +217,8 @@ const remapHTTPError = (error: unknown): never => {
   if (error instanceof ProviderHTTPError) {
     throw new ProviderHTTPError(`xAI request failed with status ${error.status}.`, error.status, {
       cause: error,
-      responseBody: error.responseBody
+      responseBody: error.responseBody,
+      retryAfterMs: error.retryAfterMs
     });
   }
   throw error;

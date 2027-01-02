@@ -26,10 +26,17 @@ Include aliases for supported alternate names. Unknown models should use the
 provider's explicit capability policy; do not grant capabilities merely because
 an ID can be submitted to an API. Mocked tests do not establish live support.
 
+Set `modelType` on every SDK catalog entry. `scripts/ci/catalog-capabilities.test.ts`
+fails when an entry is unclassified, when an adapter rejects a `text` entry, or
+when a `text` entry recommends `tools`, `reasoning` or `vision` without that
+adapter capability. Fix a mismatch with a verified adapter profile, or remove the
+recommendation.
+
 When the inventory changes, advance `snapshotVersion` in `packages/sdk/src/catalog.ts`
 and update the counts in the catalog tests and affected model guides. Use a UTC
 date at least as recent as the latest provider verification. Preserve each
-provider's own pricing dates unless its rates changed.
+provider's own pricing dates unless its rates changed. Changes made on the same
+date before a release share that date's snapshot version.
 
 When changing a CLI default, update `defaultModel` in
 `scripts/ci/provider-registry.ts`, then run `bun run provider:sync`. The coherence
@@ -51,6 +58,7 @@ provider union/runtime set. Run:
 
 ```bash
 bun run provider:sync
+bun run aliases:sync
 bun run provider:check
 bun run docs:check
 bun run typecheck

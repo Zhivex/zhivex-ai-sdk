@@ -16,8 +16,8 @@ import {
 import {
   completeJournalExecution,
   interpretJournalClaim,
-  isJournalExecutionCompleted,
-  journalIndeterminateError
+  journalIndeterminateError,
+  loadCompletedJournalExecution
 } from "./journal.js";
 import type {
   AgentDefinition,
@@ -178,7 +178,8 @@ export const wrapToolWithJournal = <TModel extends LanguageModel>(
           idempotencyKey
         });
         returned = true;
-        const output = serializeJsonValue(rawOutput);
+        // Tools without a result persist `null`, the same value a replay returns.
+        const output = rawOutput === undefined ? null : serializeJsonValue(rawOutput);
         if (externalEffects && context.abortSignal?.aborted) {
           throw unknownToolExecution(context.abortSignal.reason);
         }
@@ -188,12 +189,14 @@ export const wrapToolWithJournal = <TModel extends LanguageModel>(
       } catch (error) {
         // Keep the claimed row running; only authenticated reconciliation can resolve it.
         if (isUnknownToolExecution(error)) throw error;
-        if (externalEffects && (returned || context.abortSignal?.aborted)) throw unknownToolExecution(error);
         // The tool already ran, so its effect must not be recorded as a failure.
-        // A completion that was persisted despite a lost acknowledgement stays replayable.
-        if (returned && !(committing && await isJournalExecutionCompleted(store, claim.entry))) {
+        if (returned) {
+          const persisted = committing ? await loadCompletedJournalExecution(store, claim.entry) : undefined;
+          // Only the acknowledgement was lost; answer as a replay of this entry would.
+          if (persisted && !(externalEffects && context.abortSignal?.aborted)) return persisted.output ?? null;
           throw unknownToolExecution(error);
         }
+        if (externalEffects && context.abortSignal?.aborted) throw unknownToolExecution(error);
         const normalizedError = error instanceof Error ? error : new Error(String(error));
         try {
           await completeJournalExecution(store, claim.entry, { status: "failed", error: { message: normalizedError.message } });

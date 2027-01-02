@@ -5,7 +5,8 @@ import { createRouter } from "./routing.js";
 import { createAgentOperations } from "./agent-routing.js";
 import { createRoutedLanguageModel } from "./routed-model.js";
 import {
-  estimateTokens, getInputText, historyAbortSignal, requestHasToolHistory, targetForResult, type CreateRoute
+  estimateTokens, getInputText, guardPrepareStep, historyAbortSignal, requestHasToolHistory, resolveStreamBuffer,
+  targetForResult, type CreateRoute, type RouteOptions
 } from "./route.js";
 import { gatewayMessagesToModelMessages } from "./compat.js";
 import {
@@ -14,7 +15,7 @@ import {
   type LanguageModel, type StreamObjectResult, type TokenUsage
 } from "@zhivex-ai/core/generation";
 import {
-  GatewayError, type GatewayAgentRequest, type GatewayAttempt, type GatewayConfig, type GatewayGenerateObjectRequest,
+  GatewayError, type GatewayAgentRequest, type GatewayAgentResponse, type GatewayAgentStreamResult, type GatewayAttempt, type GatewayConfig, type GatewayGenerateObjectRequest,
   type GatewayModelTarget, type GatewayObjectResponse, type GatewayObjectSchema, type GatewayProviderId, type GatewayRequest, type GatewayResponse,
   type GatewayStreamObjectResult, type GatewayStreamTextResult
 } from "./types.js";
@@ -96,9 +97,9 @@ const normalizeUsage = (
   };
 };
 
-const objectCapabilitySkipReason = <TSchema extends GatewayObjectSchema>(
+const objectCapabilitySkipReason = (
   model: LanguageModel,
-  request: GatewayGenerateObjectRequest<TSchema>
+  request: { mode?: GatewayGenerateObjectRequest<GatewayObjectSchema>["mode"] }
 ): string | undefined => {
   const mode = request.mode ?? "auto";
 
@@ -114,14 +115,29 @@ const objectCapabilitySkipReason = <TSchema extends GatewayObjectSchema>(
   return undefined;
 };
 
-const createTextOptions = (model: LanguageModel, request: GatewayRequest): GenerateTextOptions => ({
+const objectSkip = (request: { mode?: GatewayGenerateObjectRequest<GatewayObjectSchema>["mode"] }): RouteOptions["getSkipReason"] =>
+  (model) => {
+    const message = objectCapabilitySkipReason(model, request);
+    return message ? { reasonCode: "operation-skip", message } : undefined;
+  };
+
+const createTextOptions = (
+  { model, context }: ReturnType<CreateRoute>, request: GatewayRequest, streamBuffer?: GatewayRequest["streamBuffer"]
+): GenerateTextOptions<LanguageModel, any> => ({
   model,
   messages: gatewayMessagesToModelMessages(request.messages, request.systemPrompt),
   tools: request.tools,
   toolChoice: request.toolChoice,
   toolExecution: request.toolExecution,
+  toolApprovalPolicy: request.toolApprovalPolicy,
   maxSteps: request.maxSteps,
+  stopWhen: request.stopWhen,
+  prepareStep: guardPrepareStep(request.prepareStep, context),
+  output: request.output,
+  redaction: request.redaction,
+  streamBuffer,
   temperature: request.temperature,
+  topP: request.topP,
   maxTokens: request.maxTokens,
   reasoning: request.reasoning,
   providerOptions: request.providerOptions,
@@ -164,7 +180,7 @@ const enrichObjectResult = <TSchema extends GatewayObjectSchema>(
   routeDecision
 });
 
-export const createGateway = (config: GatewayConfig) => {
+const buildGateway = (config: GatewayConfig) => {
   for (const value of [config.resourceTimeoutMs, config.cache?.timeoutMs]) {
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > 60000)) throw new GatewayError("Invalid resource/cache timeout.", false);
   }
@@ -177,12 +193,29 @@ export const createGateway = (config: GatewayConfig) => {
     return { context, model: createRoutedLanguageModel(config, executor, context) };
   };
 
+  const createTextRoute = (request: GatewayRequest, options: RouteOptions) => {
+    const output = request.output?.type === "object" ? request.output : undefined;
+    const route = createStandardRoute(request, output ? { ...options, getSkipReason: objectSkip(output) } : options);
+    if (output) route.context.autoObject = (output.mode ?? "auto") === "auto";
+    return route;
+  };
+  const createObjectRoute = <TSchema extends GatewayObjectSchema>(
+    request: GatewayGenerateObjectRequest<TSchema>, options: RouteOptions
+  ) => {
+    if ((request as GatewayRequest).output !== undefined) {
+      throw new GatewayError('Object requests use "schema". Pass "output" to generate() or streamText().', false);
+    }
+    const route = createStandardRoute(request, { ...options, getSkipReason: objectSkip(request) });
+    route.context.autoObject = (request.mode ?? "auto") === "auto";
+    return route;
+  };
+
   const gateway = {
     ...createAgentOperations(config, createStandardRoute, loadGatewayAgents),
 
     async generate(request: GatewayRequest): Promise<GatewayResponse> {
-      const route = createStandardRoute(request, { measureInputText: true });
-      const result = await generateText(createTextOptions(route.model, request));
+      const route = createTextRoute(request, { measureInputText: true });
+      const result = await generateText(createTextOptions(route, request));
       return enrichTextResult(
         request,
         targetForResult(route.context),
@@ -195,11 +228,11 @@ export const createGateway = (config: GatewayConfig) => {
     },
 
     streamText(request: GatewayRequest): GatewayStreamTextResult {
-      const route = createStandardRoute(request, {
+      const route = createTextRoute(request, {
         measureInputText: true,
         extraRequiredCapabilities: { streaming: true }
       });
-      const streamResult = streamText(createTextOptions(route.model, request));
+      const streamResult = streamText(createTextOptions(route, request, resolveStreamBuffer(config.streamBuffer, request.streamBuffer)));
 
       return {
         eventStream: streamResult.eventStream,
@@ -222,16 +255,9 @@ export const createGateway = (config: GatewayConfig) => {
     async generateObject<TSchema extends GatewayObjectSchema>(
       request: GatewayGenerateObjectRequest<TSchema>
     ): Promise<GatewayObjectResponse<TSchema>> {
-      const route = createStandardRoute(request, {
-        measureInputText: true,
-        getSkipReason: (model) => {
-          const message = objectCapabilitySkipReason(model, request);
-          return message ? { reasonCode: "operation-skip", message } : undefined;
-        }
-      });
-      route.context.autoObject = (request.mode ?? "auto") === "auto";
+      const route = createObjectRoute(request, { measureInputText: true });
       const result = await generateObject({
-        ...createTextOptions(route.model, request),
+        ...createTextOptions(route, request),
         schema: request.schema,
         mode: request.mode,
         schemaName: request.schemaName,
@@ -254,17 +280,12 @@ export const createGateway = (config: GatewayConfig) => {
     streamObject<TSchema extends GatewayObjectSchema>(
       request: GatewayGenerateObjectRequest<TSchema>
     ): GatewayStreamObjectResult<TSchema> {
-      const route = createStandardRoute(request, {
+      const route = createObjectRoute(request, {
         measureInputText: true,
-        extraRequiredCapabilities: { streaming: true },
-        getSkipReason: (model) => {
-          const message = objectCapabilitySkipReason(model, request);
-          return message ? { reasonCode: "operation-skip", message } : undefined;
-        }
+        extraRequiredCapabilities: { streaming: true }
       });
-      route.context.autoObject = (request.mode ?? "auto") === "auto";
       const streamResult = streamObject({
-        ...createTextOptions(route.model, request),
+        ...createTextOptions(route, request, resolveStreamBuffer(config.streamBuffer, request.streamBuffer)),
         schema: request.schema,
         mode: request.mode,
         schemaName: request.schemaName,
@@ -359,3 +380,25 @@ export const createGateway = (config: GatewayConfig) => {
     streamAgent: (request: GatewayAgentRequest) => managedStream(request, gateway.streamAgent)
   };
 };
+
+type GatewayWithProviders<TProvider extends string> = Omit<ReturnType<typeof buildGateway>,
+  "generate" | "generateObject" | "runAgent" | "streamText" | "streamObject" | "streamAgent"
+> & {
+  generate: (request: GatewayRequest<TProvider>) => Promise<GatewayResponse<TProvider>>;
+  generateObject: <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema, TProvider>) => Promise<GatewayObjectResponse<TSchema, TProvider>>;
+  runAgent: (request: GatewayAgentRequest<TProvider>) => Promise<GatewayAgentResponse<TProvider>>;
+  streamText: (request: GatewayRequest<TProvider>) => GatewayStreamTextResult<TProvider>;
+  streamObject: <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema, TProvider>) => GatewayStreamObjectResult<TSchema, TProvider>;
+  streamAgent: (request: GatewayAgentRequest<TProvider>) => GatewayAgentStreamResult<TProvider>;
+};
+
+// The first overload applies only with an explicit type argument. The original signature
+// stays last so `ReturnType` and `Parameters` keep the built-in provider union.
+/**
+ * Provider IDs default to the built-in `GatewayProviderId` union. Opt in to custom IDs
+ * explicitly, for example `createGateway<GatewayProviderId | "acme">({ adapters: { acme } })`.
+ */
+export const createGateway: {
+  <TProvider extends string = never>(config: [TProvider] extends [never] ? never : NoInfer<GatewayConfig<TProvider>>): GatewayWithProviders<TProvider>;
+  (config: GatewayConfig): ReturnType<typeof buildGateway>;
+} = buildGateway as unknown as (...args: any[]) => any;

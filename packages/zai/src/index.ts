@@ -1,5 +1,3 @@
-import { withManualRedirect } from "./manual-redirect.js";
-
 import {
   ConfigurationError,
   ParseError,
@@ -18,6 +16,7 @@ import {
   readErrorBodyWithLimit,
   readJsonWithLimit,
   serializeJsonValue,
+  withManualRedirect,
   withOpenAICompatibleAttempt,
   withRetry,
   type CallableProviderAdapter,

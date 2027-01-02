@@ -7,3 +7,4 @@ export declare const openAuthenticatedWebSocketConnection: (
   recvJson(): Promise<unknown>;
   close(): Promise<void>;
 }>;
+export declare const openFallbackWebSocketConnection: typeof openAuthenticatedWebSocketConnection;

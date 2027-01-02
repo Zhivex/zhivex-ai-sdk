@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const packages = ["agents", "core", "react", "sdk"] as const;
+const packages = ["agents", "bedrock", "core", "gateway", "react", "sdk", "vertex"] as const;
 const tsc = path.join(repoRoot, "node_modules", ".bin", "tsc");
 
 const walkDeclarations = async (directory: string): Promise<string[]> => {
@@ -30,11 +30,13 @@ for (const packageName of packages) {
   const tsBuildInfoFile = path.join(temp, `${packageName}.tsbuildinfo`);
 
   if (packageName !== "core") {
+    // Vertex also references other provider projects, so build its whole graph.
+    const dependency = packageName === "vertex" ? "vertex" : "core";
     await execFileAsync(
       tsc,
       [
         "-b",
-        path.join(repoRoot, "packages", "core", "tsconfig.json"),
+        path.join(repoRoot, "packages", dependency, "tsconfig.json"),
         "--force",
       ],
       { cwd: repoRoot }

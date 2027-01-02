@@ -1,10 +1,10 @@
+import { randomUUID } from "node:crypto"; // Node 18 has no global Web Crypto.
 import { duplexCallbacks, duplexId } from "./duplex.js";
 import {
   assertNeonInteraction, createNeonInteraction, requiresImplicitCaching, usesGeminiLongDecode, generateNeonContent,
   shouldContinueNeonInteraction, streamNeonContent, streamNeonInteraction
 } from "./neon.js";
 import { createGeminiDecisionModel } from "./decision.js";
-import { withManualRedirect } from "./manual-redirect.js";
 import { toBase64 } from "./encoding.js";
 import { normalizeInteractionUsage, normalizeGenerateContentUsage } from "./usage.js";
 import { systemInstruction, mapMessages, mapNeonContent, toGeminiSchema, mapTools } from "./messages.js";
@@ -49,6 +49,7 @@ import {
   toToolSet,
   toolResultPayload,
   unsupportedBrowserToken,
+  withManualRedirect,
   withRetry,
   withResponseRetry,
   withTimeoutSignal,
@@ -2264,7 +2265,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
       const searchEnabled = Object.values(input.tools ?? {}).some(t => isHostedToolDefinition(t) && ["googleSearch", "google_search"].includes(t.type));
       for (const segment of longDecode ? segments : [json]) {
         if (searchEnabled || segment.candidates?.[0]?.groundingMetadata !== undefined) {
-          assistantMessage.parts.push({ type: "provider-data", provider: "gemini", data: createGeminiSearchUsage(this.modelId, globalThis.crypto.randomUUID())(segment) });
+          assistantMessage.parts.push({ type: "provider-data", provider: "gemini", data: createGeminiSearchUsage(this.modelId, randomUUID())(segment) });
         }
       }
 
@@ -2299,7 +2300,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
 
     const searchEnabled = Object.values(input.tools ?? {}).some(t => isHostedToolDefinition(t) && ["googleSearch", "google_search"].includes(t.type));
     const modelId = this.modelId;
-    let meter = createGeminiSearchUsage(modelId, globalThis.crypto.randomUUID());
+    let meter = createGeminiSearchUsage(modelId, randomUUID());
     return (async function* () {
       let previousUsage = "";
       const collectGrounding = createGroundingCollector();
@@ -2318,7 +2319,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
             if (searchEnabled || segment.candidates?.[0]?.groundingMetadata !== undefined) {
               yield { type: "provider-data", provider: "gemini", data: meter(segment) } satisfies StreamEvent;
             }
-            meter = createGeminiSearchUsage(modelId, globalThis.crypto.randomUUID());
+            meter = createGeminiSearchUsage(modelId, randomUUID());
             previousUsage = "";
             continue;
           }

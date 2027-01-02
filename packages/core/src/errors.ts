@@ -178,6 +178,25 @@ export class ToolNotRegisteredError extends ValidationError {
   }
 }
 
+/**
+ * A tool may have produced external effects, but its outcome is unknown.
+ * Reconcile those effects before retrying. The generation and agent loops stop
+ * on this error without calling `onError` and leave any journal entry open.
+ * They also accept any `Error` carrying the same three fields.
+ */
+export class IndeterminateToolExecutionError extends ZhivexAIError {
+  readonly outcome = "unknown" as const;
+  readonly effectsPossible = true;
+  readonly retryable = false;
+
+  constructor(
+    message = "Tool execution outcome is unknown; reconcile external effects before retrying.",
+    options?: { cause?: unknown }
+  ) {
+    super(message, options);
+  }
+}
+
 export class ConflictError extends ZhivexAIError {}
 export class ParseError extends ZhivexAIError {}
 export class UnsupportedFeatureError extends ZhivexAIError {}
@@ -208,6 +227,8 @@ registerErrorClass(ProviderToolCallError, "ProviderToolCallError",
   fields => fields.category === "provider-tool-call" && typeof fields.retryable === "boolean" && typeof fields.effectsPossible === "boolean");
 registerErrorClass(ValidationError, "ValidationError");
 registerErrorClass(ToolNotRegisteredError, "ToolNotRegisteredError", fields => fields.code === "TOOL_NOT_REGISTERED");
+registerErrorClass(IndeterminateToolExecutionError, "IndeterminateToolExecutionError",
+  fields => fields.outcome === "unknown" && fields.effectsPossible === true && fields.retryable === false);
 registerErrorClass(ConflictError, "ConflictError");
 registerErrorClass(ParseError, "ParseError");
 registerErrorClass(UnsupportedFeatureError, "UnsupportedFeatureError");

@@ -17,7 +17,7 @@ inventory and all future snapshot updates live in `@zhivex-ai/sdk`.
 bun add @zhivex-ai/core @zhivex-ai/openai
 ```
 
-On Node.js and Bun, realtime connections with custom headers use the included `ws` transport. Connections without custom headers use the global `WebSocket`. You can supply a `realtimeConnectionFactory` to customize the transport.
+On Node.js and Bun, realtime connections with custom headers use the included `ws` transport. Connections without custom headers use the global `WebSocket`, or `ws` on Node.js 18 and 20, which have no global `WebSocket`. You can supply a `realtimeConnectionFactory` to customize the transport.
 
 ## Usage
 
@@ -109,7 +109,8 @@ policy in <https://github.com/Zhivex/zhivex-ai-sdk/blob/main/STABILITY.md>.
 - File-backed session, workflow, artifact, run, and memory stores create private directories and files (`0700`/`0600`) and use canonical opaque identity keys. Matching legacy delimiter-based records are read for compatibility and migrated on the next write.
 - Generation cache keys are hashed and omit unsafe callback/signal identity. In-memory caches isolate entries by model instance unless `createCachedGenerateMiddleware({ scope })` names a shared authentication boundary. `createFileGenerateCache()` requires an explicit stable `scope` (or a fully partitioned custom `getKey`) before middleware reads or writes, preventing cross-tenant reuse and unreachable files across restarts. Never share a scope across credentials, tenants, or upstream base URLs.
 - `createHttpTool()` propagates caller cancellation and idempotency, rejects redirects by default, validates its timeout, and bounds response bodies. Override `maxResponseBytes` or `redirect` only for an application-owned endpoint.
-- `parseUIMessageRequest()` validates the runtime message/part shape and bounds request bytes, message count, and JSONL line size.
+- `parseChatRequest()` and `createChatHandler()` accept only user content and approval decisions from chat clients. `projection: "public"` on the UI helpers removes provider data, reduces approvals, and replaces errors. See the [server-side chat guide](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/SERVER_CHAT.md).
+- `parseUIMessageRequest()` validates the runtime message/part shape and bounds request bytes, message count, and JSONL line size. Its use without `allowedRoles` is deprecated for untrusted input; pass `allowedRoles: ["user"]` to reject other roles and non-user content.
 - The default browser WebSocket connection rejects oversized incoming frames. Set `maxIncomingFrameBytes` only when the provider contract requires a different bound.
 - `assertTrustedEndpoint()` rejects credentials, unsafe schemes, and private, loopback, link-local, or metadata hosts unless a trusted server configuration explicitly opts in. Blocked hosts include IPv4 and IPv6 literals (mapped, compatible, 6to4, NAT64, and Teredo), decimal and dotted aliases, and embedded private-IP DNS names. Because it is synchronous, arbitrary DNS rebinding still requires an application-owned host allowlist plus resolver and egress controls.
 
@@ -133,6 +134,8 @@ ModelGenerateInput type exports.
 
 `withResponseRetry(operation, retryOptions, providerLabel?)` validates HTTP status inside the retry boundary, honors numeric/date `Retry-After` headers, and returns successful responses with their body unread. Pass the combined timeout/caller signal as `retryOptions.abortSignal` and to the HTTP request. The helper is also exported by `@zhivex-ai/sdk`.
 
+`createChatCompletionsModel` and the `openaiCompatible` provider built on it read the same headers. They expose the delay as `ProviderHTTPError.retryAfterMs` and honor it in retry waits.
+
 Object generation forwards the same tool approval policies, tool choice, context and lifecycle hooks as text generation. A provider stream `error` event rejects `collect()` and stops pending tool execution; it cannot become a successful partial result.
 
 ### Recovering invalid tool arguments
@@ -141,9 +144,11 @@ Object generation forwards the same tool approval policies, tool choice, context
 
 ### Tools with external effects
 
-Set `externalEffects: true` on a tool that changes state outside the runtime, such as a payment or a write to another service. If `toolExecution.timeoutMs` expires or the call is cancelled after execution starts, or if the returned output cannot be recorded, the run stops with an error carrying `outcome: "unknown"`, `effectsPossible: true`, and `retryable: false`. `onError` is not called, the model receives no tool result, and an agent journal entry stays open for reconciliation. Errors thrown by `execute` before an interruption remain ordinary tool failures. When `execute` cannot tell whether the effect happened, throw an `Error` with the same three fields, for example `Object.assign(new Error("Charge outcome unknown", { cause }), { outcome: "unknown", effectsPossible: true, retryable: false })`. Triggered output guardrails still raise `GuardrailTriggeredError`. The `metadata["openai.responses_tool_type"] = "computer"` marker used by `openAIComputerTool` remains an alias for this behavior; `externalEffects` does not enable native computer execution.
+Set `externalEffects: true` on a tool that changes state outside the runtime, such as a payment or a write to another service. If `toolExecution.timeoutMs` expires or the call is cancelled after execution starts, or if the returned output cannot be recorded, the run stops with an `IndeterminateToolExecutionError` carrying `outcome: "unknown"`, `effectsPossible: true`, and `retryable: false`. `onError` is not called, the model receives no tool result, and an agent journal entry stays open for reconciliation. Errors thrown by `execute` before an interruption remain ordinary tool failures. When `execute` cannot tell whether the effect happened, throw `new IndeterminateToolExecutionError("Charge outcome unknown", { cause })`. Both arguments are optional, and the original error stays in `cause`. The runtime also accepts any `Error` with the same three fields, such as `ComputerUseExecutionError`; `instanceof IndeterminateToolExecutionError` matches only that class. Triggered output guardrails still raise `GuardrailTriggeredError`. The `metadata["openai.responses_tool_type"] = "computer"` marker used by `openAIComputerTool` remains an alias for this behavior; `externalEffects` does not enable native computer execution.
 
-If a journaled tool returns and its output cannot be serialized or saved, the run fails with `INDETERMINATE_TOOL_EXECUTION` and the journal entry stays `running` for reconciliation. This applies to every tool. When the store confirms that the completion was saved and only its acknowledgement was lost, the entry stays `completed` and the original error is reported as before, unless the tool declares `externalEffects`. Set `policy: { leaseMode: "required" }` to reject a run with `ConfigurationError` unless its store implements `acquireLease`, `renewLease`, and `releaseLease`. The check runs before any state is written or resumed. When `leaseMode` is omitted, leases are used only if the store supports them; `"disabled"` skips them.
+If a journaled tool returns and its output cannot be serialized or saved, the run fails with `INDETERMINATE_TOOL_EXECUTION` and the journal entry stays `running` for reconciliation. This applies to every tool. A tool that returns `undefined` is journaled with `null` as its output. When the store confirms that the completion was saved and only its acknowledgement was lost, the run continues with the persisted output, as a replay would. A tool with `externalEffects` that was interrupted during that write still fails as indeterminate. Set `policy: { leaseMode: "required" }` to reject a run with `ConfigurationError` unless its store implements `acquireLease`, `renewLease`, and `releaseLease`. The check runs before any state is written or resumed. When `leaseMode` is omitted, leases are used only if the store supports them; `"disabled"` skips them.
+
+`createMcpToolSet()` throws `IndeterminateToolExecutionError` by default when an MCP call fails with code `INDETERMINATE` or is interrupted after dispatch. `createMcpToolSet()`, `createHttpTool()`, and `createRemoteA2aAgentTool()` accept `externalEffects`.
 
 ### Errors across duplicate core copies
 
@@ -151,11 +156,13 @@ If a journaled tool returns and its output cannot be serialized or saved, the ru
 
 ## Streaming retention and step limits
 
-Adapters can set `capabilities.preserveStreamPartOrder` to keep text, tool calls and provider data interleaved in collected assistant messages. This matters when replaying signed history. The default keeps text first. Output redaction still collects masked text as one leading block, so a redacted transcript can invalidate signatures.
+Adapters can set `capabilities.preserveStreamPartOrder` to keep text, tool calls and provider data interleaved in collected assistant messages. This matters when replaying signed history. The default keeps text first. With output redaction enabled, each step whose text the policy leaves unchanged keeps that order and the `providerMetadata` of its text parts. If the policy changes any text in the step, including a match split across parts, the step's text is collected as one leading block without `providerMetadata`, so a redacted transcript can invalidate signatures. Live `eventStream` delivery still holds back redacted text, so withheld text can arrive after later tool calls or provider data.
 
 `generateObject` and `streamObject().collect()` reject a final `finishReason` of `"error"` even if the received text parses as JSON. Treat partial objects as provisional.
 
 `maxSteps` must be a positive safe integer; invalid values throw `ValidationError` before generation. The default remains one step.
+
+`generateText` and `streamText` check `abortSignal` between steps. Completed tool results still reach `onToolExecutionComplete`, and the call then rejects with the signal's reason before the next model request, even if the model ignores the signal.
 
 Text, object, and agent streams accept `streamBuffer: { maxHistory, maxSubscriberQueue, replayOverflow }`. Defaults retain 4,096 replay events and queue up to 256 events per active subscriber, with `replayOverflow: "error"`. Full replay can therefore reach its limit even with an active reader. For long responses, explicitly select `replayOverflow: "drop-oldest"`: active subscribers keep ordered delivery with backpressure, while readers starting later receive only the retained tail. `collect()` still returns the complete generated result. Retention limits count events, not tokens or bytes.
 
@@ -170,3 +177,7 @@ Text, object, and agent streams accept `streamBuffer: { maxHistory, maxSubscribe
 `load()`, list and resume keep returning complete states for compatibility. For bounded inspection use `store.loadHistory(runId, { field: "toolResults", offset: 0, limit: 50 }, scope)` (maximum page size: 1,000). Existing inline rows are migrated on the next save. Read incremental rows with this option enabled; older SDKs cannot read that storage format. Export hydrated states for portable backups rather than copying checkpoint JSON without its history tables.
 
 On a state-size failure the runtime can persist a terminal diagnostic on the last durable checkpoint with at most 4 KiB of emergency overhead. The last unsaved payload is not presented as durable. Tool journal receipts remain available for reconciliation; the recovery path never re-executes a tool.
+
+### Run store capabilities
+
+Built-in run stores expose a read-only `store.capabilities` descriptor with `durable`, `coordination`, `compareAndSwap`, `idempotency`, `leases`, `toolJournal`, `reconciliation`, `listing`, `retention`, and `history`. It is optional for custom stores and does not change runtime behavior. SQLite `list()` now pages through an index, and PostgreSQL holds a shared lock on the lease row during fenced writes. See [run store capabilities](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#run-store-capabilities).

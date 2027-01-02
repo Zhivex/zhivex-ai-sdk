@@ -424,7 +424,10 @@ describe("mcp helpers", () => {
     });
 
     shouldHang = true;
-    await expect(write.execute({})).rejects.toThrow("timed out after 5ms");
+    await expect(write.execute({})).rejects.toMatchObject({
+      outcome: "unknown",
+      cause: { message: expect.stringContaining("timed out after 5ms") }
+    });
   });
 
   it("honors a caller abort signal while listing tools", async () => {

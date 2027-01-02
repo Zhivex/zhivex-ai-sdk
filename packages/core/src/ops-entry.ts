@@ -54,6 +54,7 @@ export type {
   AgentRunRetentionOptions,
   AgentRunSaveOptions,
   AgentRunStore,
+  AgentRunStoreCapabilities,
   AgentRunStoreScopeOptions,
   AgentRunTreeCancellationResult,
   AgentSupportTier,

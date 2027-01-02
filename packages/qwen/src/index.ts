@@ -1,8 +1,8 @@
+import { randomUUID } from "node:crypto"; // Node 18 has no global Web Crypto.
 import { AUDIO4_LIVE, audio4LiveCallbacks } from "./audio4-live.js";
 import { parseImage35, validateImage35, validateImage35Reference, type QwenImage35Model } from "./image-35.js";
 export type { QwenImage35Model, QwenImage35Options, QwenImage35Parameters } from "./image-35.js";
 import { isQwen4, isQwen4Max, isQwen4Preview, validateQwen4, qwen4PartOptions, encryptedReasoningFromMessage } from "./qwen4.js";
-import { withManualRedirect } from "./manual-redirect.js";
 import { createPortableQwenDecisionModel } from "./portable-decision.js";
 import { qwenSearchUsage } from "./search-usage.js";
 import { createAnnotationCollector } from "./annotations.js";
@@ -68,6 +68,7 @@ import {
   streamSSE,
   toolResultPayload,
   toToolSet,
+  withManualRedirect,
   withRetry,
   withResponseRetry,
   withTimeoutSignal,
@@ -346,9 +347,10 @@ const uploadFileBytes = async (data: string | Uint8Array | ArrayBuffer | Blob): 
   return new Uint8Array(await data.arrayBuffer());
 };
 
-const createFile = async (data: string | Uint8Array | ArrayBuffer | Blob, mediaType: string, filename: string) => {
+// Node 18 has no global File constructor; the caller supplies the filename.
+const createFileBlob = async (data: string | Uint8Array | ArrayBuffer | Blob, mediaType: string) => {
   const bytes = await uploadFileBytes(data);
-  return new File([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], filename, { type: mediaType });
+  return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: mediaType });
 };
 
 const appendQuery = (url: string, query: Record<string, string | number | undefined>) => {
@@ -1682,7 +1684,7 @@ const streamResponses = async function* (
     args: string;
     done: boolean;
   };
-  const attemptId = globalThis.crypto.randomUUID();
+  const attemptId = randomUUID();
   const searchEnabled = Object.values(input.tools ?? {}).some(t => !isCallableToolDefinition(t) && t.type === "web_search");
   if (searchEnabled) yield { type: "provider-data", provider: "qwen", data: qwenSearchUsage(attemptId) };
   const collectAnnotations = createAnnotationCollector();
@@ -2120,7 +2122,7 @@ class QwenLanguageModel implements LanguageModel<QwenLanguageModelOptions> {
         const json = await parseJson(response);
         const assistantMessage = parseResponsesAssistantMessage(json, input);
         if (Object.values(input.tools ?? {}).some(t => !isCallableToolDefinition(t) && t.type === "web_search") || json.usage?.x_tools?.web_search !== undefined) {
-          assistantMessage.parts.push(providerDataPart("qwen", qwenSearchUsage(globalThis.crypto.randomUUID(), json)));
+          assistantMessage.parts.push(providerDataPart("qwen", qwenSearchUsage(randomUUID(), json)));
         }
         const hasToolCalls = assistantMessage.parts.some((part) => part.type === "tool-call");
 
@@ -2509,7 +2511,7 @@ class QwenFilesClient implements FilesClient {
   async upload(input: FileUploadInput): Promise<UploadedFile> {
     const { signal, cleanup } = withTimeoutSignal(input);
     const form = new FormData();
-    form.set("file", await createFile(input.data, input.mediaType, input.filename ?? input.displayName ?? input.name ?? "file"));
+    form.set("file", await createFileBlob(input.data, input.mediaType), input.filename ?? input.displayName ?? input.name ?? "file");
     form.set("purpose", String(input.providerOptions?.purpose ?? "file-extract"));
     for (const [key, value] of Object.entries(input.providerOptions ?? {})) {
       if (key !== "purpose") {

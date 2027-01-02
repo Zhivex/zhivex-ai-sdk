@@ -82,7 +82,7 @@ Provider compatibility for the common `reasoning` option:
 
 - OpenAI: supports `effort`; GPT-5.6 adds `effort: "max"` and the Responses-only `mode` / `context` controls
 - Azure OpenAI: supports `effort`
-- OpenRouter: supports `effort` and `budgetTokens`
+- OpenRouter: supports `effort` and `budgetTokens`; Claude 5.5 and 5.6 routes accept only `effort`
 - Anthropic:
   - Claude Opus 5 supports `low`, `medium`, `high`, `xhigh`, and `max` effort, adaptive thinking by default, native structured output, files, a 1M-token context window, and up to 128K output tokens
   - omit `thinking` to use Opus 5's default adaptive thinking; `thinking.disabled` is valid only with `low`, `medium`, or `high`, and manual `thinking.enabled + budget_tokens` is rejected
@@ -223,6 +223,9 @@ const result = streamText({
 return toUIMessageStreamResponse(result);
 ```
 
+Pass `projection: "public"` when the client is untrusted, and read client input
+with `parseChatRequest()`. See [server-side chat](../SERVER_CHAT.md).
+
 Existing AI SDK UI applications can keep `useChat` and their message reducer by
 using the Beta `@zhivex-ai/react/compat` entrypoint. It certifies `ai` 7.x with
 `@ai-sdk/react` 4.x, maps Zhivex events to the AI SDK UI v1 stream protocol, and
@@ -292,6 +295,10 @@ Text, object generation, and agents accept `streamBuffer: { maxHistory, maxSubsc
 `streamText` can be consumed through `eventStream` or `textStream` without calling `collect()`. Internal generation failures are observed by Core, so ignoring `collect()` does not cause an unhandled promise rejection. `eventStream` still emits the terminal `error` event without a successful `finish`, and `collect()` still rejects with that error even when called later. Consumers of `textStream` that need failure details should also inspect `eventStream` or await `collect()`.
 
 `streamText()` and `streamObject()` expose `cancel(reason?)` for cooperative cancellation. Text responses and UI responses built from a `streamText()` result forward HTTP body cancellation to that generation. SSE adapters pull one item at a time instead of draining the source; for custom iterables or agent/runner streams, pass `onCancel` to `toSSEStream()`, `toSSEResponse()` or the UI response helper to abort the application's controller. Cancelling a response does not wait for an uncooperative iterator, and code that ignores its abort signal can continue running. `streamObject()` emits `object-complete` only after validating the final JSON; repaired intermediate values remain `object-partial` events.
+
+`generateText()` and `streamText()` check `abortSignal` between steps of a tool loop, including after resuming pending tool calls. Tool results that already completed still reach `onToolExecutionComplete`. The call then rejects with the signal's reason before preparing or dispatching the next model request, even when a custom model ignores the signal. If the loop had already ended, through `maxSteps` or `stopWhen`, the completed result is returned. `generateText()` leaves cancellation of the first model request to the adapter and still reports a response that arrives after cancellation to `onModelStep`; `streamText()` also checks before the first request and discards a response cancelled before that hook.
+
+When `redaction` is enabled and leaves a step's text unchanged, `streamText().collect()` keeps the same part order and text `providerMetadata` as an unredacted stream. See [redaction on generateText and streamText](../GOVERNANCE.md#on-generatetext-and-streamtext).
 
 `maxSteps` rejects non-positive, fractional, non-finite, or unsafe integers with `ValidationError`. Agent context schemas infer separate raw input and parsed output types, including Zod transforms and defaults. Operational errors including `ConflictError` and `ValidationError` are available directly from `@zhivex-ai/agents`.
 

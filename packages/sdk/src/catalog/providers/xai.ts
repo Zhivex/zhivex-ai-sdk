@@ -34,6 +34,7 @@ const textModel = (entry: {
   return {
     provider: "xai",
     modelId,
+    modelType: "text",
     contextWindowTokens,
     contextWindowType: "combined",
     inputCostPer1kTokens: per1k(perMillion.input),
@@ -94,7 +95,7 @@ export const xaiCatalogFragment = defineModelCatalogFragment({
       recommendedFor: ["chat", "tools", "vision"]
     }),
     {
-      provider: "xai", modelId: "grok-build-0.1", contextWindowTokens: 256_000, contextWindowType: "combined",
+      provider: "xai", modelId: "grok-build-0.1", modelType: "text", contextWindowTokens: 256_000, contextWindowType: "combined",
       evidence: { contextWindowTokens: priceEvidence.contextWindowTokens, contextWindowType: priceEvidence.contextWindowType },
       inputCostPer1kTokens: 0.001, cachedInputCostPer1kTokens: 0.0002, outputCostPer1kTokens: 0.002,
       lifecycle: { retiredAt: "2026-11-19", source: "https://docs.x.ai/developers/release-notes" }
@@ -103,11 +104,13 @@ export const xaiCatalogFragment = defineModelCatalogFragment({
     {
       provider: "xai",
       modelId: "grok-imagine-image-2.0",
+      modelType: "image",
       recommendedFor: ["vision"]
     },
     {
       provider: "xai",
       modelId: "grok-imagine-image-quality",
+      modelType: "image",
       lifecycle: {
         deprecatedAt: "2026-09-02",
         retiredAt: "2026-11-02",

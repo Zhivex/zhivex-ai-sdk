@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@zhivex-ai/core": ["../../../../core/src/index.ts"],
+      "@zhivex-ai/core/agents": ["../../../../core/src/agents-entry.ts"],
+      "@zhivex-ai/core/catalog": ["../../../../core/src/catalog-entry.ts"],
+      "@zhivex-ai/core/experimental": ["../../../../core/src/experimental-entry.ts"],
+      "@zhivex-ai/core/generation": ["../../../../core/src/generation-entry.ts"],
+      "@zhivex-ai/core/provider": ["../../../../core/src/provider-entry.ts"]
+    }
+  },
+  "files": ["./provider-id-types.ts"]
+}

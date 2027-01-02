@@ -10,7 +10,7 @@ Catalog creation fails closed for:
 
 - empty or malformed provider/model identifiers;
 - duplicate canonical IDs, aliases, or canonical/alias collisions within one provider;
-- unknown entry fields or unsupported recommendation values;
+- unknown entry fields or unsupported model type or recommendation values;
 - negative, infinite, or non-numeric pricing;
 - invalid long-context thresholds or multipliers; and
 - inconsistent snapshot, update-policy, or pricing metadata.
@@ -72,6 +72,22 @@ The [Grok 5 Beta promotional rates](https://docs.grok.com/developers/pricing) ar
 
 For [context limits and auxiliary model selection](./CATALOG_COMPACTION.md), check evidence on the individual entry. Use [durable compaction](./DURABLE_COMPACTION.md) to manage reservations and recovery during a run.
 
+## Model Type
+
+`modelType` is an optional field that names the primary purpose of an entry. Its values are `text`, `embedding`, `rerank`, `image`, `video`, `speech`, `transcription`, `music`, `realtime`, `decision` and `other`. A missing value means the entry is unclassified.
+
+`text` covers models served through `languageModel`, including those that accept image or audio input. The other values follow the adapter surface that serves the model, so live transcription is `realtime`. `other` covers specialized models such as world models and document-only OCR endpoints.
+
+```ts
+import { defaultModelCatalog } from "@zhivex-ai/sdk/catalog";
+
+const textModels = defaultModelCatalog.list().filter((entry) => entry.modelType === "text");
+```
+
+Every entry in the SDK default catalog sets `modelType`. The frozen core snapshot leaves it unset. Core releases before 1.44 reject the field as unknown, so remove it before passing these entries to `createModelCatalog()` from an older core.
+
 ## Capability Boundary
 
 The catalog is metadata, not authenticated capability evidence. `recommendedFor` helps with routing heuristics, but provider capabilities, account entitlements, regional availability, preview access, and live behavior still require the provider adapter's validations and integration certification.
+
+For `text` entries in the SDK default catalog, CI checks that the adapter can build the language model and declares the capability behind each `tools`, `reasoning` and `vision` recommendation. The `chat`, `speed` and `compaction` recommendations have no matching capability flag. Entries of other types are outside this check.

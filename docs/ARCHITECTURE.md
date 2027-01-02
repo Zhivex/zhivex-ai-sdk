@@ -19,7 +19,7 @@ Provider adapters translate external protocols into Core contracts. Core does no
 | `@zhivex-ai/core/mcp-stdio` | Opt-in MCP stdio transport | `node:child_process` on Node and Bun |
 | `@zhivex-ai/core/mcp-server` | Opt-in MCP server | Server-only |
 | `@zhivex-ai/core/mcp-server-stdio` | Opt-in MCP stdio binder | `node:stream` on Node and Bun |
-| `@zhivex-ai/core/a2a` | Opt-in Agent2Agent JSON-RPC server and client | `node:http` on Node and Bun |
+| `@zhivex-ai/core/a2a` | Opt-in Agent2Agent JSON-RPC server and client | `node:http` on Node and Bun; no filesystem backends |
 | `@zhivex-ai/core/evals` | Evaluation helpers | No persistence backends or default inventory |
 | `@zhivex-ai/core/realtime` | Live agent runtime | No persistence backends or default inventory |
 | `@zhivex-ai/core/control-plane` | Agent governance | Explicit control-plane surface |
@@ -29,17 +29,21 @@ Provider adapters translate external protocols into Core contracts. Core does no
 | `@zhivex-ai/sdk/catalog` | Release-managed catalog | SDK-owned provider fragments |
 | `@zhivex-ai/core` / `node` | Compatibility aggregation | Complete server surface |
 
-`@zhivex-ai/sdk/runtime` delegates to Core generation. New adapters should import runtime helpers from `core/provider` and types from `core/contracts`. Existing roots remain supported. All provider packages, including Qwen, use the focused helper or contract imports. The Agents root facade remains server-side and re-exports from `core/agents`; operational subpaths continue to expose their separate server surfaces.
+`@zhivex-ai/sdk/generation`, `@zhivex-ai/sdk/agents`, `@zhivex-ai/sdk/ops`, `@zhivex-ai/sdk/control-plane`, and `@zhivex-ai/sdk/realtime` re-export the Core subpath of the same name. `@zhivex-ai/sdk/runtime` remains a compatible alias that delegates to Core generation. New adapters should import runtime helpers from `core/provider` and types from `core/contracts`. Existing roots remain supported. All provider packages, including Qwen, use the focused helper or contract imports. The Agents root facade remains server-side and re-exports from `core/agents`; operational subpaths continue to expose their separate server surfaces.
+
+`bun run provider:check` rejects runtime imports of `@zhivex-ai/core` and `@zhivex-ai/core/node` from other workspace packages. Type-only imports are erased at build time and remain allowed. The reviewed exceptions in `scripts/ci/check-core-imports.ts` are the SDK root facade, the SDK CLI, and `@zhivex-ai/sandbox-docker`, which is server-only and needs `isPrivateNetworkHostname` from the root.
 
 ## Internal persistence modules
 
 Agent stores, session services, workflow state services, and artifact services each have separate `memory`, `file`, `sqlite`, and `postgres` modules. Their `shared` modules own normalization and common validation. The original modules remain compatibility facades; internal backend modules are not supported deep imports.
 
-Database and memory implementations do not load filesystem modules or sibling backends. Store-key hashing is separate from private file operations. File generation caching is also separate from runtime middleware. This is a dependency refactor: schemas, keys, CAS, leases, retention, and file permissions retain their existing behavior.
+The Runner implementation lives in an internal module apart from the session backends, so `core/a2a` and the control plane do not load filesystem session storage. Database and memory implementations do not load filesystem modules or sibling backends. Store-key hashing is separate from private file operations. File generation caching is also separate from runtime middleware. This is a dependency refactor: schemas, keys, CAS, leases, retention, and file permissions retain their existing behavior.
 
 ## Compatibility and validation
 
 Public re-exports preserve function identity. Entrypoint tests validate runtime classification and dependency boundaries; installed-package checks validate emitted exports. Backend behavior remains covered by the existing agent, workflow, artifact, concurrency, and security suites. Public type snapshots must be reviewed separately from implementation paths.
+
+Declaration snapshots cover `@zhivex-ai/core`, `@zhivex-ai/sdk`, `@zhivex-ai/agents`, `@zhivex-ai/react`, `@zhivex-ai/gateway`, `@zhivex-ai/vertex`, and `@zhivex-ai/bedrock`. Refresh them with `bun run snapshots:update:api` after an intentional change. CI also rejects new Experimental runtime exports on the Core and SDK roots; see [stability](../STABILITY.md#experimental).
 
 The legacy Core default catalog stays frozen until the documented major-version removal boundary. It must not be updated alongside SDK inventory.
 
@@ -98,7 +102,7 @@ and delegation commands. See the [protocol and lifecycle guide](./OPENAI_LIVE.md
 
 ## Public API surface
 
-Object generation preserves tool approval policies and lifecycle hooks. Provider stream error events terminate the operation and reject `collect()` before pending tools execute. OpenAI, Anthropic, Gemini and Qwen language-model routes validate HTTP status inside their retry boundary; DeepSeek also cancels retry waits when its timeout expires.
+Object generation preserves tool approval policies and lifecycle hooks. Provider stream error events terminate the operation and reject `collect()` before pending tools execute. OpenAI, Anthropic, Gemini and Qwen language-model routes validate HTTP status inside their retry boundary; DeepSeek also cancels retry waits when its timeout expires. DeepSeek, Meta, Vertex and the shared Chat Completions transport record `Retry-After` as `ProviderHTTPError.retryAfterMs`, and the xAI and Vertex Responses wrappers keep that value when they relabel errors. Gateway reads it for backoff because it owns retries for routed calls. Adapters that reject redirects on credentialed fetches share Core's `withManualRedirect`.
 
 `ProviderToolCallError.usage` optionally carries validated terminal token counts when a rejected OpenAI Responses tool call still has terminal accounting. Incomplete calls remain rejected and are never emitted for execution. Missing or invalid terminal usage stays absent; applications must not estimate billed usage or assume retry safety from the presence of counters. The numeric record is copied, frozen, and excludes provider payloads.
 
@@ -122,5 +126,5 @@ If you are building custom adapters or lower-level integrations, use `@zhivex-ai
 
 If you are building an agent-focused service and do not want the full aggregator surface, use `@zhivex-ai/agents`. It re-exports the current agent contracts from `core`; it does not define a separate runtime.
 
-Use focused imports such as `@zhivex-ai/sdk/runtime`, `@zhivex-ai/sdk/evals`, and `@zhivex-ai/agents/realtime` to avoid the complete Core aggregation. Operational stores remain explicit in `@zhivex-ai/agents/ops`.
+Use focused imports such as `@zhivex-ai/sdk/generation`, `@zhivex-ai/sdk/evals`, and `@zhivex-ai/agents/realtime` to avoid the complete Core aggregation. Operational stores remain explicit in `@zhivex-ai/agents/ops` and `@zhivex-ai/sdk/ops`.
 

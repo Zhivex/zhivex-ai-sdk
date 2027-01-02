@@ -1,4 +1,4 @@
-import { ConfigurationError, ProviderResponseTooLargeError, decodeBase64WithLimit, encodeMediaFrame, readBodyWithLimit, readJsonWithLimit, withRetry, withTimeoutSignal, type RetryOptions, type JsonValue } from "@zhivex-ai/core/provider";
+import { ConfigurationError, ProviderResponseTooLargeError, decodeBase64WithLimit, encodeMediaFrame, readBodyWithLimit, readJsonWithLimit, withResponseRetry, withTimeoutSignal, type RetryOptions, type JsonValue } from "@zhivex-ai/core/provider";
 import { assertVertexTensor, type VertexTensor } from "./tensors.js";
 
 /** Arbitrary HTTP payload for a deployed Vertex endpoint, not a publisher model. */
@@ -80,8 +80,7 @@ const responseMetadata = (response: Response): Omit<VertexEndpointRawPredictResu
 export const createVertexEndpointsClient = (
   fetcher: typeof globalThis.fetch,
   resolveURL: (endpoint: string, action: EndpointAction) => string,
-  assertAccess: () => void,
-  parseError: (response: Response) => Promise<unknown>
+  assertAccess: () => void
 ): VertexEndpointsClient => {
   const prepare = (input: VertexEndpointRawPredictInput, action: EndpointAction) => {
     assertAccess();
@@ -95,11 +94,9 @@ export const createVertexEndpointsClient = (
     const body = typeof input.body === "string" ? input.body : new Uint8Array(input.body).buffer;
     return { url, headers, body, maxBytes };
   };
-  const request = (input: RetryOptions, prepared: ReturnType<typeof prepare>, signal?: AbortSignal) => withRetry(async () => {
-    const response = await fetcher(prepared.url, { method: "POST", redirect: "error", headers: prepared.headers, body: prepared.body, signal });
-    if (!response.ok) await parseError(response);
-    return response;
-  }, { ...input, abortSignal: signal });
+  const request = (input: RetryOptions, prepared: ReturnType<typeof prepare>, signal?: AbortSignal) => withResponseRetry(
+    () => fetcher(prepared.url, { method: "POST", redirect: "error", headers: prepared.headers, body: prepared.body, signal }),
+    { ...input, abortSignal: signal }, "Vertex");
   return {
   async directPredict(input) {
     if (!Array.isArray(input.inputs)) throw new ConfigurationError("Vertex directPredict inputs must be a tensor array.");

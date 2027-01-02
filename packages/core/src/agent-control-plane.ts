@@ -24,7 +24,7 @@ import { createRedactionPolicy, type RedactionPolicy, type RedactionPolicyOption
 import { createAgentAuditRecord, createToolAuditRecords, PRODUCTION_AGENT_KIT_SCHEMA_VERSION, type AgentAuditRecord, type AgentAuditRecordOptions, type ToolAuditRecord, type ToolAuditRecordOptions } from "./production-agent-kit.js";
 import type { EgressAuditRecord } from "./egress-types.js";
 import { inspectProviderAgentSupport, type ProviderAgentSupport } from "./provider-parity.js";
-import { createRunner, type RunnerRunInput, type RunnerRunOutput, type RunnerStreamResult, type SessionService } from "./runner.js";
+import { createRunner, type RunnerRunInput, type RunnerRunOutput, type RunnerStreamResult, type SessionService } from "./runner-runtime.js";
 import { toToolSet } from "./tool-registry.js";
 import { ConflictError, ValidationError } from "./errors.js";
 import type {
@@ -405,7 +405,10 @@ export interface AgentControlPlaneInspection {
 export interface AgentControlPlane<TModel extends LanguageModel = LanguageModel> {
   run(input?: AgentControlPlaneRunInput<TModel>): Promise<AgentControlPlaneRunRecord>;
   resume(input: AgentControlPlaneRunInput<TModel> & { state: AgentRunState }): Promise<AgentControlPlaneRunRecord>;
-  /** Atomically consumes a persisted pending approval and resumes its durable run. */
+  /**
+   * Atomically consumes a persisted pending approval and resumes its durable run.
+   * Rejections carry a stable code; read it with `getAgentApprovalQueueErrorCode()`.
+   */
   resumeApproval(input: AgentControlPlaneApprovalResumeInput<TModel>): Promise<AgentControlPlaneRunRecord>;
   stream(input?: AgentControlPlaneRunInput<TModel>): AgentStreamResult | RunnerStreamResult;
   getRun(runId: string, scope?: AgentStoreScope): Promise<AgentRunState | undefined>;
@@ -1028,7 +1031,56 @@ export const createAgentToolPolicy = (options: AgentToolPolicyOptions = {}): Too
   };
 };
 
-export const normalizeAgentApprovalQueueItem = (value: unknown): AgentApprovalQueueItem => {
+/** Stable machine-readable failures of the approval queue. */
+export type AgentApprovalQueueErrorCode =
+  | "APPROVAL_QUEUE_ITEM_INVALID"
+  | "APPROVAL_TOKEN_INVALID"
+  | "APPROVAL_DECISION_INVALID"
+  | "APPROVAL_EXPIRED"
+  | "APPROVAL_STORE_REQUIRED"
+  | "APPROVAL_RUN_NOT_FOUND"
+  | "APPROVAL_AGENT_MISMATCH"
+  | "APPROVAL_ALREADY_CONSUMED"
+  | "APPROVAL_REQUEST_MISMATCH"
+  | "APPROVAL_FINGERPRINT_MISMATCH"
+  | "APPROVAL_KIND_MISMATCH";
+
+/** A `ValidationError` raised by the approval queue. Its name and message are unchanged. */
+export interface AgentApprovalQueueError extends ValidationError {
+  readonly code: AgentApprovalQueueErrorCode;
+}
+
+const approvalQueueErrorCodes = new Set<unknown>([
+  "APPROVAL_QUEUE_ITEM_INVALID", "APPROVAL_TOKEN_INVALID", "APPROVAL_DECISION_INVALID", "APPROVAL_EXPIRED",
+  "APPROVAL_STORE_REQUIRED", "APPROVAL_RUN_NOT_FOUND", "APPROVAL_AGENT_MISMATCH", "APPROVAL_ALREADY_CONSUMED",
+  "APPROVAL_REQUEST_MISMATCH", "APPROVAL_FINGERPRINT_MISMATCH", "APPROVAL_KIND_MISMATCH"
+] satisfies AgentApprovalQueueErrorCode[]);
+
+/** Returns the approval queue code of an error, including errors from another copy of core. */
+export const getAgentApprovalQueueErrorCode = (error: unknown): AgentApprovalQueueErrorCode | undefined => {
+  if (!(error instanceof ValidationError)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return approvalQueueErrorCodes.has(code) ? (code as AgentApprovalQueueErrorCode) : undefined;
+};
+
+const approvalQueueError = (code: AgentApprovalQueueErrorCode, message: string): AgentApprovalQueueError =>
+  Object.assign(new ValidationError(message), { code });
+
+const withApprovalQueueCode = <T>(code: AgentApprovalQueueErrorCode, validate: () => T): T => {
+  try {
+    return validate();
+  } catch (error) {
+    if (error instanceof ValidationError && getAgentApprovalQueueErrorCode(error) === undefined) {
+      Object.assign(error, { code });
+    }
+    throw error;
+  }
+};
+
+export const normalizeAgentApprovalQueueItem = (value: unknown): AgentApprovalQueueItem =>
+  withApprovalQueueCode("APPROVAL_QUEUE_ITEM_INVALID", () => parseAgentApprovalQueueItem(value));
+
+const parseAgentApprovalQueueItem = (value: unknown): AgentApprovalQueueItem => {
   const input = controlPlaneRecord(value, "AgentApprovalQueueItem");
   const legacy = input.schemaVersion === undefined;
   const legacyShape = input.kind === undefined && input.requestFingerprint === undefined;
@@ -1096,7 +1148,7 @@ export const migrateAgentApprovalQueueItem = (
   value: unknown,
   targetVersion: AgentControlPlaneMigrationTarget = AGENT_CONTROL_PLANE_SCHEMA_VERSION
 ): AgentApprovalQueueItem => {
-  assertControlPlaneMigrationTarget(targetVersion, "AgentApprovalQueueItem");
+  withApprovalQueueCode("APPROVAL_QUEUE_ITEM_INVALID", () => assertControlPlaneMigrationTarget(targetVersion, "AgentApprovalQueueItem"));
   return normalizeAgentApprovalQueueItem(value);
 };
 
@@ -1577,30 +1629,33 @@ export const createAgentControlPlane = <TModel extends LanguageModel>(
         ...resumeInput
       } = input;
       const queueItem = normalizeAgentApprovalQueueItem(rawQueueItem);
-      const presentedToken = controlPlaneString(approvalToken, "Agent approval token");
+      const presentedToken = withApprovalQueueCode("APPROVAL_TOKEN_INVALID", () => controlPlaneString(approvalToken, "Agent approval token"));
       if (!approvalTokensMatch(queueItem.approvalToken, presentedToken)) {
-        throw new ValidationError("Agent approval token is invalid.");
+        throw approvalQueueError("APPROVAL_TOKEN_INVALID", "Agent approval token is invalid.");
       }
       if (typeof approve !== "boolean") {
-        throw new ValidationError("Agent approval decision must be a boolean.");
+        throw approvalQueueError("APPROVAL_DECISION_INVALID", "Agent approval decision must be a boolean.");
       }
-      const decisionReason = controlPlaneOptionalString(reason, "Agent approval reason", true);
-      controlPlaneFiniteNumber(now, "Agent approval clock");
+      const decisionReason = withApprovalQueueCode("APPROVAL_DECISION_INVALID", () => {
+        const value = controlPlaneOptionalString(reason, "Agent approval reason", true);
+        controlPlaneFiniteNumber(now, "Agent approval clock");
+        return value;
+      });
       if (queueItem.expiresAt !== undefined && now >= queueItem.expiresAt) {
-        throw new ValidationError("Agent approval has expired.");
+        throw approvalQueueError("APPROVAL_EXPIRED", "Agent approval has expired.");
       }
       if (!runtimeAgent.store) {
-        throw new ValidationError("Durable approval resume requires an AgentRunStore.");
+        throw approvalQueueError("APPROVAL_STORE_REQUIRED", "Durable approval resume requires an AgentRunStore.");
       }
       // Only a partial decision is safe to retry. Re-read and revalidate its
       // binding on every conflict, never replay a dispatch of the final batch.
       for (let attempt = 0; ; attempt++) {
         const state = await runtimeAgent.store.load(queueItem.runId, resumeInput.scope);
         if (!state) {
-          throw new ValidationError(`Agent run "${queueItem.runId}" was not found.`);
+          throw approvalQueueError("APPROVAL_RUN_NOT_FOUND", `Agent run "${queueItem.runId}" was not found.`);
         }
         if (queueItem.agentId !== undefined && state.agentId !== queueItem.agentId) {
-          throw new ValidationError("Agent approval queue item does not match the persisted agent.");
+          throw approvalQueueError("APPROVAL_AGENT_MISMATCH", "Agent approval queue item does not match the persisted agent.");
         }
         const pending = state.pendingApprovals.find(
           (approval) =>
@@ -1608,19 +1663,19 @@ export const createAgentControlPlane = <TModel extends LanguageModel>(
             approval.id === queueItem.approvalRequestId
         );
         if (!pending) {
-          throw new ValidationError("Agent approval is no longer pending or was already consumed.");
+          throw approvalQueueError("APPROVAL_ALREADY_CONSUMED", "Agent approval is no longer pending or was already consumed.");
         }
         if (pending.name !== queueItem.name) {
-          throw new ValidationError("Agent approval queue item does not match the pending request.");
+          throw approvalQueueError("APPROVAL_REQUEST_MISMATCH", "Agent approval queue item does not match the pending request.");
         }
         const currentFingerprint = approvalRequestFingerprint(pending);
         const legacyFingerprint = legacyApprovalRequestFingerprint(pending);
         const isLegacyProjection = queueItem.requestFingerprint === legacyFingerprint;
         if (queueItem.requestFingerprint !== currentFingerprint && !isLegacyProjection) {
-          throw new ValidationError("Agent approval request fingerprint does not match the persisted request.");
+          throw approvalQueueError("APPROVAL_FINGERPRINT_MISMATCH", "Agent approval request fingerprint does not match the persisted request.");
         }
         if (!isLegacyProjection && queueItem.kind !== (pending.kind ?? "provider")) {
-          throw new ValidationError("Agent approval queue item kind does not match the persisted request.");
+          throw approvalQueueError("APPROVAL_KIND_MISMATCH", "Agent approval queue item kind does not match the persisted request.");
         }
         try {
           const output = await resumeAgent(runtimeAgent, {

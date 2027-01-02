@@ -310,6 +310,7 @@ const cloneCatalogEntry = (entry: ModelCatalogEntry): ModelResolutionCatalogEntr
   const clone: ModelCatalogEntry = {
     provider: entry.provider,
     modelId: entry.modelId,
+    ...(entry.modelType === undefined ? {} : { modelType: entry.modelType }),
     ...(entry.aliases === undefined ? {} : { aliases: Object.freeze([...entry.aliases]) as string[] }),
     ...(entry.inputCostPer1kTokens === undefined ? {} : { inputCostPer1kTokens: entry.inputCostPer1kTokens }),
     ...(entry.cachedInputCostPer1kTokens === undefined

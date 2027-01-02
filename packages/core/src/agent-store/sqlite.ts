@@ -1,4 +1,5 @@
 import { historyCheckpoint, sqliteHistory } from "./sqlite-history.js";
+import { sqliteListIndex } from "./sqlite-list-index.js";
 import { normalizeAgentRunState } from "../agent-state.js";
 import { ConflictError, ValidationError } from "../errors.js";
 import type {
@@ -18,6 +19,7 @@ import type {
 } from "../types.js";
 import {
   validateIdentifier,
+  builtInStoreCapabilities,
   scopedKey,
   legacyScopedKey,
   matchesRun,
@@ -181,6 +183,10 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
   const insertJournalStatement = prepareSqliteStatement(options.db, `INSERT INTO ${journalTableName} (run_key, tool_call_id, entry_json, revision, updated_at_ms) VALUES (?, ?, ?, ?, ?) ON CONFLICT(run_key, tool_call_id) DO NOTHING`);
   const saveJournalStatement = prepareSqliteStatement(options.db, `INSERT INTO ${journalTableName} (run_key, tool_call_id, entry_json, revision, updated_at_ms) VALUES (?, ?, ?, ?, ?) ON CONFLICT(run_key, tool_call_id) DO UPDATE SET entry_json = excluded.entry_json, revision = excluded.revision, updated_at_ms = excluded.updated_at_ms`);
 
+  const listIndex = typeof listStatement.all === "function"
+    ? sqliteListIndex(options.db, sql => prepareSqliteStatement(options.db, sql), tableName)
+    : undefined;
+
   const physicalKey = (runId: string, scope?: AgentStoreScope): string => {
     const targetScope = resolveScope(options.scope, scope);
     const canonical = dbKey(runId, scope);
@@ -201,8 +207,8 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
   const serialize = (state: AgentRunState) => JSON.stringify(history ? history.save(physicalKey(state.runId, state.scope), state) : state);
   // A checkpoint and its history must be read from the same WAL snapshot,
   // including when another process commits a new revision during hydration.
-  const readSnapshot = <T>(read: () => T): T => {
-    if (!history) return read();
+  const readSnapshot = <T>(read: () => T, required = Boolean(history)): T => {
+    if (!required) return read();
     options.db.exec("SAVEPOINT zhivex_history_read");
     try {
       const result = read();
@@ -231,6 +237,7 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
   };
 
   return {
+    capabilities: builtInStoreCapabilities({ durable: true, coordination: "host", listing: listIndex ? "indexed" : "scan", history: history ? "incremental" : "snapshot" }),
     reconciliationFencing: true,
     ...(history ? {
       checkpointBytes: (state: AgentRunState) => new TextEncoder().encode(JSON.stringify(historyCheckpoint(state))).byteLength,
@@ -297,6 +304,7 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
         ) {
           throw new ConflictError("Agent run identity already exists.");
         }
+        listIndex?.record(runKey, storedJson);
         const idempotencyKey = dbKey(state.idempotencyKey, scope);
         let idempotencyInsert = saveIdempotencyStatement.run([idempotencyKey, runKey, updatedAt]);
         if (mutationCount(idempotencyInsert) === 0) {
@@ -338,7 +346,10 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
 
         const updatedAt = Date.now();
         const stored = { ...normalized, ...(scope ? { scope } : {}) };
-        saveStatement.run([physicalKey(normalized.runId, scope), serialize(stored), updatedAt]);
+        const storedKey = physicalKey(normalized.runId, scope);
+        const storedJson = serialize(stored);
+        saveStatement.run([storedKey, storedJson, updatedAt]);
+        listIndex?.record(storedKey, storedJson);
         if (normalized.idempotencyKey) {
           saveIdempotencyStatement.run([dbKey(normalized.idempotencyKey, scope), physicalKey(normalized.runId, scope), updatedAt]);
         }
@@ -369,9 +380,12 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
       }
     },
     list(listOptions, scope) {
+      listIndex?.refresh();
+      // Index readiness and page selection must observe the same commit.
       return readSnapshot(() => {
-        const rows = listStatement.all?.([]) ?? [];
         const targetScope = resolveScope(options.scope, scope);
+        const selected = listIndex?.select(listOptions, targetScope);
+        const rows = selected ? selected.map(state_json => ({ state_json })) : listStatement.all?.([]) ?? [];
         const states = rows.flatMap((row) => {
           const value = getRecordField(row, ["state_json", "stateJson"]);
           if (typeof value !== "string") return [];
@@ -379,7 +393,7 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
           return !targetScope || matchesScope(state.scope, targetScope) ? [state] : [];
         });
         return listStates(states, listOptions, state => deserialize(JSON.stringify(state)));
-      });
+      }, Boolean(history || listIndex));
     },
     deleteExpired(retention, scope) {
       const page = this.list?.({ statuses: retention.statuses, updatedBefore: retention.before, limit: retention.limit ?? 1_000 }, scope) as AgentRunPage;

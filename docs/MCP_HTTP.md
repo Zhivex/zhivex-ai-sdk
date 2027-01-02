@@ -1,8 +1,9 @@
 # Stable opt-in MCP HTTP and OAuth
 
-Import `createMcpHttpClient`, `createMcpOAuthProvider`, `collectMcpPages`, and
+Import `createMcpHttpClient`, `createMcpOAuthProvider`, `createMcpDestinationPolicy`, `collectMcpPages`, and
 `McpHttpError` from `@zhivex-ai/sdk/mcp-http` or `@zhivex-ai/core/mcp-http`.
 The runtime exports `createMcpHttpClient`, `createMcpOAuthProvider`,
+`createMcpDestinationPolicy`,
 `collectMcpPages`, `McpHttpError`, and `MCP_HTTP_API_STABILITY_MANIFEST`, together
 with the types exported by these entrypoints, are Stable. The frozen entrypoint
 manifest is separate from the root `API_STABILITY_MANIFEST`; contract tests enforce
@@ -45,6 +46,32 @@ input; the host chooses how to render, store or include them in model context.
 Resource reads and prompts do not become tools or receive approval implicitly.
 The existing `createMcpToolSet` approval behavior is unchanged.
 
+## Blocking private destinations
+
+The transport requires HTTPS but does not inspect hosts on its own. When MCP URLs
+come from users or tenants, pass `createMcpDestinationPolicy()`. It rejects
+private, loopback, link-local, reserved, and metadata addresses, single-label
+names, and internal suffixes such as `.local` and `.internal`.
+
+```ts
+import { lookup } from "node:dns/promises";
+import { createMcpDestinationPolicy, createMcpHttpClient } from "@zhivex-ai/sdk/mcp-http";
+
+const destinationPolicy = createMcpDestinationPolicy({
+  allowedHostSuffixes: ["example.com"],
+  resolveHost: async (host) => (await lookup(host, { all: true })).map(({ address }) => address)
+});
+const client = createMcpHttpClient({ url: "https://mcp.example.com/mcp", destinationPolicy });
+```
+
+- `allowedHosts` and `allowedHostSuffixes` restrict destinations to known hosts. For OAuth, include the issuer host.
+- `allowLoopback: true` permits loopback for development. `allowedPrivateHosts` exempts exact internal hosts.
+- `resolveHost` checks every resolved address and fails closed. Without it, only the literal host name is inspected.
+- `policy` adds your own check after these rules.
+
+The resolved address is not pinned for the connection. Keep network egress
+controls, or a `fetch` that connects to the validated address, to resist DNS rebinding.
+
 ## OAuth and host responsibilities
 
 The opt-in OAuth provider implements public-client authorization code flow using
@@ -86,6 +113,10 @@ fetch implementation and isolate credential stores by tenant, issuer, resource
 and client. HTTPS is mandatory for network destinations; callback URIs additionally
 allow IP loopback HTTP. Dynamic client registration is outside this implementation.
 
+PKCE uses `webcrypto` from `node:crypto` on Node.js and Bun, including Node.js 18,
+where the global `crypto` object is absent. Browser and other runtimes use the
+global Web Crypto API.
+
 Refresh is singleflight within a provider instance, and callers can cancel their
 own wait. A refresh credential is removed from the host store before a potentially
 rotating exchange. If the response is lost or persistence fails, fresh authorization
@@ -96,7 +127,9 @@ the host store. Store writes and clearing are serialized within an instance.
 
 `AUTH_REQUIRED`, `AUTH_EXPIRED` and `AUTH_REJECTED` are distinct from transport
 failures. A tool request with a lost, invalid or oversized response produces
-`INDETERMINATE`: reconcile the remote effect before retrying. An idempotency key
+`INDETERMINATE`: reconcile the remote effect before retrying. Tools from
+`createMcpToolSet` rethrow it as `IndeterminateToolExecutionError`, so agent runs
+stop for reconciliation. An idempotency key
 from the tool adapter does not imply MCP server deduplication. Authentication
 errors never trigger automatic tool replay. Error messages exclude remote bodies
 and bearer tokens; authorization challenge fields are untrusted metadata and
@@ -110,12 +143,13 @@ The official MCP TypeScript SDK **1.32.0** is a pinned development dependency;
 it is not shipped as a runtime dependency of the SDK.
 
 ```sh
+bun run build
 bun run test:mcp:interop
 bun run smoke:packages:mcp
 ```
 
-The first command tests the official server in-process in JSON and SSE modes.
-The second builds and packs Core and SDK with Bun, installs the candidate tarballs
+`test:mcp:interop` needs a prior build and tests the official server in-process in
+JSON and SSE modes. `smoke:packages:mcp` builds and packs Core and SDK with Bun, installs the candidate tarballs
 in a temporary consumer, and runs both public entrypoints under Node and Bun
 against an actual loopback HTTPS server. TLS certificate verification stays enabled
 using a temporary private test CA. The fixture checks:

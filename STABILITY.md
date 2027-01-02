@@ -39,7 +39,9 @@ Focused published entrypoints are also supported: `@zhivex-ai/core/contracts`,
 `@zhivex-ai/core/mcp-server-stdio`, `@zhivex-ai/core/a2a`, `@zhivex-ai/sdk/mcp-http`,
 `@zhivex-ai/sdk/mcp-stdio`, `@zhivex-ai/sdk/mcp-server`,
 `@zhivex-ai/sdk/mcp-server-stdio`, `@zhivex-ai/sdk/a2a`,
-`@zhivex-ai/sdk/runtime`, `@zhivex-ai/sdk/workflows`, `@zhivex-ai/sdk/ui`,
+`@zhivex-ai/sdk/runtime`, `@zhivex-ai/sdk/generation`, `@zhivex-ai/sdk/agents`,
+`@zhivex-ai/sdk/ops`, `@zhivex-ai/sdk/control-plane`, `@zhivex-ai/sdk/realtime`,
+`@zhivex-ai/sdk/workflows`, `@zhivex-ai/sdk/ui`,
 `@zhivex-ai/sdk/evals`, `@zhivex-ai/sdk/catalog`, `@zhivex-ai/sdk/beta`, and
 `@zhivex-ai/sdk/experimental`. The package roots remain backward compatible.
 
@@ -64,7 +66,7 @@ getApiStability("generateText")?.stability; // "stable"
 listApiStability("beta");
 ```
 
-The manifest classifies runtime exports as `stable`, `beta`, or `experimental`. Contract tests fail if `packages/core/src/index.ts` adds a runtime export that is not classified. Type-only exports are guarded separately by declaration snapshots for `@zhivex-ai/core` and `@zhivex-ai/sdk`; intentional public type changes should update those snapshots and the relevant docs together.
+The manifest classifies runtime exports as `stable`, `beta`, or `experimental`. Contract tests fail if `packages/core/src/index.ts` adds a runtime export that is not classified. Type-only exports are guarded separately by declaration snapshots for `@zhivex-ai/core`, `@zhivex-ai/sdk`, `@zhivex-ai/agents`, `@zhivex-ai/react`, `@zhivex-ai/gateway`, `@zhivex-ai/vertex`, and `@zhivex-ai/bedrock`; intentional public type changes should update those snapshots and the relevant docs together.
 
 The stable boundary includes shared generation, media, agent runtime, realtime sessions and live agents, safety, evaluation, replay, trace, Runner/session APIs, declarative workflows, every built-in workflow state service, workflow evaluation gates, the Artifact Service, Model Catalog, OpenTelemetry adapters, the `zhivex-ai` CLI, and the dedicated Agent Control Plane contract listed by the manifest. Provider-native resource helpers remain Beta. Advanced tool registry helpers remain Experimental.
 
@@ -103,7 +105,7 @@ These APIs are the supported public contract for application code and production
 - MCP integration: `createMcpToolSet`, plus the opt-in HTTP/OAuth entrypoints described in [MCP HTTP](docs/MCP_HTTP.md). `MCP_HTTP_API_STABILITY_MANIFEST` classifies every runtime export of those entrypoints; their exported types are Stable and covered by declaration snapshots.
 - Gateway: `createGateway` and its documented request/response surface
 - Middleware helpers for caching, circuit breaking, telemetry, and model wrapping
-- UI and SSE helpers exported from `@zhivex-ai/sdk` and `@zhivex-ai/core`
+- UI and SSE helpers exported from `@zhivex-ai/sdk` and `@zhivex-ai/core`, including `parseChatRequest`, `validateChatRequest`, `ChatRequestError`, `createChatHandler`, and the public UI projection. Calling `parseUIMessageRequest` without `allowedRoles` is deprecated for untrusted input and keeps working in 1.x; see [server-side chat](docs/SERVER_CHAT.md).
 - React chat state, transport, and component APIs exported from `@zhivex-ai/react`
 - Core shared types that are exported from package entrypoints
 
@@ -153,6 +155,8 @@ These areas are available for evaluation, but they should not be treated as long
 
 Experimental areas may change faster than the rest of the SDK. Production adopters should isolate them behind an application-owned service layer.
 The same runtime cohort is available from `@zhivex-ai/sdk/experimental`.
+
+Experimental symbols already on the `@zhivex-ai/core` and `@zhivex-ai/sdk` roots stay there for compatibility. CI rejects new Experimental runtime exports on those roots. Publish new ones from `@zhivex-ai/core/experimental` and `@zhivex-ai/sdk/experimental`, classified in `API_STABILITY_MANIFEST`, or from a dedicated opt-in subpath with its own manifest.
 
 The local MCP stdio transport is also Experimental, with its own entrypoints
 `@zhivex-ai/sdk/mcp-stdio` and `@zhivex-ai/core/mcp-stdio`. See [MCP stdio](docs/MCP_STDIO.md).

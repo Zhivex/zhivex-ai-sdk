@@ -1,16 +1,16 @@
+import type { RunnerStreamResult } from "@zhivex-ai/core";
+import { serializeJsonValue } from "@zhivex-ai/core/runtime";
 import {
-  serializeJsonValue,
   toUIMessageStream,
   type AgentStreamEvent,
   type ContentPart,
   type FinishReason,
   type JsonValue,
   type ModelMessage,
-  type RunnerStreamResult,
   type StreamTextResult,
   type UIMessage as ZhivexUIMessage,
   type UIMessageChunk as ZhivexUIMessageChunk
-} from "@zhivex-ai/core";
+} from "@zhivex-ai/core/ui";
 import type {
   ChatTransport as AISDKChatTransport,
   UIMessage as AISDKUIMessage,

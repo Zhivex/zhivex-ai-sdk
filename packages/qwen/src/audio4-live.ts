@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"; // Node 18 has no global Web Crypto.
 import {
   ConfigurationError, UnsupportedFeatureError, ValidationError, decodeBase64WithLimit,
   type JsonValue, type RealtimeEvent, type RealtimeSessionCallbacks, type RealtimeSessionConfig
@@ -7,7 +8,7 @@ import { validateQwenCloudAudioFrame } from "./cloud-realtime.js";
 export const AUDIO4_LIVE = "qwen-audio-4-live";
 
 const liveEvent = (type: string, fields: Record<string, unknown> = {}) => ({
-  type, event_id: crypto.randomUUID(), ...fields
+  type, event_id: randomUUID(), ...fields
 });
 
 const sessionFields = new Set([

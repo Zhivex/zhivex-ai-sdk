@@ -96,6 +96,12 @@ export const createRoutedLanguageModel = (
   };
 
   const first = context.candidates[0]!;
+  // Core validates a prepared step before dispatch. Defer that choice to the per-candidate checks.
+  const deferredCapabilities = context.preparedSteps
+    ? Object.fromEntries((["tools", "toolChoice", "vision", "files", "audioInput"] as const)
+      .filter(key => context.candidates.some(candidate => candidate.model.capabilities[key] === true))
+      .map(key => [key, true]))
+    : undefined;
   const maxTotalAttempts = getMaxTotalAttempts(config);
   let totalProviderAttempts = 0;
   const prepareInput = (model: LanguageModel, input: ModelGenerateInput): ModelGenerateInput => {
@@ -404,7 +410,8 @@ export const createRoutedLanguageModel = (
       return (context.winner ?? first).target.modelId;
     },
     get capabilities() {
-      const capabilities = context.winner?.model.capabilities ?? first.model.capabilities;
+      const selected = context.winner?.model.capabilities ?? first.model.capabilities;
+      const capabilities = deferredCapabilities ? { ...selected, ...deferredCapabilities } : selected;
       // Keep the schema in Core input; each destination resolves auto independently.
       return context.autoObject ? { ...capabilities, structuredOutput: true } : capabilities;
     },

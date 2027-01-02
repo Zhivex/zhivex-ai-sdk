@@ -1,5 +1,5 @@
 import { hasToolHistory } from "./history.js";
-import type { LanguageModel, ModelGenerateInput } from "@zhivex-ai/core/generation";
+import type { GenerateTextOptions, LanguageModel, ModelGenerateInput, ModelMessage } from "@zhivex-ai/core/generation";
 import { GatewayError, type GatewayAttempt, type GatewayAttemptReasonCode, type GatewayModelTarget,
   type GatewayRequest, type GatewayResponse, type GatewayTaskIntent } from "./types.js";
 
@@ -34,6 +34,10 @@ export type RouteRequest = Pick<
   | "budgetScope"
   | "cacheScope"
   | "affinityKey"
+  | "redaction"
+  | "toolApprovalPolicy"
+  | "stopWhen"
+  | "prepareStep"
 > & {
   messages?: GatewayRequest["messages"];
   prompt?: string;
@@ -50,6 +54,8 @@ export type RouteContext = {
   budgetScope?: string;
   cacheScope?: string;
   autoObject?: boolean;
+  /** A step hook may add tools or parts after candidate selection. */
+  preparedSteps?: boolean;
   toolHistory: boolean;
   /** Input text measured once for usage estimation. */
   inputText?: string;
@@ -98,6 +104,53 @@ export const boundedInteger = (
     );
   }
   return normalized;
+};
+
+/** Hooks and redaction run outside the cached model call, so these requests always reach the provider. */
+export const bypassesCache = (request: Pick<RouteRequest, "redaction" | "toolApprovalPolicy" | "stopWhen" | "prepareStep">): boolean =>
+  Boolean(request.redaction) || request.toolApprovalPolicy !== undefined ||
+  request.stopWhen !== undefined || request.prepareStep !== undefined;
+
+type StreamBuffer = GenerateTextOptions["streamBuffer"];
+
+/** Later layers override individual fields; an undefined field inherits. */
+export const resolveStreamBuffer = (...layers: StreamBuffer[]): StreamBuffer => {
+  const present = layers.filter(layer => layer != null);
+  if (present.length < 2) return present[0];
+  const merged: Record<string, unknown> = {};
+  for (const layer of present) {
+    for (const [key, value] of Object.entries(layer!)) if (value !== undefined) merged[key] = value;
+  }
+  return merged as StreamBuffer;
+};
+
+const toolCallIds = (messages: readonly ModelMessage[] | undefined): string[] =>
+  (Array.isArray(messages) ? messages as readonly ModelMessage[] : []).flatMap(message =>
+    (Array.isArray(message?.parts) ? message.parts : []).flatMap(part =>
+      part?.type === "tool-call" ? [part.toolCall?.id] : part?.type === "tool-result" ? [part.toolResult?.toolCallId] : []));
+
+/**
+ * A step hook cannot leave the routed model, where egress, budget and admission are enforced.
+ * Tool history the hook imports gets the same routing checks as request-level history.
+ * Calls produced by this operation, or restored with its state, keep ordinary handling.
+ */
+export const guardPrepareStep = (
+  prepareStep: GatewayRequest["prepareStep"], route: Pick<RouteContext, "toolHistory">
+): GatewayRequest["prepareStep"] => {
+  if (typeof prepareStep !== "function") return prepareStep;
+  const known = new Set<string>();
+  return async (context) => {
+    for (const id of toolCallIds(context.messages)) known.add(id);
+    for (const step of context.steps) for (const id of toolCallIds(step.response.messages)) known.add(id);
+    const prepared = await prepareStep(context);
+    if (!prepared) return prepared;
+    const { model, ...overrides } = prepared;
+    if (model !== undefined && model !== context.model) {
+      throw new GatewayError("prepareStep cannot replace the gateway model. Choose models through primary and fallbacks.", false);
+    }
+    if (toolCallIds(overrides.messages).some(id => !known.has(id))) route.toolHistory = true;
+    return overrides;
+  };
 };
 
 export const estimateTokens = (text: string) => Math.max(1, Math.ceil(text.trim().length / 4));

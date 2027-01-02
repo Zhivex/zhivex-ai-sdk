@@ -6,6 +6,7 @@ import { z } from "zod";
 import { withMcpAbort } from "./mcp-http-common.js";
 import type { McpCallToolOptions, McpClient, McpServerCapabilities } from "./mcp.js";
 import { createRedactionPolicy } from "./safety-policy.js";
+import { markToolDispatched, reportsToolDispatch } from "./tool-execution-outcome.js";
 
 /**
  * Experimental Node.js/Bun MCP stdio transport.
@@ -491,6 +492,7 @@ export function createMcpStdioClient(options: McpStdioClientOptions): McpStdioCl
         }
         dispatched = true;
         waiter.dispatched = true;
+        if (method === "tools/call") markToolDispatched(call.abortSignal);
         void writeEncoded(line).then(() => {
           if (signal.aborted) onAbort();
         }, (error: unknown) => {
@@ -564,11 +566,11 @@ export function createMcpStdioClient(options: McpStdioClientOptions): McpStdioCl
       input,
       call
     ) as ReturnType<McpClient["listTools"]>,
-    callTool: async (input, call) => {
+    callTool: reportsToolDispatch<McpClient["callTool"]>(async (input, call) => {
       const parsed = toolResult.safeParse(await invoke("tools/call", input, call));
       if (!parsed.success) throw indeterminate();
       return parsed.data;
-    },
+    }),
     listResources: (input, call) => validated(
       z.object({ resources: z.array(resource), ...page }),
       "resources/list",

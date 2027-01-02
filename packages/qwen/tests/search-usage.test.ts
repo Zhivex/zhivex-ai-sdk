@@ -41,3 +41,35 @@ it("does not replay metering as API input", async () => {
   await model.generate({ messages: [...messages, ...result.messages, ...messages] });
   expect(bodies[1].input.some((i: any) => i.type === "hosted-tool-usage")).toBe(false);
 });
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+// Node 18 does not define the global Web Crypto object.
+const withoutGlobalCrypto = async (run: () => Promise<void>) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  Reflect.deleteProperty(globalThis, "crypto");
+  try {
+    expect("crypto" in globalThis).toBe(false);
+    await run();
+  } finally {
+    if (original) Object.defineProperty(globalThis, "crypto", original);
+  }
+};
+it("generates attempt IDs and streams plain Responses without global Web Crypto", () => withoutGlobalCrypto(async () => {
+  const raw = response(2);
+  const model = createQwen({ apiKey: "fixture", fetch: async (url, init) => {
+    expect(String(url)).toMatch(/\/responses$/);
+    return JSON.parse(String(init?.body)).stream ? sse([{ type: "response.completed", response: raw }]) : Response.json(raw);
+  } })("qwen3.8-flash");
+  const collect = async (input: Parameters<typeof model.stream>[0]) => {
+    const events: StreamEvent[] = []; for await (const e of await model.stream(input)) events.push(e); return events;
+  };
+  const plain = await collect({ messages, providerOptions: { apiMode: "responses" } });
+  expect(plain.at(-1)).toMatchObject({ type: "finish", finishReason: "stop" });
+  const result = await model.generate({ messages, tools });
+  const generated = result.messages[0].parts.find(p => p.type === "provider-data" && (p.data as any).type === "hosted-tool-usage") as any;
+  const metering = records(await collect({ messages, tools }));
+  expect(generated.data.attemptId).toMatch(uuid);
+  expect(metering[0].attemptId).toMatch(uuid);
+  expect(metering[1].attemptId).toBe(metering[0].attemptId);
+  expect(generated.data.attemptId).not.toBe(metering[0].attemptId);
+}));

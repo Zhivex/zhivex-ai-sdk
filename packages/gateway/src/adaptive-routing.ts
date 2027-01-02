@@ -1,9 +1,9 @@
 import { targetKey, sameTarget } from "./target.js";
-import { GatewayError, type GatewayModelTarget, type GatewayTaskIntent } from "./types.js";
+import { GatewayError, type GatewayModelTarget, type GatewayProviderId, type GatewayTaskIntent } from "./types.js";
 import type { GatewayMetricsSnapshot } from "./metrics.js";
 import type { ModelCostValuation } from "@zhivex-ai/core";
-export interface GatewayQualityProfile { target: GatewayModelTarget; intent: GatewayTaskIntent; score: number; version: string; }
-export interface GatewayAdaptiveRoutingPolicy {
+export interface GatewayQualityProfile<TProvider extends string = GatewayProviderId> { target: GatewayModelTarget<TProvider>; intent: GatewayTaskIntent; score: number; version: string; }
+export interface GatewayAdaptiveRoutingPolicy<TProvider extends string = GatewayProviderId> {
   version: string;
   /** Select latency relevant to the workload; full attempt is the legacy default. */
   latencyMetric?: "total" | "ttft";
@@ -20,10 +20,10 @@ export interface GatewayAdaptiveRoutingPolicy {
   coldStart: "allow" | "reject";
   unknownCost: "allow" | "reject";
   missingQuality: "allow" | "reject";
-  qualityProfiles?: GatewayQualityProfile[];
+  qualityProfiles?: GatewayQualityProfile<TProvider>[];
 }
-export interface GatewayAdaptiveCandidate {
-  target: GatewayModelTarget;
+export interface GatewayAdaptiveCandidate<TProvider extends string = GatewayProviderId> {
+  target: GatewayModelTarget<TProvider>;
   score?: number;
   exclusions: string[];
   missingSignals: string[];
@@ -76,8 +76,7 @@ export const scoreAdaptiveTarget = (policy: GatewayAdaptiveRoutingPolicy, target
   result.score = score; return result;
 };
 
-/** Explicit starting policies. Calibrate scales and quality profiles against your own workloads. */
-export const createGatewayRoutingPolicy = (preset: "interactive" | "economy" | "quality", overrides: Partial<GatewayAdaptiveRoutingPolicy> = {}): GatewayAdaptiveRoutingPolicy => {
+const buildRoutingPolicy = (preset: "interactive" | "economy" | "quality", overrides: Partial<GatewayAdaptiveRoutingPolicy> = {}): GatewayAdaptiveRoutingPolicy => {
   const policy: GatewayAdaptiveRoutingPolicy = {
     version: `gateway-${preset}-v1`, latencyMetric: preset === "interactive" ? "ttft" : "total",
     latencyScaleMs: 1000, costScale: 0.01, minSamples: 5, explorationEvery: 20,
@@ -89,3 +88,11 @@ export const createGatewayRoutingPolicy = (preset: "interactive" | "economy" | "
   };
   validateAdaptivePolicy(policy); return policy;
 };
+
+// The first overload applies only with an explicit type argument. The original signature
+// stays last so `ReturnType` and `Parameters` keep the built-in provider union.
+/** Explicit starting policies. Calibrate scales and quality profiles against your own workloads. */
+export const createGatewayRoutingPolicy: {
+  <TProvider extends string = never>(preset: [TProvider] extends [never] ? never : NoInfer<"interactive" | "economy" | "quality">, overrides?: Partial<GatewayAdaptiveRoutingPolicy<TProvider>>): GatewayAdaptiveRoutingPolicy<TProvider>;
+  (preset: "interactive" | "economy" | "quality", overrides?: Partial<GatewayAdaptiveRoutingPolicy>): GatewayAdaptiveRoutingPolicy;
+} = buildRoutingPolicy as unknown as (...args: any[]) => any;
