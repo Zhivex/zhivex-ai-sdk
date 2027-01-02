@@ -389,8 +389,8 @@ const azure: Route = {
   modelId: "gpt-5.4",
   defaults: { apiMode: "responses" },
   create: (fetch, overrides) => createAzureOpenAI({ ...keyed(fetch), endpoint: "https://example.openai.azure.com", ...overrides }),
-  captures: captures(true),
-  // Azure builds continuation differently in each mode.
+  // The unprefixed histories were stored before Azure adopted the shared transport.
+  captures: { ...captures(true), ...Object.fromEntries(Object.entries(captures(true)).map(([name, spec]) => [`shared ${name}`, spec])) },
   replay: replayIn(["generate", "stream"]),
   scenarios: {
     ...common("azure-openai"),
@@ -417,6 +417,7 @@ const azure: Route = {
     "mcp approval": send({ messages: [message("user", azureOpenAIMcpApprovalResponse(approval))] }),
     ...both("shell and apply patch", [shell, patch], { input: { tools: azureHarness } }),
     "shell and apply patch results": send({ messages: harnessHistory(false), tools: azureHarness }),
+    "shell and apply patch results with metadata": send({ messages: harnessHistory(true), tools: azureHarness }),
     ...both("computer call", [computer], { input: { tools: { computer: azureOpenAIComputerUseTool({ environment: "browser" }) } } }),
     "grounded": grounded("gpt-5.4")
   }

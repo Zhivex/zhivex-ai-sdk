@@ -118,6 +118,8 @@ export interface ResponsesStreamPolicy {
    * On an `incomplete` response, drop pending tool calls and emit `finish`.
    */
   finishBeforeFailure?: boolean;
+  /** Stop reading and cancel the body after the terminal event. */
+  endAtTerminalEvent?: boolean;
   /** Mark errors as having possible effects once a hosted item has been emitted. */
   hostedItemsImplyEffects?: boolean;
   /**
@@ -137,8 +139,21 @@ export interface ResponsesPolicy<TProviderOptions extends ProviderOptions = Prov
    * as `input_file` and rejects audio.
    */
   encodeMediaInput?(part: ResponsesMediaPart): Record<string, unknown> | undefined;
-  /** Read tool results named `shell` or `apply_patch` without metadata as those Responses tools. */
+  /**
+   * Read tool calls named `shell` or `apply_patch` without metadata as those Responses tools.
+   * Calls stored with `responses_output`, and names declared as ordinary functions, are excluded.
+   */
   inferToolTypeFromName?: boolean;
+  /**
+   * Encoding of assistant text rebuilt without its original output item. `"output_text"` (default)
+   * sends content parts; `"string"` sends the easy input message form with string content.
+   */
+  assistantTextFormat?: "output_text" | "string";
+  /**
+   * Send `shell_call_output` with the `max_output_length` of its call when the call has one,
+   * and omit `exit_code` from timeout outcomes.
+   */
+  normalizeShellOutput?: boolean;
   /** Replaces the default usage mapping. */
   mapUsage?(usage: Record<string, any> | undefined): TokenUsage | undefined;
   /** Map `incomplete_details.reason` to `length` or `content-filter`. */
@@ -154,6 +169,17 @@ export interface ResponsesModelOptions<TProviderOptions extends ProviderOptions 
   extends TransportModelOptions<TProviderOptions> {
   limits?: ResponsesLimits;
   policy?: ResponsesPolicy<TProviderOptions>;
+}
+
+export interface ResponsesInputOptions {
+  provider: string;
+  modelId?: string;
+  policy?: Pick<ResponsesPolicy,
+    "providerLabel" | "acceptedHistoryProviders" | "toolMetadataNamespace" | "extensions" | "encodeMediaInput" |
+    "inferToolTypeFromName" | "assistantTextFormat" | "normalizeShellOutput">;
+  toolResultFormat?: ModelGenerateInput["toolResultFormat"];
+  /** Tools of the request, used to tell ordinary functions from legacy shell and apply patch calls. */
+  tools?: ModelGenerateInput["tools"];
 }
 
 export interface OpenAIChatCompletionsPolicy<TProviderOptions extends ProviderOptions = ProviderOptions>

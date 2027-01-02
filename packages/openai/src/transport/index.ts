@@ -5,12 +5,13 @@
 import type { ModelGenerateInput } from "@zhivex-ai/core/provider";
 import { hasResponsesOnlyTools, toolMetadata } from "./context.js";
 
-export { createResponsesModel } from "./responses.js";
+export { createResponsesModel, encodeResponsesInput } from "./responses.js";
 export { createOpenAIChatCompletionsModel } from "./chat.js";
 export type {
   OpenAIChatCompletionsModelOptions,
   OpenAIChatCompletionsPolicy,
   ResponsesExtensions,
+  ResponsesInputOptions,
   ResponsesLimits,
   ResponsesMediaPart,
   ResponsesModelOptions,

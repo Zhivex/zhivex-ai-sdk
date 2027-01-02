@@ -4,6 +4,7 @@ import {
   providerDataPart,
   withTimeoutSignal,
   type GenerateResult,
+  type ModelMessage,
   type JsonValue,
   type ProviderOptions,
   type StreamEvent,
@@ -42,7 +43,7 @@ import {
 } from "./responses-request.js";
 import { streamGenerateResult, streamResponses } from "./responses-stream.js";
 import { addTokenUsage, extractAudioOutputs, extractMessageText, usageCounterInvalid } from "./shared.js";
-import type { ResponsesModelOptions, TransportModel, TransportSend } from "./types.js";
+import type { ResponsesInputOptions, ResponsesModelOptions, TransportModel, TransportSend } from "./types.js";
 
 const responsesSampling = (ctx: TransportContext, input: PreparedRequest["input"]): Record<string, unknown> => {
   if (input.seed !== undefined) ctx.warn("seed", "The Responses API does not accept seed.");
@@ -72,7 +73,7 @@ export const createResponsesEngine = (
         ? input.messages.slice(previousResponse.index + 1)
         : input.messages;
     let nextPreviousResponseId = previousResponse?.responseId;
-    let nextInput = messages.length ? toResponsesInput(ctx, messages, input.toolResultFormat, input.messages) : [];
+    let nextInput = messages.length ? toResponsesInput(ctx, messages, input.toolResultFormat, input.messages, input.tools) : [];
     let accumulatedUsage: TokenUsage | undefined;
     const ptc = hasProgrammaticToolCalling(ctx, input.tools);
     const requestLimit = Math.min(input.maxProviderRequests ?? 8, 8);
@@ -227,7 +228,7 @@ export const createResponsesEngine = (
         ...responseBodyOptions,
         model: ctx.modelId,
         ...(previousResponse ? { previous_response_id: previousResponse.responseId } : {}),
-        ...(messages.length ? { input: toResponsesInput(ctx, messages, input.toolResultFormat, input.messages) } : {}),
+        ...(messages.length ? { input: toResponsesInput(ctx, messages, input.toolResultFormat, input.messages, input.tools) } : {}),
         tools: mapResponsesTools(ctx, input.tools),
         ...(input.toolChoice ? { tool_choice: mapResponsesToolChoice(input.toolChoice) } : {}),
         text: mapResponsesStructuredOutput(input) ?? responseBodyOptions.text,
@@ -278,3 +279,16 @@ export const createResponsesModel = <TProviderOptions extends ProviderOptions = 
     return { engine, request };
   }) as unknown as TransportModel<TProviderOptions>;
 };
+
+/** Encodes messages as Responses `input` items, for hosts that build their own request body. */
+export const encodeResponsesInput = (
+  messages: ModelMessage[],
+  options: ResponsesInputOptions
+): Array<Record<string, unknown>> =>
+  toResponsesInput(
+    createContext({ provider: options.provider, modelId: options.modelId ?? "", policy: options.policy }),
+    messages,
+    options.toolResultFormat,
+    messages,
+    options.tools
+  );
