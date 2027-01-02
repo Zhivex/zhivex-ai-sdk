@@ -162,7 +162,7 @@ Adapters can set `capabilities.preserveStreamPartOrder` to keep text, tool calls
 
 `maxSteps` must be a positive safe integer; invalid values throw `ValidationError` before generation. The default remains one step.
 
-`streamText` sets `scope` on `finish` events: `"step"` for each model response and `"operation"` for the final event with aggregated usage. A model stream that ends without `finish` is reported as `"stop"` by default. Set `missingFinishMode: "error"` on `streamText` or `streamObject` to fail with `ParseError` before that step's tools run.
+`streamText` sets `scope` on `finish` events: `"step"` for each model response and `"operation"` for the final event with aggregated usage. A model stream that ends without `finish` is reported as `"stop"` by default. Set `missingFinishMode: "error"` on `streamText` or `streamObject` to fail with `ParseError` before that step's tools run. Adapters that already reject truncated streams keep raising their own error.
 
 `generateText` and `streamText` check `abortSignal` between steps. Completed tool results still reach `onToolExecutionComplete`, and the call then rejects with the signal's reason before the next model request, even if the model ignores the signal.
 

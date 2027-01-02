@@ -326,3 +326,7 @@ const result = streamText({ model, prompt, missingFinishMode: "error" });
 ```
 
 The call then fails with a `ParseError` through `eventStream` and `collect()`. Tool calls from the truncated step do not run and `onModelStep` is not called for it. If `abortSignal` was aborted, the call rejects with the abort reason. `generateText()` ignores this option, and agent runs and gateway requests do not expose it. The check relies on the adapter omitting `finish` when its response is cut short.
+
+Several built-in adapters already reject a truncated stream in either mode. These include Azure OpenAI, OpenRouter, MiniMax, Kimi, Z.ai, Bedrock, the Responses route of Qwen, the Gemini route of Vertex, and the Chat Completions routes of OpenAI and xAI. Their own error reaches the caller unchanged, so a truncated stream can also surface as `ConfigurationError`, `ProviderToolCallError`, `ValidationError`, or `ProviderHTTPError`.
+
+The Gemini adapter does not emit `finish` when a prompt is blocked (`promptFeedback.blockReason` with no candidates). With `missingFinishMode: "error"`, that response fails with `ParseError` as if it were truncated. `generateText()` returns the same response without a `finishReason`.
