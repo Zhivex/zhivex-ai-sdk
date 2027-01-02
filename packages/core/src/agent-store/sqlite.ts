@@ -1,4 +1,6 @@
-import { historyCheckpoint, sqliteHistory } from "./sqlite-history.js";
+import { canAcquireLease, grantLease, holdsLease } from "../persistence-primitives.js";
+import { assertSnapshotCheckpoint, historyCheckpointBytes, type HistoryCheckpoint, type HistoryPage } from "./history.js";
+import { sqliteHistory } from "./sqlite-history.js";
 import { sqliteListIndex } from "./sqlite-list-index.js";
 import { normalizeAgentRunState } from "../agent-state.js";
 import { ConflictError, ValidationError } from "../errors.js";
@@ -200,8 +202,8 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
     return canonical;
   };
   const deserialize = (json: string): AgentRunState => {
-    const state = JSON.parse(json) as ReturnType<typeof historyCheckpoint>;
-    if (state.checkpointHistory && !history) throw new ValidationError("This run requires incremental history storage.");
+    const state = JSON.parse(json) as HistoryCheckpoint;
+    if (!history) assertSnapshotCheckpoint(state);
     return normalizeAgentRunState(history ? history.hydrate(physicalKey(state.runId, state.scope), state) : state);
   };
   const serialize = (state: AgentRunState) => JSON.stringify(history ? history.save(physicalKey(state.runId, state.scope), state) : state);
@@ -240,15 +242,15 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
     capabilities: builtInStoreCapabilities({ durable: true, coordination: "host", listing: listIndex ? "indexed" : "scan", history: history ? "incremental" : "snapshot" }),
     reconciliationFencing: true,
     ...(history ? {
-      checkpointBytes: (state: AgentRunState) => new TextEncoder().encode(JSON.stringify(historyCheckpoint(state))).byteLength,
-      loadHistory: (runId: string, page: { field: "steps" | "toolResults" | "compactions"; offset?: number; limit?: number }, scope?: AgentStoreScope) =>
+      checkpointBytes: historyCheckpointBytes,
+      loadHistory: (runId: string, page: HistoryPage, scope?: AgentStoreScope) =>
         readSnapshot(() => {
           const key = physicalKey(runId, scope);
           const values = history.page(key, page.field, page.offset ?? 0, page.limit ?? 50).map(row => row.value);
           const row = loadStatement.get([key]);
           const json = getRecordField(row, ["state_json", "stateJson"]);
           if (typeof json !== "string") return [];
-          const checkpoint = JSON.parse(json) as ReturnType<typeof historyCheckpoint>;
+          const checkpoint = JSON.parse(json) as HistoryCheckpoint;
           return checkpoint.checkpointHistory ? values : (normalizeAgentRunState(checkpoint)[page.field] ?? []).slice(page.offset ?? 0, (page.offset ?? 0) + (page.limit ?? 50));
         })
     } : {}),
@@ -409,11 +411,11 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
         const row = loadLeaseStatement.get([key]);
         const owner = getRecordField(row, ["owner_id", "ownerId"]);
         const expiry = getRecordField(row, ["expires_at_ms", "expiresAtMs"]);
-        if (typeof owner === "string" && owner !== leaseOptions.ownerId && typeof expiry === "number" && expiry > now) {
+        if (typeof owner === "string" && typeof expiry === "number" && !canAcquireLease({ ownerId: owner, expiresAt: expiry }, leaseOptions.ownerId, now)) {
           options.db.exec("COMMIT");
           return undefined;
         }
-        const lease = { runId, ownerId: leaseOptions.ownerId, expiresAt: now + leaseOptions.ttlMs };
+        const lease = { runId, ...grantLease(leaseOptions.ownerId, now, leaseOptions.ttlMs) };
         saveLeaseStatement.run([key, runId, lease.ownerId, lease.expiresAt]);
         options.db.exec("COMMIT");
         return lease;
@@ -431,11 +433,11 @@ export const createSqliteAgentRunStore = (options: SqliteAgentRunStoreOptions): 
         const row = loadLeaseStatement.get([key]);
         const owner = getRecordField(row, ["owner_id", "ownerId"]);
         const expiry = getRecordField(row, ["expires_at_ms", "expiresAtMs"]);
-        if (owner !== leaseOptions.ownerId || typeof expiry !== "number" || expiry <= now) {
+        if (typeof owner !== "string" || typeof expiry !== "number" || !holdsLease({ ownerId: owner, expiresAt: expiry }, leaseOptions.ownerId, now)) {
           options.db.exec("COMMIT");
           return undefined;
         }
-        const lease = { runId, ownerId: leaseOptions.ownerId, expiresAt: now + leaseOptions.ttlMs };
+        const lease = { runId, ...grantLease(leaseOptions.ownerId, now, leaseOptions.ttlMs) };
         saveLeaseStatement.run([key, runId, lease.ownerId, lease.expiresAt]);
         options.db.exec("COMMIT");
         return lease;

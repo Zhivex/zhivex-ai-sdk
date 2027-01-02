@@ -115,3 +115,7 @@ Set `externalEffects: true` in `tool()` for operations such as payments. A timeo
 ## Run store capabilities
 
 Built-in run stores describe their guarantees in `store.capabilities` (`AgentRunStoreCapabilities`), including durability, worker coordination, leases, reconciliation, and listing strategy. See [run store capabilities](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#run-store-capabilities).
+
+## Incremental Postgres history
+
+`createPostgresAgentRunStore({ client, history: "incremental" })` writes only the history entries that changed, in the same SQL statement as the checkpoint. See [incremental Postgres history](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#incremental-postgres-history).

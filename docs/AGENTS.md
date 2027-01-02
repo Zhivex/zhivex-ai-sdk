@@ -132,13 +132,31 @@ Every built-in run store exposes a read-only `store.capabilities` descriptor (`A
 | In-memory | `false` | `"process"` | `"scan"` | `"snapshot"` |
 | File | `true` | `"process"` | `"scan"` | `"snapshot"` |
 | SQLite | `true` | `"host"` | `"indexed"` | `"snapshot"`, or `"incremental"` with `history: "incremental"` |
-| Postgres | `true` | `"cluster"` | `"indexed"` | `"snapshot"` |
+| Postgres | `true` | `"cluster"` | `"indexed"` | `"snapshot"`, or `"incremental"` with `history: "incremental"` |
 
 All four built-in stores also report `compareAndSwap`, `idempotency`, `leases`, `toolJournal`, `reconciliation`, and `retention` as `true`. `coordination` names the widest set of workers the store is intended to coordinate. The file store reports `"process"` because its leases are meant for local development.
 
 The descriptor is optional and informational. The runtime still decides from the methods a store implements, so custom stores without `capabilities` behave as before. A wrapper that removes methods from a built-in store should update or omit the descriptor it copies.
 
 SQLite `list()` and `deleteExpired()` filter, order, and page inside the database and read at most one row more than the page size. Results and cursors are unchanged. The store keeps a derived `<tableName>_list_index` table beside the run table; see [SQLite listing and retention](./maintainers/AGENT_STORE_MIGRATION.md#sqlite-listing-and-retention) for upgrade details.
+
+## Incremental Postgres History
+
+By default `createPostgresAgentRunStore()` rewrites the complete run state on every checkpoint. Pass `history: "incremental"` to keep `messages`, `steps`, `toolResults`, and `compactions` as separate rows in a `<tableName>_history` table:
+
+```ts
+const store = createPostgresAgentRunStore({ client: postgresClient, history: "incremental" });
+const results = await store.loadHistory!(runId, { field: "toolResults", offset: 0, limit: 50 });
+```
+
+- One SQL statement writes the checkpoint and only the entries that changed, together with the revision check and lease fence. It works with any `PostgresClientLike` and needs no transaction support.
+- Text longer than 1,024 characters is stored once per run, so a tool output repeated in messages, steps, and tool results is written once. Text that no entry references is removed in the same statement.
+- `load()`, `list()`, and resume return complete states. `loadHistory()` reads up to 1,000 entries of `steps`, `toolResults`, or `compactions`.
+- `policy.maxStateBytes` measures the same projection as the incremental SQLite store. Messages still count toward the limit, so long conversations still need compaction.
+- Each store instance keeps a bounded in-memory copy of recently used history, up to 64 runs and about 16 million characters. Every read still checks the database and fetches only newer entries. `list()` and the first read in a new process fetch the full history.
+- Deleting a run deletes its history. The tool journal is stored as before.
+
+See [measured savings](./PERFORMANCE.md#incremental-postgres-checkpoints) and [rollout notes](./maintainers/AGENT_STORE_MIGRATION.md#incremental-postgresql-history).
 
 ## Tools And Safety
 

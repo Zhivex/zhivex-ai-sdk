@@ -1,5 +1,6 @@
+import { assertRevision } from "../persistence-primitives.js";
 import { createHash } from "node:crypto";
-import { ConflictError, ValidationError } from "../errors.js";
+import { ValidationError } from "../errors.js";
 import { createSecureId } from "#secure-id";
 import { canonicalStoreKey } from "../store-key.js";
 import type { JsonValue, PostgresClientLike, SqliteDatabaseLike } from "../types.js";
@@ -489,9 +490,7 @@ export const assertExpectedRevision = (
   resource: string
 ) => {
   validateRevision(expectedRevision, "expectedRevision");
-  if (expectedRevision !== undefined && (current?.revision ?? 0) !== expectedRevision) {
-    throw new ConflictError(`${resource} revision conflict.`);
-  }
+  assertRevision(current, expectedRevision, resource);
 };
 
 const validateArtifactMetadata = (input: Pick<ArtifactSaveInput, "size" | "sha256">) => {

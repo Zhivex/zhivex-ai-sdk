@@ -1,3 +1,4 @@
+import { grantLease, holdsLease, isLeaseActive } from "../persistence-primitives.js";
 import { constants, promises as fs } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
@@ -470,7 +471,7 @@ export const createFileAgentRunStore = (options: AgentRunStoreScopeOptions & {
         await ensurePrivateDirectory(options.directory);
         const file = await leasePath(runId, scope);
         const now = leaseOptions.now ?? Date.now();
-        const lease = { runId, ownerId: leaseOptions.ownerId, expiresAt: now + leaseOptions.ttlMs };
+        const lease = { runId, ...grantLease(leaseOptions.ownerId, now, leaseOptions.ttlMs) };
         for (let attempt = 0; attempt < 2; attempt += 1) {
           try {
             await writePrivateFile(file, JSON.stringify(lease), { flag: "wx" });
@@ -482,7 +483,7 @@ export const createFileAgentRunStore = (options: AgentRunStoreScopeOptions & {
               await writePrivateFile(file, JSON.stringify(lease));
               return lease;
             }
-            if (current.expiresAt > now) return undefined;
+            if (isLeaseActive(current, now)) return undefined;
             await fs.unlink(file).catch(() => undefined);
           }
         }
@@ -500,8 +501,8 @@ export const createFileAgentRunStore = (options: AgentRunStoreScopeOptions & {
         const now = leaseOptions.now ?? Date.now();
         try {
           const current = JSON.parse(await fs.readFile(file, "utf8")) as AgentRunLease;
-          if (current.ownerId !== leaseOptions.ownerId || current.expiresAt <= now) return undefined;
-          const lease = { runId, ownerId: leaseOptions.ownerId, expiresAt: now + leaseOptions.ttlMs };
+          if (!holdsLease(current, leaseOptions.ownerId, now)) return undefined;
+          const lease = { runId, ...grantLease(leaseOptions.ownerId, now, leaseOptions.ttlMs) };
           await writePrivateFile(file, JSON.stringify(lease));
           return lease;
         } catch (error) {

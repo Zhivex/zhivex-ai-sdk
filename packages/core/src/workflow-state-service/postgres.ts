@@ -1,4 +1,4 @@
-import { ConflictError } from "../errors.js";
+import { assertCompareAndSwap } from "../persistence-primitives.js";
 import { assertPostgresClient } from "../postgres-client.js";
 import type { PostgresClientLike } from "../types.js";
 import { type WorkflowStateRecord, type WorkflowStateService } from "../workflow-state-contracts.js";
@@ -125,9 +125,7 @@ export const createPostgresWorkflowStateService = (options: PostgresWorkflowStat
             saveOptions.existing.updatedAt
           ]
         );
-        if (migrated.rows.length === 0) {
-          throw new ConflictError("WorkflowStateRecord revision conflict.");
-        }
+        assertCompareAndSwap(migrated.rows.length !== 0, "WorkflowStateRecord");
       }
     } else {
       await options.client.query(

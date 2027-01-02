@@ -178,6 +178,10 @@ ZHIVEX_POSTGRES_INTEGRATION_URL=postgres://user:password@127.0.0.1:5432/database
 ZHIVEX_WORKFLOW_POSTGRES_CERTIFICATION=1 \
 bun run test:integration packages/core/tests/agent-reconciliation-postgres.integration.test.ts
 
+ZHIVEX_POSTGRES_INTEGRATION_URL=postgres://user:password@127.0.0.1:5432/database \
+ZHIVEX_WORKFLOW_POSTGRES_CERTIFICATION=1 \
+bun run test:integration packages/core/tests/agent-postgres-history.integration.test.ts
+
 bun run test:integration:workflows-sqlite
 ```
 

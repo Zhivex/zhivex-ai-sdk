@@ -1,3 +1,4 @@
+import { descendingKeysetOrderSql, descendingKeysetPredicateSql, lookaheadLimit } from "../persistence-primitives.js";
 import type { AgentRunListOptions, AgentRunState, AgentStoreScope, SqliteDatabaseLike, SqliteStatementLike } from "../types.js";
 import { getRecordField, parseAgentRunListOptions, scopedKey } from "./shared.js";
 
@@ -181,16 +182,17 @@ export const sqliteListIndex = (
       }
       if (options.updatedAfter !== undefined) where("idx.updated_time > ?", options.updatedAfter);
       if (options.updatedBefore !== undefined) where("idx.updated_time < ?", options.updatedBefore);
+      const keyset = ["idx.sort_time", "idx.id_sort", "idx.identity_key"];
       if (cursor) {
-        if (cursor[2] === undefined) where("(idx.sort_time, idx.id_sort) < (?, ?)", cursor[0], encode(cursor[1]));
-        else where("(idx.sort_time, idx.id_sort, idx.identity_key) < (?, ?, ?)", cursor[0], encode(cursor[1]), encode(cursor[2]));
+        if (cursor[2] === undefined) where(descendingKeysetPredicateSql(keyset.slice(0, 2), ["?", "?"]), cursor[0], encode(cursor[1]));
+        else where(descendingKeysetPredicateSql(keyset, ["?", "?", "?"]), cursor[0], encode(cursor[1]), encode(cursor[2]));
       }
       // CROSS JOIN keeps the index as the outer loop, so SQLite walks it in
       // listing order and stops after one page.
       const sql = `SELECT runs.state_json FROM ${index} idx CROSS JOIN ${table} runs ON runs.run_id = idx.run_key
         ${predicates.length ? `WHERE ${predicates.join(" AND ")}` : ""}
-        ORDER BY idx.sort_time DESC, idx.id_sort DESC, idx.identity_key DESC LIMIT ?`;
-      return cached(sql).all!([...params, limit + 1]).map(row => getRecordField(row, ["state_json", "stateJson"]) as string);
+        ORDER BY ${descendingKeysetOrderSql(keyset)} LIMIT ?`;
+      return cached(sql).all!([...params, lookaheadLimit(limit)]).map(row => getRecordField(row, ["state_json", "stateJson"]) as string);
     }
   };
 };

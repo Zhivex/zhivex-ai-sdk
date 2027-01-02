@@ -1,4 +1,4 @@
-import { ConflictError } from "../errors.js";
+import { assertCompareAndSwap } from "../persistence-primitives.js";
 import { assertPostgresClient } from "../postgres-client.js";
 import type { PostgresClientLike } from "../types.js";
 import {
@@ -118,9 +118,7 @@ export const createPostgresArtifactService = (options: PostgresArtifactServiceOp
           artifact.updatedAt
         ]
       );
-      if (result.rows.length === 0) {
-        throw new ConflictError("ArtifactRecord revision conflict.");
-      }
+      assertCompareAndSwap(result.rows.length !== 0, "ArtifactRecord");
     } else if (saveOptions?.expectedRevision !== undefined && saveOptions.existing) {
       const result = await options.client.query(
         `UPDATE ${tableName}
@@ -181,9 +179,7 @@ export const createPostgresArtifactService = (options: PostgresArtifactServiceOp
             saveOptions.existing.updatedAt
           ]
         );
-        if (migrated.rows.length === 0) {
-          throw new ConflictError("ArtifactRecord revision conflict.");
-        }
+        assertCompareAndSwap(migrated.rows.length !== 0, "ArtifactRecord");
       }
     } else {
       await options.client.query(
