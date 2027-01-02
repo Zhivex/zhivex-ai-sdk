@@ -1,4 +1,6 @@
+import { adaptStandardSchema, adaptStandardValidator, isStandardSchema } from "../standard-schema.js";
 import type {
+  StandardAgentDefinition,
   AgentDefinition,
   LanguageModel,
   PrepareSubagentsForAgentOptions
@@ -7,17 +9,47 @@ import {
   cloneMetadata
 } from "./common.js";
 
-export const createAgent = <
+export function createAgent<
   TModel extends AgentDefinition["model"],
   TContext = unknown,
   TOutput = unknown,
   TContextInput = TContext
 >(
   definition: AgentDefinition<TModel, TContext, TOutput, TContextInput>
-): AgentDefinition<TModel, TContext, TOutput, TContextInput> => ({
-  ...definition,
-  metadata: cloneMetadata(definition.metadata)
-});
+): AgentDefinition<TModel, TContext, TOutput, TContextInput>;
+export function createAgent<
+  TModel extends AgentDefinition["model"],
+  TContext = unknown,
+  TOutput = unknown,
+  TContextInput = TContext
+>(
+  definition: StandardAgentDefinition<TModel, TContext, TOutput, TContextInput>
+): AgentDefinition<TModel, TContext, TOutput, TContextInput>;
+// Repeated so Parameters<> and ReturnType<> keep describing the Zod signature.
+export function createAgent<
+  TModel extends AgentDefinition["model"],
+  TContext = unknown,
+  TOutput = unknown,
+  TContextInput = TContext
+>(
+  definition: AgentDefinition<TModel, TContext, TOutput, TContextInput>
+): AgentDefinition<TModel, TContext, TOutput, TContextInput>;
+export function createAgent(definition: AgentDefinition<any, any, any, any> | (Omit<AgentDefinition<any, any, any, any>, "contextSchema" | "outputSchema"> & { contextSchema?: any; outputSchema?: any })): AgentDefinition {
+  const { contextSchema, outputSchema } = definition;
+  if (isStandardSchema(contextSchema) || isStandardSchema(outputSchema)) {
+    const { outputJsonSchema, ...rest } = definition as AgentDefinition & { outputJsonSchema?: Record<string, unknown> };
+    return {
+      ...rest,
+      ...(isStandardSchema(contextSchema) ? { contextSchema: adaptStandardValidator(contextSchema) } : {}),
+      ...(isStandardSchema(outputSchema) ? { outputSchema: adaptStandardSchema(outputSchema, outputJsonSchema) } : {}),
+      metadata: cloneMetadata(definition.metadata)
+    };
+  }
+  return {
+    ...definition,
+    metadata: cloneMetadata(definition.metadata)
+  };
+}
 
 export const prepareSubagentsForAgent = <TModel extends LanguageModel>(
   agent: AgentDefinition<TModel>,

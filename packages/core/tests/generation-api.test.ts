@@ -6,7 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
+  Agent,
   Output,
+  createAgent,
+  runAgent,
+  streamAgent,
   ValidationError,
   createCachedGenerateMiddleware,
   createInMemoryGenerateCache,
@@ -27,9 +31,10 @@ import {
   type ModelGenerateInput,
   type StandardGenerateObjectOptions,
   type StandardSchemaV1,
+  type StreamEvent,
   type ToolCall
 } from "../src/index.js";
-import { isStandardSchema } from "../src/standard-schema.js";
+import { isStandardSchema, parseSchema } from "../src/standard-schema.js";
 
 type Order = { id: string };
 const document = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
@@ -67,7 +72,7 @@ const mock = (responses: GenerateResult[], structuredOutput = true) => {
     responses,
     capabilities: { structuredOutput },
     streamEvents: responses.map((response) => [
-      ...(response.messages ?? []).flatMap((message) => message.parts.flatMap((part) =>
+      ...(response.messages ?? []).flatMap((message) => message.parts.flatMap((part): StreamEvent[] =>
         part.type === "tool-call" ? [{ type: "tool-call" as const, toolCall: part.toolCall }]
           : part.type === "text" ? [{ type: "text-delta" as const, textDelta: part.text }] : [])),
       { type: "finish" as const, finishReason: response.finishReason ?? "stop" }
@@ -165,6 +170,38 @@ describe.each([false, true])("Standard Schema (async: %s)", (async) => {
     expect(await testToolDefinition(lookup, { id: "a1" })).toMatchObject({ ok: true });
     expect(await testToolDefinition(lookup, {})).toMatchObject({ ok: false });
   });
+
+  it("validates agent context and output", async () => {
+    for (const structuredOutput of [true, false]) {
+      const seen: unknown[] = [];
+      const { model, requests } = mock([textResult('{"id":"a1"}')], structuredOutput);
+      const definition = createAgent({
+        model, contextSchema: schema, outputSchema: schema, outputJsonSchema: document,
+        inputGuardrails: [({ context }) => { seen.push(context); }]
+      });
+      expect("outputJsonSchema" in definition).toBe(false);
+      expect((await runAgent(definition, { prompt: "go", context: { id: "c" } })).finalOutput).toEqual({ id: "A1" });
+      expect((await new Agent(definition).stream({ prompt: "go", context: { id: "d" } }).collect()).finalOutput).toEqual({ id: "A1" });
+      expect(seen).toEqual([{ id: "C" }, { id: "D" }]);
+      if (structuredOutput) expect(toolInputJsonSchema(requests[0]!.structuredOutput!.schema)).toEqual(document);
+      else expect(JSON.stringify(requests[0]!.messages)).toContain('\\"required\\"');
+    }
+  });
+
+  it("rejects invalid agent context and output", async () => {
+    const agent = new Agent({ model: mock([textResult("{}")]).model, contextSchema: schema, outputSchema: schema });
+    await expect(agent.run({ prompt: "go", context: {} as Order })).rejects.toThrow("Invalid agent context: id: Expected a string");
+    const invalid = createAgent({ model: mock([textResult("{}")]).model, outputSchema: schema });
+    const outcome = await streamAgent(invalid, { prompt: "go" }).collect().then((r) => r.error?.message, (error: Error) => error.message);
+    expect(outcome).toContain("Agent final output validation failed: id: Expected a string");
+  });
+
+  it("exposes working Zod methods on the adapted schema", async () => {
+    const adapted = Output.object({ schema }).schema;
+    expect(await adapted.parseAsync({ id: "a" })).toEqual({ id: "A" });
+    expect(await adapted.safeParseAsync({})).toMatchObject({ success: false, error: { issues: [{ code: "custom", path: ["id"], message: "Expected a string" }] } });
+    expect(z.toJSONSchema(adapted)).toMatchObject(document);
+  });
 });
 
 describe("Standard Schema conversion", () => {
@@ -202,19 +239,28 @@ describe("Standard Schema conversion", () => {
     expect(toolInputJsonSchema(Output.object({ schema, jsonSchema: document }).schema)).toEqual(document);
   });
 
-  it("formats issues without a path and refuses async validation in synchronous callers", () => {
+  it("formats issues without a path", () => {
     const schema: StandardSchemaV1 = { "~standard": { version: 1, vendor: "test", validate: () => ({ issues: [{ message: "bad" }] }) } };
-    expect(Output.object({ schema, jsonSchema: {} }).schema.safeParse(1)).toMatchObject({ success: false, error: { message: "bad" } });
+    expect(parseSchema(Output.object({ schema, jsonSchema: {} }).schema, 1)).toMatchObject({ success: false, error: { message: "bad" } });
     expect(Output.object({ schema: orderSchema() }).schema.safeParse({ id: "a" })).toEqual({ success: true, data: { id: "A" } });
-    expect(() => Output.object({ schema: orderSchema({ async: true }) }).schema.safeParse({})).toThrow(/asynchronously/);
+    expect(Output.object({ schema: orderSchema(), jsonSchema: { id: "order", ...document } }).schema.parse({ id: "b" })).toEqual({ id: "B" });
+  });
+
+  it("needs JSON Schema only for agent output", () => {
+    const schema = orderSchema({ convert: false });
+    const { model } = mock([]);
+    expect(() => createAgent({ model, contextSchema: schema })).not.toThrow();
+    expect(() => createAgent({ model, outputSchema: schema })).toThrow(/does not provide JSON Schema/);
   });
 
   it("supports default cache keys", async () => {
-    const { model, requests } = mock([textResult('{"id":"a1"}')]);
+    const { model, requests } = mock([textResult('{"id":"a1"}'), textResult('{"id":"a2"}')]);
     const cached = wrapLanguageModel(model, [createCachedGenerateMiddleware({ cache: createInMemoryGenerateCache() })]);
     for (let i = 0; i < 2; i += 1) {
       expect((await generateText({ model: cached, prompt: "go", output: Output.object({ schema: orderSchema() }) })).output).toEqual({ id: "A1" });
     }
     expect(requests).toHaveLength(1);
+    await generateText({ model: cached, prompt: "go", output: Output.object({ schema: orderSchema(), jsonSchema: { type: "object" } }) });
+    expect(requests).toHaveLength(2);
   });
 });

@@ -1,7 +1,6 @@
 import type { BoundedReplayBroadcastOptions } from "../bounded-broadcast.js";
 import type { EgressDeclaration, EgressPolicy } from "../egress-types.js";
-import type { JsonSchemaType } from "../json-schema.js";
-import type { StandardSchemaV1 } from "./schema.js";
+import type { InferStandardSchemaOutput, StandardSchemaV1 } from "./schema.js";
 import type {
   z,
   ZodTypeAny
@@ -132,8 +131,7 @@ export interface PrepareStepResult {
 
 export interface GenerateOutputOption {
   readonly type: "text" | "object";
-  /** Zod schema, or the adapted form `Output.object()` creates for a Standard Schema. */
-  readonly schema?: import("zod").ZodTypeAny | JsonSchemaType<any>;
+  readonly schema?: import("zod").ZodTypeAny;
   readonly name?: string;
   readonly description?: string;
   readonly mode?: StructuredOutputMode;
@@ -144,9 +142,7 @@ export type InferGenerateOutput<TOption> =
   0 extends 1 & TOption ? unknown
   : TOption extends { readonly type: "text" } ? string
   : TOption extends { readonly type: "object"; readonly schema: infer TSchema }
-    ? TSchema extends ZodTypeAny ? z.infer<TSchema>
-    : TSchema extends JsonSchemaType<infer TOutput> ? TOutput
-    : unknown
+    ? TSchema extends ZodTypeAny ? z.infer<TSchema> : unknown
   : unknown;
 
 export type GenerateTextOptions<
@@ -302,6 +298,9 @@ export interface StreamObjectResult<TSchema extends ZodTypeAny> {
   textStream: AsyncIterable<string>;
   collect: () => Promise<GenerateObjectOutput<TSchema>>;
 }
+
+/** Zod schema that core creates around a Standard Schema. */
+export type AdaptedStandardSchema<TSchema> = z.ZodType<InferStandardSchemaOutput<TSchema>>;
 
 /** `generateObject` and `streamObject` options for a Standard Schema. */
 export type StandardGenerateObjectOptions<

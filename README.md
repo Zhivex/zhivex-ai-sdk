@@ -121,7 +121,7 @@ Capability differs by adapter. Tiers describe agent support in this SDK:
 
 Generation checks the model and messages selected by `prepareStep` before each provider call. Per-call profiles such as Azure `providerOptions.baseModel` participate in validation. Unsupported audio input fails before dispatch. When using Gateway, choose the model through the route target. See [routing and model identity](./docs/ARCHITECTURE.md#routing-and-model-identity).
 
-`generateText()` and `streamText()` infer the type of `result.output` from `output: Output.object({ schema })`. Structured output and tools accept Zod or any [Standard Schema](./docs/reference/GENERATION.md#standard-schema) validator. `toolsContext`, `stepNumber`, and `inputSchema` on `tool()` are [deprecated aliases](./docs/reference/GENERATION.md#deprecated-generation-aliases).
+`generateText()` and `streamText()` infer the type of `result.output` from `output: Output.object({ schema })`. Structured output, tools, and agents accept Zod or any [Standard Schema](./docs/reference/GENERATION.md#standard-schema) validator. `toolsContext`, `stepNumber`, and `inputSchema` on `tool()` are [deprecated aliases](./docs/reference/GENERATION.md#deprecated-generation-aliases).
 
 Use the [capability matrix](./docs/reference/PROVIDERS.md#provider-compatibility) to compare features and the [dated evidence by adapter](./docs/reference/PROVIDERS.md#provider-evidence-by-adapter) to check tested models, source and installed coverage, and expiry.
 

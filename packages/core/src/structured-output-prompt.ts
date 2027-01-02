@@ -1,10 +1,10 @@
 import { toJSONSchema, type ZodTypeAny } from "zod";
 
 import { ValidationError } from "./errors.js";
-import { isJsonSchema, type JsonSchemaType } from "./json-schema.js";
+import { isJsonSchema } from "./json-schema.js";
 
 export const createStructuredOutputPrompt = (
-  schema: ZodTypeAny | JsonSchemaType<any>,
+  schema: ZodTypeAny,
   options: {
     name?: string;
     description?: string;
@@ -12,7 +12,7 @@ export const createStructuredOutputPrompt = (
 ): string => {
   let jsonSchema: unknown;
   try {
-    jsonSchema = isJsonSchema(schema) ? schema.jsonSchema : toJSONSchema(schema as ZodTypeAny, {
+    jsonSchema = isJsonSchema(schema) ? schema.jsonSchema : toJSONSchema(schema, {
       target: "draft-07",
       io: "input",
       unrepresentable: "throw"

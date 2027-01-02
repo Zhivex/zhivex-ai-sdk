@@ -339,7 +339,7 @@ console.log(result.output?.servings); // number | undefined
 
 ### Standard Schema
 
-`Output.object()`, `generateObject()`, `streamObject()`, `tool()`, and `dynamicTool()` accept [Standard Schema](https://standardschema.dev) validators, such as those from Valibot or ArkType, in addition to Zod. Zod schemas keep their existing behavior. No extra dependency is needed.
+`Output.object()`, `generateObject()`, `streamObject()`, `tool()`, `dynamicTool()`, `createAgent()`, and `new Agent()` accept [Standard Schema](https://standardschema.dev) validators, such as those from Valibot or ArkType, in addition to Zod. Zod schemas keep their existing behavior. No extra dependency is needed.
 
 The model needs a JSON Schema. When the validator implements Standard JSON Schema, core reads it from `~standard.jsonSchema.input`. Otherwise pass `jsonSchema` next to the schema; omitting it throws `ValidationError`.
 
@@ -370,9 +370,11 @@ const result = await generateText({
 
 - `execute` and the result receive the validator's output, including transforms. Asynchronous validators are supported.
 - Recoverable tool input errors report each issue with code `"custom"` and its path.
-- `Output.object()` stores the adapted schema in `schema`. Pass it along unchanged. The `schema` stored on a tool is also adapted and does not implement Zod methods such as `parse()`.
+- Core wraps the validator in a real Zod schema and stores that in `schema`. Its `parse()`, `safeParseAsync()`, and `z.toJSONSchema()` work, and existing schema types stay unchanged. Use the asynchronous methods when the validator is asynchronous.
 - Define tools with `tool()` or `dynamicTool()`. A plain object passed in `tools` is not adapted.
-- Agent `outputSchema` and `contextSchema`, the low-level `structuredOutput` option, and the gateway's `generateObject()` and `streamObject()` still require Zod. The gateway's `output` and `tools` options accept values created by `Output.object()` and `tool()`.
+- Agents accept Standard Schema in `outputSchema` and `contextSchema` through `createAgent()` or `new Agent()`. Pass `outputJsonSchema` when `outputSchema` cannot produce JSON Schema. `contextSchema` only validates and needs none. To use a plain definition object with `runAgent()`, wrap it in `createAgent()` first.
+- The gateway infers `response.output` and accepts Standard Schema in `generateObject()` and `streamObject()`.
+- The low-level `structuredOutput` option takes a Zod schema or the `schema` returned by `Output.object()`.
 
 ## Structured Output Streaming
 

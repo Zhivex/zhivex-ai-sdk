@@ -1,3 +1,4 @@
+import { Agent, createAgent, runAgent, type AgentDefinition, type AgentRunOutput } from "../../../src/index.js";
 import { z } from "zod";
 import {
   Output, dynamicTool, generateObject, generateText, jsonSchema, streamObject, streamText, tool,
@@ -56,6 +57,8 @@ declare const anySpec: GenerateOutputSpec;
 const zodOptions: GenerateTextOptions = { model, prompt, output: spec };
 const literalOptions: GenerateTextOptions = { model, prompt, output: { type: "object", schema: zodSchema } };
 generateText({ ...stored, output: anySpec });
+if (anySpec.type === "object") anySpec.schema.parse({});
+stored.output?.schema?.parse({});
 void [zodOptions, literalOptions];
 const wrapper = <S extends z.ZodTypeAny>(schema: S): Promise<GenerateObjectOutput<S>> => generateObject({ model, prompt, schema });
 const generic = <M extends LanguageModel>(options: GenerateTextOptions<M>) => generateText(options);
@@ -89,3 +92,31 @@ generateText({ model, prompt, tools: { lookup } });
 dynamicTool({ name: "a", inputSchema: standard, jsonSchema: { type: "object" }, execute: () => null });
 
 void [widened, widenedStream, generateRef, streamRef, objectRef, streamObjectRef, params, spec, wrapper, generic, storedStandard];
+
+// Agents.
+type Input = { id: string | number };
+const defined = createAgent({
+  model, contextSchema: standard, outputSchema: standard, outputJsonSchema: { type: "object" },
+  inputGuardrails: [({ context }) => { const id: string = context!.id; void id; }]
+});
+const ran = await runAgent(defined, { context: { id: 1 } });
+expectType<Equal<typeof ran.finalOutput, Value | undefined>>();
+// @ts-expect-error Context keeps the validator's input type.
+runAgent(defined, { context: { id: true } });
+const instance = new Agent({ model, contextSchema: standard, outputSchema: callable });
+const instanceRun = await instance.run({ context: { id: 1 } });
+expectType<Equal<typeof instanceRun.finalOutput, Value | undefined>>();
+const mixed = createAgent({ model, contextSchema: zodSchema, outputSchema: standard });
+const mixedRun = await runAgent(mixed, { context: { id: "a" } });
+expectType<Equal<typeof mixedRun.finalOutput, Value | undefined>>();
+const mixedBack = createAgent({ model, contextSchema: standard, outputSchema: zodSchema });
+const mixedBackRun = await runAgent(mixedBack, { context: { id: 1 } });
+expectType<Equal<typeof mixedBackRun.finalOutput, Value | undefined>>();
+const zodAgent = createAgent({ model, outputSchema: zodSchema });
+const zodRun: AgentRunOutput<Value> = await runAgent(zodAgent);
+const agentParams: Parameters<typeof createAgent>[0] = { model, outputSchema: zodSchema };
+const ctorParams: ConstructorParameters<typeof Agent>[0] = { model, outputSchema: zodSchema };
+const anyAgent: AgentDefinition = defined;
+new Agent<LanguageModel, Value, Value>({ model, outputSchema: zodSchema });
+createAgent<LanguageModel, Value, Value>({ model, outputSchema: zodSchema });
+void [zodRun, agentParams, ctorParams, anyAgent];

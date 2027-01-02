@@ -1,8 +1,8 @@
 import { callModel } from "./call-capabilities.js";
-import type { ZodTypeAny } from "zod";
+import type { z, ZodTypeAny } from "zod";
 
 import { ParseError, UnsupportedFeatureError, ValidationError } from "./errors.js";
-import { isJsonSchema, type JsonSchemaType } from "./json-schema.js";
+import { isJsonSchema } from "./json-schema.js";
 import { createTextMessage } from "./messages.js";
 import { adaptStandardSchema, isStandardSchema, mapParsed, parseSchema } from "./standard-schema.js";
 import { createStructuredOutputPrompt } from "./structured-output-prompt.js";
@@ -12,7 +12,7 @@ export interface TextOutputSpec {
   readonly type: "text";
 }
 
-export interface ObjectOutputSpec<TSchema extends ZodTypeAny | JsonSchemaType<any> = ZodTypeAny> {
+export interface ObjectOutputSpec<TSchema extends ZodTypeAny = ZodTypeAny> {
   readonly type: "object";
   readonly schema: TSchema;
   readonly name?: string;
@@ -20,7 +20,7 @@ export interface ObjectOutputSpec<TSchema extends ZodTypeAny | JsonSchemaType<an
   readonly mode?: StructuredOutputMode;
 }
 
-export type GenerateOutputSpec = TextOutputSpec | ObjectOutputSpec<ZodTypeAny | JsonSchemaType<any>>;
+export type GenerateOutputSpec = TextOutputSpec | ObjectOutputSpec;
 
 interface ObjectOutputOptions {
   name?: string;
@@ -34,11 +34,12 @@ function objectOutput<TSchema extends ZodTypeAny>(spec: {
   description?: string;
   mode?: StructuredOutputMode;
 }): ObjectOutputSpec<TSchema>;
+/** Standard Schema validators are wrapped in a Zod schema that delegates validation to them. */
 function objectOutput<TSchema extends StandardSchemaV1<any, any>>(spec: ObjectOutputOptions & {
   schema: TSchema;
   /** JSON Schema sent to the model. Required when the schema does not implement Standard JSON Schema. */
   jsonSchema?: Record<string, unknown>;
-}): ObjectOutputSpec<JsonSchemaType<InferStandardSchemaOutput<TSchema>>>;
+}): ObjectOutputSpec<z.ZodType<InferStandardSchemaOutput<TSchema>>>;
 // Repeated so Parameters<> and ReturnType<> keep describing the Zod signature.
 function objectOutput<TSchema extends ZodTypeAny>(spec: ObjectOutputOptions & { schema: TSchema }): ObjectOutputSpec<TSchema>;
 function objectOutput(spec: ObjectOutputOptions & { schema: any; jsonSchema?: Record<string, unknown> }): ObjectOutputSpec<any> {
@@ -68,9 +69,6 @@ export const Output = {
 
 type OutputCarrier = GenerateTextOptions<LanguageModel, any> & { model: LanguageModel };
 
-// Adapters convert every schema with toolInputJsonSchema(), which accepts adapted schemas.
-const adapterSchema = (schema: ZodTypeAny | JsonSchemaType<any>) => schema as ZodTypeAny;
-
 /** Defer output mode selection when the step hook can replace the model. */
 export const applyOutputSpec = <T extends OutputCarrier>(options: T): T => {
   const output = options.output as GenerateOutputSpec | undefined;
@@ -82,7 +80,7 @@ export const applyOutputSpec = <T extends OutputCarrier>(options: T): T => {
   const requested = output.mode ?? "auto";
   if (options.prepareStep) {
     return { ...options, structuredOutput: {
-      schema: adapterSchema(output.schema), mode: requested, name: output.name, description: output.description
+      schema: output.schema, mode: requested, name: output.name, description: output.description
     } };
   }
   const native = callModel(options.model, options.providerOptions).capabilities.structuredOutput === true;
@@ -105,7 +103,7 @@ export const applyOutputSpec = <T extends OutputCarrier>(options: T): T => {
     }
   } else {
     next.structuredOutput = {
-      schema: adapterSchema(output.schema),
+      schema: output.schema,
       mode: "native",
       name: output.name,
       description: output.description

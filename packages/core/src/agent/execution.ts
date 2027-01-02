@@ -1,3 +1,4 @@
+import { isPendingParse } from "../standard-schema.js";
 import { AgentCancellationError, assertAgentNotCancelled, cancellationAfterFailure } from "./cancellation-intent.js";
 import { hasDisabledMemory, withoutInvocationMemory } from "./memory.js";
 import { createAgentBudgetCoordinator, assertAgentTokenReservation } from "../agent-budget-coordinator.js";
@@ -1077,7 +1078,8 @@ const executeAgent = async <
       const recovered = context.state.toolResults.length - priorResults;
       const newResults = result.toolResults.slice(recovered);
       const steps = mapSteps(result.steps, context.state.currentStep, newResults);
-      const output = finalizeState(agent, context.state, result, steps, newResults);
+      const finalized = finalizeState(agent, context.state, result, steps, newResults);
+      const output = isPendingParse(finalized) ? await finalized : finalized;
       runCheckpoints.set(context.state, output.state);
       const trigger = await runGuardrails(agent, output.state, "output", agent.outputGuardrails, () => ({
         runId: output.state.runId,

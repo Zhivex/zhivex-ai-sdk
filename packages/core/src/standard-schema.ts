@@ -1,5 +1,7 @@
+import { z, type ZodTypeAny } from "zod";
+
 import { ValidationError } from "./errors.js";
-import { createBrandedSchema, isJsonSchema, type JsonSchemaFailure, type JsonSchemaSuccess, type JsonSchemaType } from "./json-schema.js";
+import { brandJsonSchema, isJsonSchema, type JsonSchemaFailure, type JsonSchemaSuccess, type JsonSchemaType } from "./json-schema.js";
 import type { StandardSchemaIssue, StandardSchemaResult, StandardSchemaV1 } from "./types/schema.js";
 
 type Parsed<T = any> = JsonSchemaSuccess<T> | JsonSchemaFailure;
@@ -69,27 +71,58 @@ const convert = (props: Props, explicit: unknown): Record<string, unknown> => {
   return document;
 };
 
-/** Wrap a Standard Schema in the shape the generation loop and adapters already read. */
-export const adaptStandardSchema = (schema: StandardSchemaV1, jsonSchema?: Record<string, unknown>): JsonSchemaType<any> => {
-  const props = schema["~standard"];
+const applyResult = (payload: z.core.ParsePayload<any>, result: StandardSchemaResult<unknown>): void => {
+  if (!result.issues) {
+    payload.value = result.value;
+    return;
+  }
+  for (const issue of result.issues) {
+    payload.issues.push({ code: "custom", message: issue.message, path: issuePath(issue), input: payload.value });
+  }
+};
+
+const createAdapter = (props: Props, document: Record<string, unknown> | undefined): ZodTypeAny => {
   const parse: AsyncParse = (data) => {
     const result = props.validate(data);
     return isPromise(result) ? Promise.resolve(result).then(toParsed) : toParsed(result);
   };
-  const adapted = createBrandedSchema<any>(convert(props, jsonSchema), data => {
-    const result = parse(data);
-    if (!isPromise(result)) return result;
-    result.catch(() => undefined);
-    throw new ValidationError("This Standard Schema validates asynchronously, which this caller does not support.");
+  const checked = z.any().check((payload) => {
+    const result = props.validate(payload.value);
+    if (isPromise(result)) return Promise.resolve(result).then((settled) => applyResult(payload, settled));
+    applyResult(payload, result);
   });
-  Object.defineProperty(adapted, ASYNC_PARSE, { value: parse });
-  return adapted;
+  let adapter: ZodTypeAny = checked;
+  if (document) {
+    // Zod treats a root `id` as a registry key.
+    const { id: _id, ...metadata } = document;
+    adapter = checked.meta(metadata as z.GlobalMeta);
+    brandJsonSchema(adapter, document);
+  }
+  Object.defineProperty(adapter, ASYNC_PARSE, { value: parse });
+  return adapter;
 };
+
+/**
+ * Wrap a Standard Schema in a real Zod schema, so every existing schema slot,
+ * adapter, and consumer keeps working with it.
+ */
+export const adaptStandardSchema = (schema: StandardSchemaV1, jsonSchema?: Record<string, unknown>): ZodTypeAny => {
+  const props = schema["~standard"];
+  return createAdapter(props, convert(props, jsonSchema));
+};
+
+/** Wrap a Standard Schema used only for local validation. */
+export const adaptStandardValidator = (schema: StandardSchemaV1): ZodTypeAny => createAdapter(schema["~standard"], undefined);
 
 /** Returns a plain result for synchronous schemas so existing timing is unchanged. */
 export const parseSchema = (schema: { safeParse(data: unknown): any }, data: unknown): Parsed | Promise<Parsed> => {
   const parse = (schema as { [ASYNC_PARSE]?: AsyncParse })[ASYNC_PARSE];
   return parse ? parse(data) : schema.safeParse(data);
+};
+
+export const parseSchemaAsync = async (schema: { safeParseAsync(data: unknown): any }, data: unknown): Promise<Parsed> => {
+  const parse = (schema as { [ASYNC_PARSE]?: AsyncParse })[ASYNC_PARSE];
+  return parse ? parse(data) : schema.safeParseAsync(data);
 };
 
 export const isPendingParse = isPromise;

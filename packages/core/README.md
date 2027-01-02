@@ -129,7 +129,7 @@ ModelGenerateInput type exports.
 
 ## Typed output and Standard Schema
 
-`generateText()` and `streamText()` infer the type of `result.output` from the `output` option. `Output.object()`, `generateObject()`, `streamObject()`, `tool()`, and `dynamicTool()` accept Zod and Standard Schema v1 validators. A validator that does not implement Standard JSON Schema needs a `jsonSchema` option beside it. Agent `outputSchema` and `contextSchema` still require Zod. See the [generation reference](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/GENERATION.md#standard-schema).
+`generateText()` and `streamText()` infer the type of `result.output` from the `output` option. `Output.object()`, `generateObject()`, `streamObject()`, `tool()`, and `dynamicTool()` accept Zod and Standard Schema v1 validators. A validator that does not implement Standard JSON Schema needs a `jsonSchema` option beside it. `createAgent()` and `new Agent()` accept them in `outputSchema` and `contextSchema`, with `outputJsonSchema` for output. Core wraps each validator in a Zod schema. See the [generation reference](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/GENERATION.md#standard-schema).
 
 `toolsContext`, `stepNumber` in `prepareStep`, and `inputSchema` in `tool()` are deprecated in favor of `toolContext: { context }`, the one-based `step`, and `schema`. They keep working in 1.x.
 

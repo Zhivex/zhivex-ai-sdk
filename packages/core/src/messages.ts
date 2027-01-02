@@ -102,7 +102,6 @@ const resolveToolSchema = (schema: unknown, inputSchema: unknown, jsonSchema?: R
   return resolved as ToolSchemaInput;
 };
 
-/** Carries the validated input type through `ToolDefinition`, which is constrained to Zod. */
 type StandardToolSchema<TSchema> = z.ZodType<InferStandardSchemaOutput<TSchema>>;
 
 export function tool<

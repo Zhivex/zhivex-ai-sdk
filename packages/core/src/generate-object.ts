@@ -268,7 +268,7 @@ const withResolvedModel = <TSchema extends ZodTypeAny>(
 const withAdaptedSchema = <TSchema extends ZodTypeAny>(options: GenerateObjectOptions<TSchema>): GenerateObjectOptions<TSchema> => {
   if (!isStandardSchema(options.schema)) return options;
   const { jsonSchema, ...rest } = options as GenerateObjectOptions<TSchema> & { jsonSchema?: Record<string, unknown> };
-  return { ...rest, schema: adaptStandardSchema(options.schema, jsonSchema) as unknown as TSchema };
+  return { ...rest, schema: adaptStandardSchema(options.schema, jsonSchema) as TSchema };
 };
 
 export function generateObject<TSchema extends ZodTypeAny>(
