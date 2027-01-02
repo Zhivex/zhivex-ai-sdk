@@ -1,6 +1,6 @@
 {
   "name": "@zhivex-ai/openai",
-  "version": "0.21.1",
+  "version": "0.22.0",
   "description": "OpenAI adapter for Zhivex AI SDK.",
   "license": "MIT",
   "type": "module",
@@ -53,7 +53,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@zhivex-ai/core": "^1.44.0",
+    "@zhivex-ai/core": "^1.45.0",
     "zod": "^4.6.7"
   }
 }

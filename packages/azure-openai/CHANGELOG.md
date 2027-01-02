@@ -1,5 +1,27 @@
 # @zhivex-ai/azure-openai
 
+## 0.10.0
+
+### Minor Changes
+
+- 0529abf: Run Azure OpenAI Responses on the shared `@zhivex-ai/openai/transport` engine. Streams now continue with `previous_response_id`, `store: false` replays earlier output, and assistant history includes a `responses_output` part. Rebuilt function calls are top-level items. `generate` rejects tool calls from incomplete or failed responses and reports malformed calls as `ProviderToolCallError`. Refusals, `topP`, `reasoning.includeThoughts`, and `providerOptions.text`, `tool_choice` and `headers` are honored. Shell and apply patch calls carry tool metadata and follow the documented wire format. Audio input now fails explicitly. Chat Completions is unchanged.
+  
+  Add `encodeResponsesInput` and the opt-in `assistantTextFormat`, `normalizeShellOutput` and `stream.endAtTerminalEvent` options to `@zhivex-ai/openai/transport`.
+- 38bd4af: Add the opt-in `unknownModelCapabilities: "conservative"` policy, per-model `modelCapabilities` declarations and the `warnOnUnknownModel` warning for language models. Azure OpenAI also accepts `capabilities` in each `deployments` entry, and Ollama maps shared reasoning for models declared with `reasoning: true`. The default behavior is unchanged.
+
+### Patch Changes
+
+- Updated dependencies [0529abf]
+- Updated dependencies [0f350c1]
+- Updated dependencies [4540676]
+- Updated dependencies [a5b9669]
+- Updated dependencies [672ba9a]
+- Updated dependencies [82479ce]
+- Updated dependencies [5cde66f]
+- Updated dependencies [26e7257]
+  - @zhivex-ai/openai@0.22.0
+  - @zhivex-ai/core@1.45.0
+
 ## 0.9.1
 
 ### Patch Changes

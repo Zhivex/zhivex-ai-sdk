@@ -1,5 +1,26 @@
 # @zhivex-ai/sdk
 
+## 1.51.0
+
+### Minor Changes
+
+- 0f350c1: Infer the type of `result.output` in `generateText()` and `streamText()`, and in the gateway's `generate()` and `streamText()`, from the `output` option. Accept Standard Schema validators, including asynchronous ones, in `Output.object()`, `generateObject()`, `streamObject()`, `tool()`, `dynamicTool()`, agent `outputSchema` and `contextSchema`, and the gateway's object methods. Core wraps each validator in a Zod schema, so existing schema types are unchanged. Validators that do not provide JSON Schema take a `jsonSchema` option (`outputJsonSchema` on agents). Deprecate `toolsContext`, `PrepareStepInfo.stepNumber`, and `inputSchema` on `tool()` in favor of `toolContext: { context }`, `step`, and `schema`; the aliases keep working in 1.x.
+- 4540676: Add the optional `history: "incremental"` setting to `createPostgresAgentRunStore()`. Each checkpoint and its changed history entries are written atomically in one SQL statement, and the store exposes `loadHistory()` and `checkpointBytes()`. The default snapshot storage is unchanged.
+- a5b9669: Add experimental helpers that read reasoning across providers (`getReasoning`, `getReasoningText`, `readReasoning`, `createReasoningReader`) and `redactReasoning`, which hides or masks reasoning in results and streams.
+- 672ba9a: Add the experimental, opt-in `redaction.reasoning` channel. `"hide"` removes and `"redact"` masks reasoning in returned results and stream events, while the provider and durable agent state keep the original reasoning.
+- 5cde66f: Share tool execution, journaling, and checkpoints between `runAgent()` and `streamLiveAgent()`. Live agents now enforce per-tool `isEnabled`, `inputGuardrails`, `outputGuardrails`, and `onError`, which they previously ignored. They also journal an `undefined` tool output as `null`, continue with the persisted output after a lost journal acknowledgement, and fail with `IndeterminateToolExecutionError` when an MCP call times out after dispatch. Cancelling a live run while a tool may have taken effect still rejects with the abort error and records `INDETERMINATE_TOOL_EXECUTION` in `state.error`. Live state includes `taskOutcome`, which also lists calls the provider cancelled. `@zhivex-ai/agents` re-exports `IndeterminateToolExecutionError`, `AgentRunStoreCapabilities` from `/ops`, and `getAgentApprovalQueueErrorCode` with its `AgentApprovalQueueErrorCode` type from `/control-plane`.
+- 26e7257: Run `generateText` and `streamText` on one shared step executor. `finish` events from `streamText` now include `scope` to distinguish the end of a step (`"step"`) from the end of the call (`"operation"`). Set `missingFinishMode: "error"` on `streamText` or `streamObject` to fail when a model stream ends without a `finish` event.
+
+### Patch Changes
+
+- Updated dependencies [0f350c1]
+- Updated dependencies [4540676]
+- Updated dependencies [a5b9669]
+- Updated dependencies [672ba9a]
+- Updated dependencies [5cde66f]
+- Updated dependencies [26e7257]
+  - @zhivex-ai/core@1.45.0
+
 ## 1.50.0
 
 ### Minor Changes

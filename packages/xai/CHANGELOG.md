@@ -1,5 +1,25 @@
 # @zhivex-ai/xai
 
+## 0.5.0
+
+### Minor Changes
+
+- 38bd4af: Add the opt-in `unknownModelCapabilities: "conservative"` policy, per-model `modelCapabilities` declarations and the `warnOnUnknownModel` warning for language models. Azure OpenAI also accepts `capabilities` in each `deployments` entry, and Ollama maps shared reasoning for models declared with `reasoning: true`. The default behavior is unchanged.
+
+### Patch Changes
+
+- 42a2270: Run xAI language models and Vertex Grok Responses on the shared `@zhivex-ai/openai/transport` engine. Requests, results and stored history are unchanged. Errors and warnings that used to name OpenAI now name `xai` or `vertex`, including `ProviderToolCallError.provider`; `diagnosticCode` and `reason` stay the same.
+- Updated dependencies [0529abf]
+- Updated dependencies [0f350c1]
+- Updated dependencies [4540676]
+- Updated dependencies [a5b9669]
+- Updated dependencies [672ba9a]
+- Updated dependencies [82479ce]
+- Updated dependencies [5cde66f]
+- Updated dependencies [26e7257]
+  - @zhivex-ai/openai@0.22.0
+  - @zhivex-ai/core@1.45.0
+
 ## 0.4.6
 
 ### Patch Changes

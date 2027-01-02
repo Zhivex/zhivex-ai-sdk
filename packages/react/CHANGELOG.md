@@ -10,6 +10,22 @@
 
 - Chat usage merges keep a cache-write lifetime split only when every write in the group is consistent. A later finish with unsplit writes omits `cacheWriteTokensDetails`. Realtime frames omit a split that does not match `cacheWriteTokens`.
 
+## 0.11.0
+
+### Minor Changes
+
+- a5b9669: Adopt normalized reasoning, the public UI projection, and stable chat and approval error codes in the React, AI SDK compatibility, and AG-UI adapters. Reasoning display and projection are opt-in.
+
+### Patch Changes
+
+- Updated dependencies [0f350c1]
+- Updated dependencies [4540676]
+- Updated dependencies [a5b9669]
+- Updated dependencies [672ba9a]
+- Updated dependencies [5cde66f]
+- Updated dependencies [26e7257]
+  - @zhivex-ai/core@1.45.0
+
 ## 0.10.1
 
 ### Patch Changes

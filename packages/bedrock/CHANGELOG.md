@@ -1,5 +1,21 @@
 # @zhivex-ai/bedrock
 
+## 2.4.0
+
+### Minor Changes
+
+- 38bd4af: Add the opt-in `unknownModelCapabilities: "conservative"` policy, per-model `modelCapabilities` declarations and the `warnOnUnknownModel` warning for language models. Azure OpenAI also accepts `capabilities` in each `deployments` entry, and Ollama maps shared reasoning for models declared with `reasoning: true`. The default behavior is unchanged.
+
+### Patch Changes
+
+- Updated dependencies [0f350c1]
+- Updated dependencies [4540676]
+- Updated dependencies [a5b9669]
+- Updated dependencies [672ba9a]
+- Updated dependencies [5cde66f]
+- Updated dependencies [26e7257]
+  - @zhivex-ai/core@1.45.0
+
 ## 2.3.1
 
 ### Patch Changes

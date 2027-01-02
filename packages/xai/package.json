@@ -1,6 +1,6 @@
 {
   "name": "@zhivex-ai/xai",
-  "version": "0.4.6",
+  "version": "0.5.0",
   "description": "xAI Grok adapter for Zhivex AI SDK.",
   "license": "MIT",
   "type": "module",
@@ -42,7 +42,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@zhivex-ai/core": "^1.44.0",
-    "@zhivex-ai/openai": "^0.21.1"
+    "@zhivex-ai/core": "^1.45.0",
+    "@zhivex-ai/openai": "^0.22.0"
   }
 }
