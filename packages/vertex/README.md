@@ -573,6 +573,8 @@ Use the shared `temperature`, `maxTokens`, `toolChoice` and `structuredOutput`
 fields; the additional provider options are `top_p`, `parallel_tool_calls` and
 `store: false`. Hosted tools, reasoning controls and arbitrary OpenAI options are
 rejected before network access. `chatModel()` remains the Chat Completions route.
+The route shares the `@zhivex-ai/openai/transport` engine; invalid tool calls
+report `provider: "vertex"` with the `OPENAI_RESPONSES_TOOL_CALL_INVALID` code.
 Live validation passed for `xai/grok-4.20-reasoning` on global: streaming, native
 schema, a single-execution function loop and synthetic-invoice vision (JSON and
 streaming). Other IDs and broader vision quality remain separately unverified. Reproduce with the live smoke
