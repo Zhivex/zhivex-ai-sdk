@@ -1,5 +1,11 @@
+import { ValidationError } from "./errors.js";
+import { createReasoningReader, getReasoning, stripReasoningData } from "./reasoning-reader.js";
 import { createRedactionPolicy, type RedactionPolicy, type RedactionPolicyOptions } from "./safety-policy.js";
-import type { GenerateResult, GenerationRedaction, GenerationRedactionOptions, ModelMessage, ToolCall, ToolExecutionResult } from "./types.js";
+import type {
+  AgentChildRun, AgentRunOutput, AgentRunState, AgentStep, AgentStreamEvent, AgentStreamResult, ContentPart, GenerateResult,
+  GenerateTextOutput, GenerateTextStep, GenerationRedaction, GenerationRedactionOptions, JsonValue, ModelMessage,
+  StreamTextResult, ToolCall, ToolExecutionResult, UIMessage, UIMessageChunk
+} from "./types.js";
 
 export interface ActiveGenerationRedaction {
   policy: RedactionPolicy;
@@ -391,3 +397,179 @@ export const sealGenerateResult = (
     messages: response.messages ? redactModelMessages(response.messages, active) : response.messages
   };
 };
+
+export interface ReasoningRedactionOptions {
+  /**
+   * Reasoning channel. `true` or `"hide"` (default) removes reasoning.
+   * `"redact"` keeps readable reasoning masked by `policy`. `false` returns the input unchanged.
+   */
+  reasoning?: boolean | "hide" | "redact";
+  /** Policy for `"redact"`. Defaults to the credential policy. */
+  policy?: GenerationRedactionOptions["policy"];
+}
+
+type ReasoningEvent = AgentStreamEvent | UIMessageChunk;
+type ReasoningStream = { eventStream: AsyncIterable<ReasoningEvent>; collect: () => Promise<GenerateTextOutput | AgentRunOutput> };
+type ReasoningTarget =
+  | readonly (ModelMessage | UIMessage)[]
+  | GenerateTextOutput
+  | GenerateResult
+  | AgentRunOutput
+  | AgentRunState
+  | StreamTextResult
+  | AgentStreamResult
+  | AsyncIterable<ReasoningEvent>;
+
+interface ReasoningChannel {
+  /** Present in `"redact"` mode. */
+  mask?: (text: string) => string;
+}
+
+const maskedData = (text: string): JsonValue => ({ type: "reasoning_content", reasoningContent: text });
+
+const redactReasoningParts = (parts: ContentPart[], channel: ReasoningChannel): ContentPart[] => {
+  const masked = new Map<number, string>();
+  if (channel.mask) {
+    for (const block of getReasoning({ parts })) {
+      if (block.text) masked.set(block.partIndex, (masked.get(block.partIndex) ?? "") + channel.mask(block.text));
+    }
+  }
+  const output: ContentPart[] = [];
+  parts.forEach((part, index) => {
+    if (part.type !== "provider-data") {
+      output.push(part);
+      return;
+    }
+    const text = masked.get(index);
+    if (text) output.push({ type: "provider-data", provider: part.provider, data: maskedData(text) });
+    const data = stripReasoningData(part.data);
+    if (data === part.data) output.push(part);
+    else if (data !== undefined) output.push({ ...part, data: data as JsonValue });
+  });
+  return output;
+};
+
+const redactReasoningMessages = <T extends { parts: ContentPart[] }>(messages: readonly T[], channel: ReasoningChannel): T[] =>
+  messages.map((message) => ({ ...message, parts: redactReasoningParts(message.parts, channel) }));
+
+const redactReasoningResult = (result: GenerateResult, channel: ReasoningChannel): GenerateResult => {
+  // The raw provider payload can repeat reasoning in any shape.
+  const { rawResponse: _raw, ...rest } = result;
+  if (rest.message) rest.message = redactReasoningMessages([rest.message], channel)[0];
+  if (rest.messages) rest.messages = redactReasoningMessages(rest.messages, channel);
+  return rest;
+};
+
+const redactReasoningStep = <T extends GenerateTextStep | AgentStep>(step: T, channel: ReasoningChannel): T => ({
+  ...step,
+  ...(step.request?.messages ? { request: { ...step.request, messages: redactReasoningMessages(step.request.messages, channel) } } : {}),
+  ...(step.response ? { response: redactReasoningResult(step.response, channel) } : {})
+});
+
+const redactReasoningChildren = (children: AgentChildRun[], channel: ReasoningChannel): AgentChildRun[] =>
+  children.map((child) => ({
+    ...child,
+    ...(child.childRuns ? { childRuns: redactReasoningChildren(child.childRuns, channel) } : {}),
+    ...(child.resumeState ? { resumeState: redactReasoningOutput(child.resumeState, channel) } : {})
+  }));
+
+const redactReasoningOutput = <T extends GenerateTextOutput | GenerateResult | AgentRunOutput | AgentRunState>(
+  output: T,
+  channel: ReasoningChannel
+): T => {
+  const next = redactReasoningResult(output as GenerateResult, channel) as Record<string, unknown>;
+  const source = output as Partial<AgentRunState> & { state?: AgentRunState };
+  if (Array.isArray(source.steps)) next.steps = source.steps.map((step) => redactReasoningStep(step, channel));
+  if (source.state) next.state = redactReasoningOutput(source.state, channel);
+  if (Array.isArray(source.childRuns)) next.childRuns = redactReasoningChildren(source.childRuns, channel);
+  if (source.handoff?.contextMessages) {
+    next.handoff = { ...source.handoff, contextMessages: redactReasoningMessages(source.handoff.contextMessages, channel) };
+  }
+  return next as unknown as T;
+};
+
+async function* redactReasoningEvents(source: AsyncIterable<ReasoningEvent>, channel: ReasoningChannel): AsyncGenerator<ReasoningEvent> {
+  const reader = createReasoningReader();
+  let pending: { event: ReasoningEvent; text: string } | undefined;
+  // The whole block is held so a match split across fragments is still masked.
+  const flush = (): ReasoningEvent[] => {
+    if (!pending || !channel.mask) return [];
+    const text = channel.mask(pending.text);
+    const event = { ...pending.event, data: maskedData(text) } as ReasoningEvent;
+    pending = undefined;
+    return text ? [event] : [];
+  };
+  for await (const event of source) {
+    const added = channel.mask ? reader.read(event) : undefined;
+    if (event.type === "provider-data") {
+      if (added?.text) {
+        if (pending && (pending.event as { provider: string }).provider !== event.provider) yield* flush();
+        pending = pending ? { event: pending.event, text: pending.text + added.text } : { event, text: added.text };
+      }
+      const data = stripReasoningData(event.data);
+      if (data === event.data) yield event;
+      else if (data !== undefined) yield { ...event, data: data as JsonValue };
+      continue;
+    }
+    if (event.type === "agent-run-update") {
+      yield event;
+      continue;
+    }
+    yield* flush();
+    if (event.type === "agent-step-finish") yield { ...event, step: redactReasoningStep(event.step as AgentStep, channel) } as ReasoningEvent;
+    else if (event.type === "agent-run-finish") yield { ...event, state: redactReasoningOutput(event.state, channel) };
+    else yield event;
+  }
+  yield* flush();
+}
+
+const redactReasoningStream = (source: AsyncIterable<ReasoningEvent>, channel: ReasoningChannel): AsyncIterable<ReasoningEvent> => ({
+  [Symbol.asyncIterator]: () => redactReasoningEvents(source, channel)
+});
+
+const unrecognizedReasoningTarget = () =>
+  new ValidationError("redactReasoning() expects messages, a generateText, streamText, or agent result, or an event stream.");
+
+const redactKnownOutput = <T extends GenerateTextOutput | GenerateResult | AgentRunOutput | AgentRunState>(
+  output: T,
+  channel: ReasoningChannel
+): T => {
+  const fields = output as Record<string, unknown>;
+  if (!Array.isArray(fields.messages) && !("message" in fields) && !("finishReason" in fields) && !("rawResponse" in fields)) {
+    throw unrecognizedReasoningTarget();
+  }
+  return redactReasoningOutput(output, channel);
+};
+
+/**
+ * Applies the reasoning channel to generation output: messages, results, agent
+ * state, event streams, or a `streamText()` result. The input and the history
+ * sent to the provider are not modified. Keep the original to continue a
+ * conversation that replays signed reasoning.
+ */
+export function redactReasoning<T extends ReasoningTarget>(target: T, options: ReasoningRedactionOptions = {}): T {
+  const mode = options.reasoning ?? true;
+  if (mode === false) return target;
+  if (mode !== true && mode !== "hide" && mode !== "redact") {
+    throw new ValidationError('The reasoning redaction channel accepts true, false, "hide", or "redact".');
+  }
+  if (!target || typeof target !== "object") throw unrecognizedReasoningTarget();
+  const channel: ReasoningChannel = {};
+  if (mode === "redact") {
+    const policy = asPolicy(options.policy);
+    channel.mask = (text) => policy.redactText(text);
+  }
+  if (Array.isArray(target)) return redactReasoningMessages(target as ModelMessage[], channel) as unknown as T;
+  if (Symbol.asyncIterator in target) return redactReasoningStream(target as AsyncIterable<ReasoningEvent>, channel) as T;
+  if ("eventStream" in target) {
+    const stream = target as ReasoningStream;
+    // Runner and live streams carry history in other fields.
+    if ("session" in stream) throw unrecognizedReasoningTarget();
+    return {
+      ...stream,
+      eventStream: redactReasoningStream(stream.eventStream, channel),
+      collect: async () => redactKnownOutput(await stream.collect(), channel)
+    } as unknown as T;
+  }
+  return redactKnownOutput(target as GenerateTextOutput, channel) as T;
+}

@@ -1,5 +1,7 @@
 import {
   createAgentApprovalQueue,
+  getAgentApprovalQueueErrorCode,
+  type AgentApprovalQueueErrorCode,
   type AgentApprovalQueueItem,
   type AgentApprovalQueueOptions,
   type AgentControlPlane,
@@ -99,18 +101,38 @@ const approvalKey = (runId: string, provider: string, approvalRequestId: string)
 const isClientApprovalError = (error: unknown): error is ClientApprovalError =>
   error instanceof ClientApprovalError;
 
-const mapResumeError = (error: unknown): never => {
+type ResumeFailure = "forged" | "replayed" | "stale";
+
+/** `undefined` marks a server-side fault that is rethrown and leaves the approval retryable. */
+const failureByQueueCode: Record<AgentApprovalQueueErrorCode, ResumeFailure | undefined> = {
+  APPROVAL_QUEUE_ITEM_INVALID: undefined,
+  APPROVAL_TOKEN_INVALID: "forged",
+  APPROVAL_DECISION_INVALID: undefined,
+  APPROVAL_EXPIRED: "stale",
+  APPROVAL_STORE_REQUIRED: undefined,
+  APPROVAL_RUN_NOT_FOUND: "stale",
+  APPROVAL_AGENT_MISMATCH: "stale",
+  APPROVAL_ALREADY_CONSUMED: "replayed",
+  APPROVAL_REQUEST_MISMATCH: "stale",
+  APPROVAL_FINGERPRINT_MISMATCH: "stale",
+  APPROVAL_KIND_MISMATCH: "stale"
+};
+
+const failureMessages: Record<ResumeFailure, string> = {
+  replayed: "This approval decision was already used.",
+  stale: "This approval is stale and no longer matches the pending action.",
+  forged: "The approval token does not match this pending approval."
+};
+
+const classifyResumeError = (error: unknown): ResumeFailure | undefined => {
+  const code = getAgentApprovalQueueErrorCode(error);
+  if (code !== undefined) return failureByQueueCode[code];
+  // Custom control planes and runtime checks outside the queue carry no code.
   const message = error instanceof Error ? error.message : String(error);
-  if (/no longer pending|already consumed/i.test(message)) {
-    throw new ClientApprovalError("replayed", "This approval decision was already used.");
-  }
-  if (/expired|fingerprint|does not match|no longer matches|was not found/i.test(message)) {
-    throw new ClientApprovalError("stale", "This approval is stale and no longer matches the pending action.");
-  }
-  if (/token is invalid/i.test(message)) {
-    throw new ClientApprovalError("forged", "The approval token does not match this pending approval.");
-  }
-  throw error;
+  if (/no longer pending|already consumed/i.test(message)) return "replayed";
+  if (/expired|fingerprint|does not match|no longer matches|was not found/i.test(message)) return "stale";
+  if (/token is invalid/i.test(message)) return "forged";
+  return undefined;
 };
 
 const toPause = (
@@ -282,11 +304,12 @@ export const createClientApprovalSession = (options: {
         });
       } catch (error) {
         if (isClientApprovalError(error)) throw error;
-        const message = error instanceof Error ? error.message : String(error);
-        if (!/no longer pending|already consumed|expired|fingerprint|does not match|no longer matches|token is invalid|was not found/i.test(message)) {
+        const failure = classifyResumeError(error);
+        if (!failure) {
           owner.consumed = false;
+          throw error;
         }
-        throw mapResumeError(error);
+        throw new ClientApprovalError(failure, failureMessages[failure]);
       }
     }
   };

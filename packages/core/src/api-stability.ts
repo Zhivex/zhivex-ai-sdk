@@ -375,6 +375,11 @@ const betaSymbols = [
 ] as const;
 
 const experimentalSymbols = [
+  "createReasoningReader",
+  "getReasoning",
+  "getReasoningText",
+  "readReasoning",
+  "redactReasoning",
   "experimentalDecisionHelpers",
   "ComputerUseExecutionError",
   "AdvancedToolRegistry",

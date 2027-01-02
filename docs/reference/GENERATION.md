@@ -185,6 +185,45 @@ When a provider or model does not support the requested `reasoning` field, the S
 
 For Qwen, Kimi, DeepSeek, and Z.ai, the SDK also preserves provider reasoning state across multi-step loops by storing `reasoning_content` inside assistant `provider-data` parts and replaying it on subsequent requests when needed.
 
+### Reading and hiding reasoning
+
+In 1.x each adapter stores reasoning in its own `provider-data` shape. The experimental helpers in `@zhivex-ai/sdk/experimental` and `@zhivex-ai/core/experimental` give one read-only view of those shapes without changing stored messages.
+
+```ts
+import { createReasoningReader, getReasoning, getReasoningText, redactReasoning } from "@zhivex-ai/sdk/experimental";
+
+console.log(getReasoningText(result.messages));
+for (const block of getReasoning(result.messages.at(-1))) {
+  console.log(block.provider, block.kind, block.text);
+}
+
+const reader = createReasoningReader();
+for await (const event of stream.eventStream) {
+  const reasoning = reader.read(event); // Pass every event so step boundaries are seen.
+  if (reasoning?.text) process.stdout.write(reasoning.text);
+}
+
+const visible = redactReasoning(result);
+const masked = redactReasoning(stream, { reasoning: "redact", policy });
+```
+
+- `getReasoning(message)` returns blocks with `provider`, `text`, `kind` (`"text"`, `"summary"`, or `"redacted"`), an optional `id`, and `partIndex`. Streamed fragments are merged, and reasoning that a provider repeats in the same step is counted once.
+- `getReasoningText()` accepts one message or a list. `readReasoning()` reads a single part or event.
+- Signatures and encrypted content are never returned. Opaque blocks have `kind: "redacted"` and empty text.
+- Recognized shapes cover Chat Completions `reasoning_content`, Anthropic and Ollama thinking, Bedrock reasoning, Responses reasoning items, Vertex inline thinking, and Gemini and Vertex interaction thoughts.
+
+`redactReasoning()` is an optional reasoning channel applied after generation. It accepts messages, `generateText()`, `streamText()`, and agent results, agent state, and event or UI chunk streams. Pass `eventStream` for Runner streams.
+
+| `reasoning` | Effect |
+| --- | --- |
+| `true` or `"hide"` (default) | Removes reasoning, including nested copies and reasoning log probabilities. |
+| `"redact"` | Replaces readable reasoning with a `reasoning_content` part masked by `policy`, which defaults to the credential policy. Streams hold each block until it ends so split matches are masked. |
+| `false` | Returns the input unchanged. |
+
+Both active modes drop `rawResponse`. The input is not modified. Keep the original history on the server when a provider needs signed reasoning on later turns.
+
+Limits: Gemini and Vertex `generateContent` thoughts can arrive as ordinary text and cannot be told apart. Caller-supplied `providerOptions` and application metadata are left as they are. The `redaction` option of `generateText()` has no reasoning channel yet. For untrusted clients, `projection: "public"` on the UI helpers removes all provider data, including reasoning; see [server-side chat](../SERVER_CHAT.md#public-projection).
+
 ## HTTP Responses and UI Streams
 
 The SDK can convert streaming results into Web `Response` objects for server frameworks and edge runtimes.

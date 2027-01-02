@@ -147,6 +147,7 @@ Provider adapters: [`@zhivex-ai/openai`](./packages/openai/README.md), [`@zhivex
 - [December 2026 model support and migrations](./docs/reference/DECEMBER_MODELS.md) covers [Claude Opus 5.6 and Sonnet 5.6](./packages/anthropic/README.md#claude-opus-56-and-sonnet-56), MiniMax M4, [Gemini Helium](./packages/gemini/README.md#gemini-helium), Gemini Live and Duplex, Lyria 4, Meta media, Qwen4 and new hosted routes.
 
 - [Docs site](https://sdk.zhivex.ai) and the [guide index](./docs/README.md)
+- [Reading and hiding reasoning](./docs/reference/GENERATION.md#reading-and-hiding-reasoning) across providers, with opt-in support in `@zhivex-ai/react` and `@zhivex-ai/ag-ui`.
 - [Quickstart](./docs/QUICKSTART.md), [governance kit](./docs/GOVERNANCE.md), [agents](./docs/AGENTS.md), [production](./docs/PRODUCTION.md), [Next.js](./docs/NEXTJS.md), and [server-side chat](./docs/SERVER_CHAT.md)
 - [Migration](./docs/MIGRATION.md), [workflows](./docs/WORKFLOWS.md), [MCP HTTP](./docs/MCP_HTTP.md), [experimental MCP stdio](./docs/MCP_STDIO.md), [experimental MCP server](./docs/MCP_SERVER.md), [experimental A2A](./docs/A2A.md), and [gateway routing](./docs/GATEWAY.md)
 - [Model and provider updates](./docs/MODEL_UPDATES.md), [performance tuning](./docs/PERFORMANCE.md), and [release notes](https://github.com/Zhivex/zhivex-ai-sdk/releases)
