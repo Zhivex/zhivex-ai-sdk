@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"; // Node 18 has no global Web Crypto.
 import { toJSONSchema, z, type ZodTypeAny } from "zod";
 
 import { streamAgent } from "./agent/execution.js";
@@ -1073,7 +1074,7 @@ export function createMcpHttpServer(server: McpServer, options: McpHttpServerOpt
       }
       let id: string;
       try {
-        const generated = (options.sessionId ?? (() => crypto.randomUUID()))();
+        const generated = (options.sessionId ?? (() => randomUUID()))();
         if (!legalSessionId(generated) || sessionsById.has(generated)) {
           return boundedJson(200, rpcError(requestId(incoming?.id) ?? null, -32603, "MCP server failed."));
         }

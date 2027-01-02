@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"; // Node 18 has no global Web Crypto.
 import {
   ConfigurationError, ProviderHTTPError, UnsupportedFeatureError, openWebSocketConnection,
   withTimeoutSignal, decodeBase64WithLimit,
@@ -143,7 +144,7 @@ export class QwenCloudSpeechModel implements SpeechModel<QwenCloudSpeechOptions>
       let connection: RealtimeConnection | undefined;
       try {
         connection = await connect(self.factory, self.inferenceURL, self.apiKey, signal, input.timeoutMs ?? 60_000);
-        const taskId = crypto.randomUUID();
+        const taskId = randomUUID();
         await connection.sendJson(envelope("run-task", taskId, {
           task_group: "audio", task: "tts", function: "SpeechSynthesizer", model: self.modelId,
           parameters: { text_type: "PlainText", ...parameters, voice, format }, input: {}
@@ -212,7 +213,7 @@ export class QwenCloudStreamingASRModel implements TranscriptionModel<QwenCloudA
       let sending: Promise<void> | undefined;
       try {
         connection = await connect(self.factory, self.inferenceURL, self.apiKey, signal, input.timeoutMs ?? 60_000);
-        const taskId = crypto.randomUUID();
+        const taskId = randomUUID();
         await connection.sendJson(envelope("run-task", taskId, {
           task_group: "audio", task: "asr", function: "recognition", model: self.modelId,
           parameters: { ...parameters, format, sample_rate: sampleRate, ...(input.language ? { language_hints: [input.language] } : {}) },

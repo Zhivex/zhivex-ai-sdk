@@ -1,3 +1,4 @@
+import { createSecureId } from "#secure-id";
 import { checkMcpDestination, McpHttpError, type McpDestinationPolicy } from "./mcp-http-common.js";
 import type { JsonValue } from "./types.js";
 import { isLoopbackHostname, isPrivateNetworkHostname } from "./url-security.js";
@@ -237,10 +238,11 @@ export const A2A_TASK_INDEX_SESSION_ID = "a2a_task_index";
 export const isTerminalA2aState = (state: A2aTaskState): boolean => TERMINAL_STATES.has(state);
 
 export const createA2aId = (prefix: string): string => {
-  if (typeof globalThis.crypto?.randomUUID !== "function") {
+  try {
+    return createSecureId(prefix);
+  } catch {
     throw new A2aProtocolError("INTERNAL", "Secure IDs require Web Crypto randomUUID.");
   }
-  return `${prefix}_${globalThis.crypto.randomUUID()}`;
 };
 
 export const isA2aIdentifier = (value: string): boolean => IDENTIFIER.test(value);

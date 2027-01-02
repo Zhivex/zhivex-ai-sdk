@@ -1,4 +1,4 @@
-// Copy into an isolated consumer of the packed or published packages and run with Bun.
+// Copy into an isolated consumer of the packed or published packages and run with Node or Bun.
 import assert from "node:assert/strict";
 import { createTextMessage, googleSearchTool, streamText, toUIMessage } from "@zhivex-ai/core";
 import { createQwen, qwenWebSearchTool } from "@zhivex-ai/qwen";
