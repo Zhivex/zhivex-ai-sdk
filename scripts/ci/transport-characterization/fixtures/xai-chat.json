@@ -1,0 +1,202 @@
+{
+  "text": {
+    "requests": [
+      {
+        "request": "POST https://api.x.ai/v1/chat/completions (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"model":"grok-4.3","messages":[{"role":"user","content":"Weather in Madrid?"}],"stream":false}
+      }
+    ],
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"text","text":"Sunny."}]}],
+      "text": "Sunny.",
+      "audio": [],
+      "finishReason": "stop",
+      "providerFinishReason": "stop",
+      "usage": {"inputTokens":20,"cachedInputTokens":4,"outputTokens":9,"reasoningTokens":3,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "text (stream)": {
+    "requests": [
+      {
+        "request": "POST https://api.x.ai/v1/chat/completions (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"model":"grok-4.3","messages":[{"role":"user","content":"Weather in Madrid?"}],"stream":true,"stream_options":{"include_usage":true}}
+      }
+    ],
+    "events": [
+      {"type":"text-delta","textDelta":"Sun"},
+      {"type":"text-delta","textDelta":"ny."},
+      {"type":"finish","finishReason":"stop","providerFinishReason":"stop","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29,"cachedInputTokens":4,"reasoningTokens":3}}
+    ]
+  },
+  "tool call": {
+    "requestCount": 1,
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"}}}]}],
+      "text": "",
+      "audio": [],
+      "finishReason": "tool-calls",
+      "providerFinishReason": "tool_calls",
+      "usage": {"inputTokens":20,"cachedInputTokens":4,"outputTokens":9,"reasoningTokens":3,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "tool call (stream)": {
+    "requestCount": 1,
+    "events": [
+      {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"}}},
+      {"type":"finish","finishReason":"tool-calls","providerFinishReason":"tool_calls","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29,"cachedInputTokens":4,"reasoningTokens":3}}
+    ]
+  },
+  "length": {
+    "requestCount": 1,
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"text","text":"Su"}]}],
+      "text": "Su",
+      "audio": [],
+      "finishReason": "length",
+      "providerFinishReason": "length",
+      "usage": {"inputTokens":20,"cachedInputTokens":4,"outputTokens":9,"reasoningTokens":3,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "truncated stream": {"requestCount":1,"events":[{"type":"text-delta","textDelta":"Su"}],"error":{"name":"ConfigurationError","message":"Chat Completions stream ended without a finish reason."}},
+  "http 400": {"requestCount":1,"error":{"name":"ProviderHTTPError","message":"xAI request failed with status 400.","status":400,"responseBody":"{\"error\":{\"message\":\"synthetic failure\"}}"}},
+  "http 503 (stream)": {"requestCount":1,"events":[],"error":{"name":"ProviderHTTPError","message":"xAI request failed with status 503.","status":503,"responseBody":"{\"error\":{\"message\":\"synthetic failure\"}}"}},
+  "retries http 503": {
+    "requestCount": 2,
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"text","text":"Sunny."}]}],
+      "text": "Sunny.",
+      "audio": [],
+      "finishReason": "stop",
+      "providerFinishReason": "stop",
+      "usage": {"inputTokens":20,"cachedInputTokens":4,"outputTokens":9,"reasoningTokens":3,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "conversation": [
+    {
+      "request": "POST https://api.x.ai/v1/chat/completions (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.3","messages":[{"role":"system","content":"Be brief."},{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello"},{"role":"user","content":"Weather in Madrid?"}],"stream":false}
+    }
+  ],
+  "tool history": [
+    {
+      "request": "POST https://api.x.ai/v1/chat/completions (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.3",
+        "messages": [
+          {"role":"user","content":"Weather in Madrid?"},
+          {
+            "role": "assistant",
+            "content": "Checking.",
+            "tool_calls": [{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"city\":\"Madrid\"}"}},{"id":"call_2","type":"function","function":{"name":"lookup","arguments":"{\"city\":\"Madrid\"}"}}]
+          },
+          {"role":"tool","tool_call_id":"call_1","content":"{\"forecast\":\"sunny\"}"},
+          {"role":"tool","tool_call_id":"call_2","content":"{\"message\":\"lookup failed\"}"}
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {"name":"lookup","description":"Looks up a city.","parameters":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}}
+          }
+        ],
+        "tool_choice": {"type":"function","function":{"name":"lookup"}},
+        "stream": false
+      }
+    }
+  ],
+  "structured output": [
+    {
+      "request": "POST https://api.x.ai/v1/chat/completions (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.3",
+        "messages": [{"role":"user","content":"Weather in Madrid?"}],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {"name":"city","strict":true,"schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}}
+        },
+        "stream": false
+      }
+    }
+  ],
+  "media input": [
+    {
+      "request": "POST https://api.x.ai/v1/chat/completions (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.3","messages":[{"role":"user","content":[{"type":"text","text":"Look"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AQI="}},{"type":"file","file":{"file_id":"file_1"}}]}],"stream":false}
+    }
+  ],
+  "sampling": [
+    {
+      "request": "POST https://api.x.ai/v1/chat/completions (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.3","messages":[{"role":"user","content":"Weather in Madrid?"}],"temperature":0.5,"top_p":0.9,"seed":7,"stop":["END"],"max_tokens":64,"stream":false}
+    }
+  ],
+  "reasoning": [
+    {
+      "request": "POST https://api.x.ai/v1/chat/completions (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"model":"grok-4.3","messages":[{"role":"user","content":"Weather in Madrid?"}],"max_completion_tokens":64,"reasoning_effort":"low","stream":false}
+    }
+  ],
+  "conversation id": [
+    {
+      "request": "POST https://api.x.ai/v1/chat/completions (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json","x-grok-conv-id":"conv_1"},
+      "body": {"user":"u1","model":"grok-4.3","messages":[{"role":"user","content":"Weather in Madrid?"}],"stream":false}
+    }
+  ],
+  "hosted tool": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Provider \"xai\" supports hosted tools through the Responses API only."}},
+  "replays persisted generated turn (next turn)": [
+    {
+      "request": "POST https://api.x.ai/v1/chat/completions (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.3",
+        "messages": [
+          {"role":"user","content":"Weather in Madrid?"},
+          {"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"city\":\"Madrid\"}"}}]},
+          {"role":"tool","tool_call_id":"call_1","content":"{\"forecast\":\"sunny\"}"},
+          {"role":"assistant","content":"Sunny."},
+          {"role":"user","content":"And tomorrow?"}
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {"name":"lookup","description":"Looks up a city.","parameters":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}}
+          }
+        ],
+        "stream": false
+      }
+    }
+  ],
+  "replays persisted generated turn (after tool result)": [
+    {
+      "request": "POST https://api.x.ai/v1/chat/completions (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "grok-4.3",
+        "messages": [
+          {"role":"user","content":"Weather in Madrid?"},
+          {"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"city\":\"Madrid\"}"}}]},
+          {"role":"tool","tool_call_id":"call_1","content":"{\"forecast\":\"sunny\"}"}
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {"name":"lookup","description":"Looks up a city.","parameters":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}}
+          }
+        ],
+        "stream": false
+      }
+    }
+  ]
+}
