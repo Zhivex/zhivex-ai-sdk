@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { isClosedApprovalError, toChatServerErrorCode } from "./server-errors.js";
 
 /** Wire format emitted by @zhivex-ai/ag-ui after a governance pause. */
 export interface ApprovalPause {
@@ -84,7 +85,8 @@ const pausesFromEvent = (event: unknown): ApprovalPause[] => {
       approvalToken: metadata.approvalToken,
       ...(isString(metadata.kind) ? { kind: metadata.kind } : {}),
       ...(isString(interrupt.toolCallId) ? { toolCallId: interrupt.toolCallId } : {}),
-      ...(isString(interrupt.expiresAt) ? { expiresAt: interrupt.expiresAt } : {})
+      ...(isString(interrupt.expiresAt) ? { expiresAt: interrupt.expiresAt } : {}),
+      ...(isString(metadata.arguments) ? { arguments: metadata.arguments } : {})
     });
   }
   return pauses;
@@ -192,8 +194,10 @@ export const useApproval = (options: UseApprovalOptions = {}): UseApprovalResult
       }
       if (!response.ok || payload.ok !== true) {
         const failure = new Error(`Approval decision was rejected${payload.code ? ` (${payload.code})` : ""}.`);
+        const serverCode = toChatServerErrorCode(payload.code);
+        if (serverCode) Object.assign(failure, { serverCode });
         setError(failure);
-        if (payload.code === "replayed" || payload.code === "stale") {
+        if (payload.code === "replayed" || payload.code === "stale" || isClosedApprovalError(serverCode)) {
           setPending((items) => items.filter((item) => pauseKey(item) !== pauseKey(pause)));
         }
         current.onError?.(failure);

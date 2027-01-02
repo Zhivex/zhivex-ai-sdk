@@ -37,3 +37,8 @@ export type {
 
 export { experimentalDecisionHelpers } from "@zhivex-ai/core/experimental";
 export type { DecisionMediaSource, DecisionMediaResolution, DecisionAudioPart, DecisionVideoPart, DecisionDocumentPart, DecisionImageDetail, DecisionPromptCacheBreakpoint, DecisionPromptCacheOptions, DecisionTextPart, DecisionImagePart, DecisionJsonPart, DecisionContentPart, DecisionQuestionPart, DecisionQuestionInstructions, DecisionScoreLevel, DecisionToolStatus, DecisionInputMessage, DecisionQuestion, DecisionQuestions, DecisionEvidence, DecisionInput, DecisionCapabilities, DecisionAnswer, DecisionResult, DecisionModel } from "@zhivex-ai/core/experimental";
+
+export { createReasoningReader, getReasoning, getReasoningText, readReasoning } from "@zhivex-ai/core/experimental";
+export type { ReasoningBlock, ReasoningContent, ReasoningReader, ReasoningSource } from "@zhivex-ai/core/experimental";
+export { redactReasoning } from "@zhivex-ai/core/experimental";
+export type { ReasoningRedactionOptions } from "@zhivex-ai/core/experimental";

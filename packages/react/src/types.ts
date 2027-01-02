@@ -1,5 +1,6 @@
 import type { ChatInputCapabilities } from "./input-capabilities.js";
 import type { ChatReplayCursor } from "./replay.js";
+import type { ChatServerErrorCode } from "./server-errors.js";
 export type { ChatReplayCursor } from "./replay.js";
 import type {
   AgentRunView,
@@ -162,6 +163,8 @@ export interface ChatTransportErrorContext {
   responseBody?: string;
   /** Safe default message that never contains the response body. */
   defaultMessage: string;
+  /** Known code from the endpoint's `{ code }` error body. */
+  serverCode?: ChatServerErrorCode;
 }
 
 export type ChatTransportErrorFormatter = (
@@ -319,6 +322,8 @@ export type ChatAction =
   | {
       type: "request-error";
       error: Error;
+      /** Approvals the server reported as no longer decidable. */
+      closedApprovals?: readonly Pick<AgentApprovalResponse, "provider" | "approvalRequestId">[];
     }
   | {
       type: "set-messages";

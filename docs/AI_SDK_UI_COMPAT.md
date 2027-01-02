@@ -125,7 +125,7 @@ Every public AI SDK UI v7 message-part family has an explicit treatment:
 | AI SDK UI part | Status | Zhivex treatment |
 | --- | --- | --- |
 | `text` | Supported | Maps bidirectionally to Zhivex `text`. |
-| `reasoning` | Supported with provider boundary | Maps to tagged `reasoning_content` provider data and back. Providers that do not expose reasoning cannot synthesize it. |
+| `reasoning` | Supported with provider boundary | Maps to tagged `reasoning_content` provider data and back. Other provider shapes need `reasoning: "show"`. Providers that do not expose reasoning cannot synthesize it. |
 | `file` | Supported with limits | Image, audio, and generic file URLs/data URLs map to the corresponding Zhivex input part. `providerReference` and AI-only provider metadata are not forwarded. |
 | `tool-{name}` | Supported for settled states | Static tool parts map to Zhivex tool calls/results. `input-streaming` is explicitly preserved or rejected because Zhivex emits completed tool calls. |
 | `dynamic-tool` | Supported for settled states | Input, output, error, denial, and approval state map without requiring a compile-time tool registry. |
@@ -147,7 +147,7 @@ trusted surface that has its own DLP and rendering policy.
 | --- | --- | --- |
 | Message lifecycle | Supported | `start`, `finish` |
 | Text | Supported | `text-start`, `text-delta`, `text-end` |
-| Reasoning | Supported when exposed | `reasoning-start`, `reasoning-delta`, `reasoning-end` from normalized `reasoning_content` events |
+| Reasoning | Supported when exposed | `reasoning-start`, `reasoning-delta`, `reasoning-end` from normalized `reasoning_content` events, or from every known shape with `reasoning: "show"` |
 | Tool input | Supported after assembly | `tool-input-available`; provider fragments are assembled by the Zhivex adapter before the portable event |
 | Multiple tools | Supported | Tool identity is the provider-issued `toolCallId`; results update the matching call |
 | Tool output/error | Supported | `tool-output-available`, `tool-output-error` |
@@ -158,6 +158,33 @@ trusted surface that has its own DLP and rendering policy.
 | Unknown future event | Degrade or safe error | Default sends only `sourceType`; `unknownEvents: "error"` fails closed |
 | Stream error | Safe by default | Public text is `Chat request failed.`; richer messages require an explicit `formatStreamError` |
 | Client abort | Supported | Cancels the fetch and native async iterator; `request.signal` must be passed to Runner/provider execution |
+
+## Reasoning, projection, and error codes
+
+`toAISDKUIMessage()`, `toAISDKUIMessages()`, `toAISDKUIMessageStream()`, `toAISDKUIMessageStreamResponse()`, `toAISDKUIRunnerStreamResponse()`, and `createAISDKUIChatTransport()` accept two optional settings:
+
+- `reasoning: "show"` converts every known provider reasoning shape and merges streamed fragments. `"hide"` removes reasoning in both directions. The default, `"legacy"`, converts only `reasoning_content`.
+- `projection: "public"` applies the [public projection](./SERVER_CHAT.md#public-projection). It removes reasoning and other provider data, drops unknown events, and replaces tool and stream errors. `toAISDKUIMessages()` also omits `system` messages. `formatStreamError` still decides stream error text when set.
+
+```ts
+import { ChatRequestError, parseAISDKChatRequest, toAISDKUIMessageStreamResponse } from "@zhivex-ai/react/compat";
+
+export async function POST(request: Request) {
+  try {
+    const { message, sessionId, approvals } = await parseAISDKChatRequest(request);
+    return toAISDKUIMessageStreamResponse(await startRun({ message, sessionId, approvals }), { projection: "public" });
+  } catch (error) {
+    if (error instanceof ChatRequestError) {
+      return Response.json({ error: error.message, code: error.code }, { status: error.status });
+    }
+    throw error;
+  }
+}
+```
+
+`parseAISDKChatRequest()` reads the body of AI SDK's `DefaultChatTransport` and validates it with the rules and limits of `parseChatRequest()`. It keeps only the latest user message, or the approval decisions on the latest assistant message, and uses the chat `id` as `sessionId`. Authorize that id in the route.
+
+`AISDKUICompatibilityError.serverCode` carries the matching `ChatRequestError` code. On the client, `onTransportError(error, serverCode)` in `createAISDKUIChatTransport()` reports the code behind a generic stream error. `getChatServerErrorCode()` and `isClosedApprovalError()` are also exported.
 
 ## Transport and security limits
 

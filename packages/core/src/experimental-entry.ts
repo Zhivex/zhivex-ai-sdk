@@ -35,3 +35,8 @@ export type { ComputerUseCallbackContext, ComputerAction, ComputerUseEnvironment
 
 export { experimentalDecisionHelpers } from "./decision-helpers.js";
 export type { DecisionMediaSource, DecisionMediaResolution, DecisionAudioPart, DecisionVideoPart, DecisionDocumentPart, DecisionImageDetail, DecisionPromptCacheBreakpoint, DecisionPromptCacheOptions, DecisionTextPart, DecisionImagePart, DecisionJsonPart, DecisionContentPart, DecisionQuestionPart, DecisionQuestionInstructions, DecisionScoreLevel, DecisionToolStatus, DecisionInputMessage, DecisionQuestion, DecisionQuestions, DecisionEvidence, DecisionInput, DecisionCapabilities, DecisionAnswer, DecisionResult, DecisionModel } from "./decisions.js";
+
+export { createReasoningReader, getReasoning, getReasoningText, readReasoning } from "./reasoning-reader.js";
+export type { ReasoningBlock, ReasoningContent, ReasoningReader, ReasoningSource } from "./reasoning-reader.js";
+export { redactReasoning } from "./generation-redaction.js";
+export type { ReasoningRedactionOptions } from "./generation-redaction.js";

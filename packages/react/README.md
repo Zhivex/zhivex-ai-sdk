@@ -350,6 +350,23 @@ await approvals.approve(approvals.pending[0].approvalRequestId, "reviewed", appr
 
 A complete mock-provider server and page lives in `examples/client-approvals`.
 
+## Reasoning, projection, and server error codes
+
+`Message` and `MessageList` show reasoning as raw provider data by default. Set `reasoning="show"` to render one collapsible block per reasoning span, or `"hide"` to omit it. `reasoningLabel` changes the heading.
+
+```tsx
+import { ZhivexChat, getMessageReasoningText } from "@zhivex-ai/react";
+
+<ZhivexChat controller={chat} messageListProps={{ reasoning: "show" }} />;
+const thinking = getMessageReasoningText(chat.messages[0]);
+```
+
+`getMessageReasoning()`, `getMessageReasoningText()`, `withoutMessageReasoning()`, and `ReasoningDetails` support custom views. Hiding reasoning in the UI does not keep it out of the browser. Use `projection: "public"` on the server for that.
+
+`createProjectedChatTransport(transport)` and `projectChatMessages(messages)` apply the core public projection before data reaches chat state. Transport failures keep their type and code.
+
+When an endpoint answers with a known `{ code }`, `ChatTransportError.serverCode` holds it and `formatError` receives it. `getChatServerErrorCode(error)` reads it. If the server reports that an approval can no longer be decided, such as `APPROVAL_NOT_PENDING` or `APPROVAL_EXPIRED`, `useZhivexChat()` and `useApproval()` remove it from the pending list. `isClosedApprovalError()` exposes that check.
+
 ## Headless APIs
 
 - `@zhivex-ai/react/hooks`: `useZhivexChat()`, `useObject()`, `useApproval()`, and their client-only types.
