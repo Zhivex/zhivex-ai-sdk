@@ -34,6 +34,8 @@ console.log(result.text);
 
 The adapter reads `XAI_API_KEY` when no API key is passed explicitly. The default endpoint is `https://api.x.ai/v1` except for Grok 5 Beta.
 
+The adapter maps Responses and Chat Completions through `@zhivex-ai/openai/transport`. Errors and warnings name `xai`, and invalid tool calls keep the `OPENAI_RESPONSES_TOOL_CALL_INVALID` diagnostic code. Hosted tools and `provider-data` history tagged `openai` are still accepted.
+
 ## Grok 5 Beta
 
 [Access](https://docs.grok.com/developers/grok-5-beta) is limited to selected enterprise teams. Use the exact model ID `grok-5-beta`. The adapter sends it to `https://api.grok.com/v1/responses` by default, respects a custom `baseURL`, and rejects `region: "us"` and Chat Completions.

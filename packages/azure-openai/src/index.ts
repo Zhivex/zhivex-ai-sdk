@@ -9,16 +9,22 @@ import {
   isKnownAzureModelFamily,
   realtimeCapabilities,
   speechCapabilities,
-  supportsAzureOpenAIHostedHarnessTools,
   transcriptionCapabilities,
 } from "./capabilities.js";
+import {
+  azureOpenAILocalResponsesToolType,
+  azureOpenAIResponsesToolMetadataKey,
+  azureResponsesHeaders,
+  azureResponsesInput,
+  azureResponsesText,
+  createAzureResponsesModel
+} from "./responses.js";
 
 import {
   imageInputToDataUrl,
   CallbackRealtimeSession,
   ConfigurationError,
   ProviderHTTPError,
-  ProviderToolCallError,
   assertTrustedEndpoint,
   decodeBase64WithLimit,
   readBodyWithLimit,
@@ -36,7 +42,6 @@ import {
   toolInputJsonSchema,
   isHostedToolDefinition,
   normalizeFinishReason,
-  streamSSE,
   streamChatCompletions,
   toToolSet,
   toolResultPayload,
@@ -225,7 +230,10 @@ export interface AzureOpenAIShellToolInput {
   command?: string;
   action?: {
     command?: string;
-    max_output_length?: number;
+    /** Commands requested by the model, in order. */
+    commands?: string[];
+    timeout_ms?: number | null;
+    max_output_length?: number | null;
     maxOutputLength?: number;
   };
   maxOutputLength?: number;
@@ -266,18 +274,6 @@ export interface AzureOpenAIApplyPatchToolConfig {
 export interface AzureOpenAIToolSearchToolConfig {
   [key: string]: unknown;
 }
-
-const azureOpenAIResponsesToolMetadataKey = "azure-openai.responses_tool_type";
-
-const azureOpenAILocalResponsesToolType = (tool: ToolDefinition) => {
-  const type = tool.metadata?.[azureOpenAIResponsesToolMetadataKey];
-  return typeof type === "string" ? type : undefined;
-};
-
-const azureOpenAILocalResponsesToolConfig = (tool: ToolDefinition) => {
-  const config = tool.metadata?.["azure-openai.responses_tool_config"];
-  return config && typeof config === "object" && !Array.isArray(config) ? (config as Record<string, unknown>) : undefined;
-};
 
 const assertAzureOpenAIToolPathInsideRoot = async (rootDir: string | undefined, targetPath: string, label: string) => {
   if (!rootDir) {
@@ -370,6 +366,8 @@ export interface AzureOpenAIMcpListTools {
 
 export type AzureOpenAIProviderData =
   | { responseId: string }
+  /** Output items of one response, replayed when the next request sets `store: false`. */
+  | { type: "responses_output"; items: JsonValue[] }
   | AzureOpenAIMcpApprovalRequest
   | AzureOpenAIMcpApprovalResponse
   | AzureOpenAIMcpCall
@@ -391,7 +389,12 @@ export interface AzureOpenAILanguageModelOptions {
   stop?: string | string[];
   seed?: number;
   user?: string;
-  tool_choice?: "none" | "auto" | "required" | { type: "function"; function: { name: string } };
+  /** Responses also accepts the flat `{ type: "function", name }` form and converts the nested one. */
+  tool_choice?: "none" | "auto" | "required" | { type: "function"; function: { name: string } } | { type: "function"; name: string };
+  /** Responses only. `false` replays earlier output items instead of sending `previous_response_id`. */
+  store?: boolean;
+  /** Responses only. Sent as request headers; credential headers are ignored. */
+  headers?: Record<string, string>;
   [key: string]: unknown;
 }
 
@@ -621,22 +624,6 @@ const hasResponsesOnlyTools = (tools: ModelGenerateInput["tools"]) =>
     (tool) => isHostedToolDefinition(tool) || (isCallableToolDefinition(tool) && azureOpenAILocalResponsesToolType(tool))
   );
 
-const assertResponsesToolsSupported = (modelId: string, tools: ModelGenerateInput["tools"]) => {
-  const currentCapabilities = modelCapabilities(modelId).agentCapabilities;
-  for (const definition of Object.values(tools ?? {})) {
-    const type = isCallableToolDefinition(definition) ? azureOpenAILocalResponsesToolType(definition) : definition.type;
-    if (type === "tool_search" && !currentCapabilities?.toolSearch) {
-      throw new UnsupportedFeatureError(`Provider "azure-openai" model "${modelId}" does not support the Responses tool_search tool.`);
-    }
-    if (type === "computer_use_preview" && !currentCapabilities?.computerUse) {
-      throw new UnsupportedFeatureError(`Provider "azure-openai" model "${modelId}" does not support the Responses computer_use tool.`);
-    }
-    if ((type === "shell" || type === "apply_patch") && !supportsAzureOpenAIHostedHarnessTools(modelId)) {
-      throw new UnsupportedFeatureError(`Provider "azure-openai" model "${modelId}" does not support the Responses ${type} tool.`);
-    }
-  }
-};
-
 const normalizeWebSearchConfig = (config: AzureOpenAIWebSearchToolConfig = {}) => ({
   ...config,
   ...(config.search_context_size === "small" ? { search_context_size: "low" } : {}),
@@ -654,39 +641,6 @@ const mapTools = (input: ModelGenerateInput["tools"]) =>
               description: tool.description,
               parameters: toolInputJsonSchema(tool.schema)
             }
-          };
-        }
-
-        if (tool.provider && tool.provider !== "azure-openai" && tool.provider !== "openai") {
-          throw new UnsupportedFeatureError(
-            `Provider "azure-openai" does not support hosted tools declared for provider "${tool.provider}".`
-          );
-        }
-
-        return {
-          type: tool.type,
-          ...(tool.config && typeof tool.config === "object" ? tool.config : {})
-        };
-      })
-    : undefined;
-
-const mapResponsesTools = (input: ModelGenerateInput["tools"]) =>
-  input
-    ? Object.values(input).map((tool) => {
-        if (isCallableToolDefinition(tool)) {
-          const responsesToolType = azureOpenAILocalResponsesToolType(tool);
-          if (responsesToolType) {
-            return {
-              type: responsesToolType,
-              ...azureOpenAILocalResponsesToolConfig(tool)
-            };
-          }
-
-          return {
-            type: "function",
-            name: tool.name,
-            description: tool.description,
-            parameters: toolInputJsonSchema(tool.schema)
           };
         }
 
@@ -913,21 +867,6 @@ const mapStructuredOutput = (input: ModelGenerateInput) => {
   };
 };
 
-const mapResponsesStructuredOutput = (input: ModelGenerateInput) => {
-  if (!input.structuredOutput || input.structuredOutput.mode !== "native") {
-    return undefined;
-  }
-
-  return {
-    format: {
-      type: "json_schema",
-      name: input.structuredOutput.name ?? "response",
-      strict: true,
-      schema: toolInputJsonSchema(input.structuredOutput.schema)
-    }
-  };
-};
-
 const mapReasoning = (input: ModelGenerateInput) => {
   if (!input.reasoning) {
     return {};
@@ -962,7 +901,7 @@ const useAzureResponses = (modelId: string, input: ModelGenerateInput) => {
     if (effort !== undefined && !["low", "medium", "high", "xhigh", "max"].includes(String(effort))) {
       throw new UnsupportedFeatureError(`Azure GPT-6 Astra does not support reasoning effort "${effort}".`);
     }
-    if (input.temperature !== undefined || options.temperature !== undefined || options.top_p !== undefined) {
+    if (input.temperature !== undefined || input.topP !== undefined || options.temperature !== undefined || options.top_p !== undefined) {
       throw new UnsupportedFeatureError("Azure GPT-6 Astra does not support temperature or top_p.");
     }
     if (options.apiMode === "chat" && Object.keys(input.tools ?? {}).length) {
@@ -975,134 +914,6 @@ const useAzureResponses = (modelId: string, input: ModelGenerateInput) => {
   }
   return options.apiMode === "responses" || required || (isAzureAstraModel(modelId) && options.apiMode !== "chat");
 };
-
-const azureResponsesBodyOptions = (input: ModelGenerateInput) => {
-  const { reasoning_effort: _effort, max_completion_tokens: _max, ...body } = azureBodyOptions(input);
-  return body;
-};
-
-const mapAzureResponsesReasoning = (input: ModelGenerateInput) => {
-  if (input.reasoning?.budgetTokens !== undefined) {
-    throw new UnsupportedFeatureError('Provider "azure-openai" does not support "reasoning.budgetTokens".');
-  }
-  const options = input.providerOptions ?? {};
-  const effort = input.reasoning?.effort ?? options.reasoning_effort;
-  return effort === undefined ? {} : { reasoning: { ...(options.reasoning as Record<string, unknown> | undefined), effort } };
-};
-
-const getProviderResponseId = (messages: ModelMessage[]) => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.role !== "assistant") {
-      continue;
-    }
-
-    const providerData = message.parts.find(
-      (part) =>
-        part.type === "provider-data" &&
-        part.provider === "azure-openai" &&
-        part.data &&
-        typeof part.data === "object" &&
-        typeof (part.data as Record<string, unknown>).responseId === "string"
-    );
-
-    if (providerData?.type === "provider-data") {
-      return {
-        responseId: (providerData.data as { responseId: string }).responseId,
-        index
-      };
-    }
-  }
-
-  return undefined;
-};
-
-const serializeToolOutput = (message: ModelMessage) =>
-  message.parts
-    .filter((part): part is Extract<ModelMessage["parts"][number], { type: "tool-result" }> => part.type === "tool-result")
-    .map((part) => {
-      if (part.toolResult.toolName === "shell") {
-        return {
-          type: "shell_call_output",
-          call_id: part.toolResult.toolCallId,
-          output: part.toolResult.isError
-            ? {
-                stdout: "",
-                stderr: part.toolResult.error?.message ?? "Shell execution failed.",
-                outcome: { type: "exit", exitCode: 1 }
-              }
-            : part.toolResult.output
-        };
-      }
-
-      if (part.toolResult.toolName === "apply_patch") {
-        const output = part.toolResult.output;
-        const outputRecord =
-          output && typeof output === "object" && !Array.isArray(output)
-            ? (output as Record<string, unknown>)
-            : undefined;
-        return {
-          type: "apply_patch_call_output",
-          call_id: part.toolResult.toolCallId,
-          status: part.toolResult.isError ? "failed" : outputRecord?.status ?? "completed",
-          output: part.toolResult.isError ? part.toolResult.error?.message : outputRecord?.output
-        };
-      }
-
-      return {
-        type: "function_call_output",
-        call_id: part.toolResult.toolCallId,
-        output: JSON.stringify(part.toolResult.isError ? part.toolResult.error : part.toolResult.output ?? null)
-      };
-    });
-
-const serializeProviderDataInput = (message: ModelMessage) =>
-  message.parts
-    .filter(
-      (part): part is Extract<ModelMessage["parts"][number], { type: "provider-data" }> =>
-        part.type === "provider-data" &&
-        part.provider === "azure-openai" &&
-        part.data !== null &&
-        typeof part.data === "object" &&
-        (part.data as Record<string, unknown>).type === "mcp_approval_response"
-    )
-    .map((part) => part.data as Record<string, unknown>);
-
-const parseResponsesProviderData = (item: unknown) => {
-  if (!item || typeof item !== "object") {
-    return undefined;
-  }
-
-  const typedItem = item as Record<string, unknown>;
-  if (
-    typeof typedItem.type !== "string" ||
-    ["message", "function_call", "shell_call", "apply_patch_call"].includes(typedItem.type)
-  ) {
-    return undefined;
-  }
-
-  return item as JsonValue;
-};
-
-const parseShellCallInput = (item: Record<string, unknown>) => {
-  const action = item.action && typeof item.action === "object" ? (item.action as Record<string, unknown>) : undefined;
-  return {
-    command: typeof action?.command === "string" ? action.command : typeof item.command === "string" ? item.command : undefined,
-    action: action as JsonValue | undefined,
-    maxOutputLength:
-      typeof action?.max_output_length === "number"
-        ? action.max_output_length
-        : typeof item.max_output_length === "number"
-          ? item.max_output_length
-          : typeof item.maxOutputLength === "number"
-            ? item.maxOutputLength
-            : undefined
-  };
-};
-
-const parseApplyPatchCallInput = (item: Record<string, unknown>) => ({
-  operation: item.operation && typeof item.operation === "object" ? (item.operation as JsonValue) : {}
-});
 
 const parseAssistantMessage = (message: any): ModelMessage => ({
   role: "assistant",
@@ -1120,336 +931,6 @@ const parseAssistantMessage = (message: any): ModelMessage => ({
     })) ?? [])
   ]
 });
-
-const toResponsesInput = (messages: ModelMessage[]) => {
-  const input: Array<Record<string, unknown>> = [];
-
-  for (const message of messages) {
-    if (message.role === "tool") {
-      input.push(...serializeToolOutput(message));
-      continue;
-    }
-
-    input.push(...serializeProviderDataInput(message));
-
-    const content: Array<Record<string, unknown>> = [];
-    for (const part of message.parts) {
-      switch (part.type) {
-        case "text":
-          content.push({ type: "input_text", text: part.text });
-          break;
-        case "image":
-          content.push({ type: "input_image", image_url: imageInputToDataUrl(part) });
-          break;
-        case "tool-call":
-          if (message.role === "assistant") {
-            content.push({
-              type: "function_call",
-              call_id: part.toolCall.id,
-              name: part.toolCall.name,
-              arguments: JSON.stringify(part.toolCall.input)
-            });
-          }
-          break;
-      }
-    }
-
-    if (content.length) {
-      input.push({
-        role: message.role,
-        content
-      });
-    }
-  }
-
-  return input;
-};
-
-const parseResponsesAssistantMessage = (json: any): ModelMessage => {
-  const parts: ModelMessage["parts"] = [];
-
-  for (const [index, item] of (json.output ?? []).entries()) {
-    if (item?.type === "message") {
-      for (const content of item.content ?? []) {
-        if (typeof content?.text === "string" && content.text) {
-          parts.push({ type: "text", text: content.text });
-        }
-      }
-      continue;
-    }
-
-    if (item?.type === "function_call") {
-      parts.push({
-        type: "tool-call",
-        toolCall: {
-          id: item.call_id ?? item.id ?? `${item.name}-${index}`,
-          name: item.name,
-          input: JSON.parse(item.arguments ?? "{}")
-        }
-      });
-      continue;
-    }
-
-    if (item?.type === "shell_call") {
-      parts.push({
-        type: "tool-call",
-        toolCall: {
-          id: item.call_id ?? item.id ?? `shell-${index}`,
-          name: "shell",
-          input: parseShellCallInput(item) as JsonValue
-        }
-      });
-      continue;
-    }
-
-    if (item?.type === "apply_patch_call") {
-      parts.push({
-        type: "tool-call",
-        toolCall: {
-          id: item.call_id ?? item.id ?? `apply_patch-${index}`,
-          name: "apply_patch",
-          input: parseApplyPatchCallInput(item) as JsonValue
-        }
-      });
-      continue;
-    }
-
-    const providerData = parseResponsesProviderData(item);
-    if (providerData) {
-      parts.push(providerDataPart("azure-openai", providerData));
-    }
-  }
-
-  if (!parts.some((part) => part.type === "text") && typeof json.output_text === "string" && json.output_text) {
-    parts.push({ type: "text", text: json.output_text });
-  }
-
-  if (typeof json.id === "string") {
-    parts.push({
-      type: "provider-data",
-      provider: "azure-openai",
-      data: {
-        responseId: json.id
-      }
-    });
-  }
-
-  return {
-    role: "assistant",
-    parts
-  };
-};
-
-const normalizeResponsesFinishReason = (
-  status: string | undefined,
-  hasToolCalls: boolean,
-  incompleteReason?: string
-) => {
-  if (hasToolCalls) {
-    return "tool-calls" as const;
-  }
-
-  if (status === "completed") {
-    return "stop" as const;
-  }
-
-  if (status === "failed") {
-    return "error" as const;
-  }
-
-  if (status === "incomplete") {
-    if (incompleteReason === "content_filter") {
-      return "content-filter" as const;
-    }
-    if (incompleteReason === "max_output_tokens") {
-      return "length" as const;
-    }
-  }
-
-  return normalizeFinishReason(status);
-};
-
-const parseResponseArguments = (raw: string): JsonValue => {
-  try {
-    const value = raw ? JSON.parse(raw) as unknown : {};
-    if (value === null || typeof value !== "object" || Array.isArray(value)) {
-      throw new Error("Azure OpenAI tool arguments must be a JSON object.");
-    }
-    return value as JsonValue;
-  } catch (cause) {
-    throw new ProviderToolCallError({
-      provider: "azure-openai",
-      transport: "responses",
-      diagnosticCode: "AZURE_OPENAI_MALFORMED_TOOL_USE",
-      reason: "invalid_json",
-      retryable: false,
-      effectsPossible: false,
-      cause
-    });
-  }
-};
-
-const streamResponses = async function* (
-  response: Response
-): AsyncGenerator<StreamEvent, void, undefined> {
-  const toolBuffers = new Map<string, { callId: string; name: string; args: string }>();
-  const hostedCalls: Array<{ id: string; name: string; input: JsonValue }> = [];
-  let sawTerminal = false;
-  let providerEffectsPossible = false;
-
-  const bufferTool = (key: string) => {
-    const existing = toolBuffers.get(key) ?? { callId: key, name: "", args: "" };
-    toolBuffers.set(key, existing);
-    return existing;
-  };
-
-  const releaseCalls = function* () {
-    for (const toolCall of toolBuffers.values()) {
-      if (!toolCall.callId || !toolCall.name) {
-        throw new ConfigurationError("Incomplete Azure OpenAI function call.");
-      }
-      yield {
-        type: "tool-call",
-        toolCall: {
-          id: toolCall.callId,
-          name: toolCall.name,
-          input: parseResponseArguments(toolCall.args)
-        }
-      } satisfies StreamEvent;
-    }
-    for (const toolCall of hostedCalls) {
-      yield { type: "tool-call", toolCall } satisfies StreamEvent;
-    }
-  };
-
-  const interrupted = (error: unknown) => {
-    if (error instanceof ProviderToolCallError || !providerEffectsPossible) {
-      return error;
-    }
-    return new ProviderToolCallError({
-      provider: "azure-openai",
-      transport: "responses",
-      diagnosticCode: "AZURE_OPENAI_STREAM_INTERRUPTED",
-      reason: "stream_truncated",
-      retryable: false,
-      effectsPossible: true,
-      cause: error
-    });
-  };
-
-  try {
-    for await (const event of streamSSE(response)) {
-      if (event.data === "[DONE]") {
-        break;
-      }
-
-      let json: Record<string, any>;
-      try {
-        json = JSON.parse(event.data) as Record<string, any>;
-      } catch (cause) {
-        throw new ConfigurationError("Azure OpenAI response stream event was not valid JSON.", { cause });
-      }
-      const type = json.type as string | undefined;
-
-      if (type === "response.output_text.delta" && typeof json.delta === "string") {
-        yield { type: "text-delta", textDelta: json.delta } satisfies StreamEvent;
-        continue;
-      }
-
-      if (type === "error") {
-        throw new ConfigurationError("Azure OpenAI reported a response stream error.");
-      }
-
-      if (type === "response.output_item.added" || type === "response.output_item.done") {
-        const item = json.item;
-        if (item?.type === "function_call") {
-          const key = item.id ?? json.item_id ?? `${json.output_index ?? toolBuffers.size}`;
-          const existing = bufferTool(String(key));
-          existing.callId = item.call_id ?? existing.callId;
-          existing.name ||= item.name ?? "";
-          if (typeof item.arguments === "string") {
-            existing.args = item.arguments;
-          }
-        }
-
-        if (item?.type === "shell_call" && type === "response.output_item.done") {
-          hostedCalls.push({
-            id: item.call_id ?? item.id ?? `${json.output_index ?? "shell"}`,
-            name: "shell",
-            input: parseShellCallInput(item) as JsonValue
-          });
-        }
-
-        if (item?.type === "apply_patch_call" && type === "response.output_item.done") {
-          hostedCalls.push({
-            id: item.call_id ?? item.id ?? `${json.output_index ?? "apply_patch"}`,
-            name: "apply_patch",
-            input: parseApplyPatchCallInput(item) as JsonValue
-          });
-        }
-
-        const providerData = parseResponsesProviderData(item);
-        if (providerData && type === "response.output_item.done") {
-          providerEffectsPossible = true;
-          yield {
-            type: "provider-data",
-            provider: "azure-openai",
-            data: providerData
-          } satisfies StreamEvent;
-        }
-        continue;
-      }
-
-      if (type === "response.function_call_arguments.delta" || type === "response.function_call_arguments.done") {
-        const key = json.item_id ?? `${json.output_index ?? toolBuffers.size}`;
-        const existing = bufferTool(String(key));
-        if (type === "response.function_call_arguments.delta") {
-          existing.args += typeof json.delta === "string" ? json.delta : "";
-        } else if (typeof json.arguments === "string") {
-          existing.args = json.arguments;
-        }
-        continue;
-      }
-
-      if (type === "response.completed" || type === "response.failed" || type === "response.incomplete") {
-        sawTerminal = true;
-        const responseData = json.response ?? {};
-        const status = typeof responseData.status === "string" ? responseData.status : type.slice("response.".length);
-        const usage = azureUsage(responseData.usage);
-        const incompleteReason = typeof responseData.incomplete_details?.reason === "string"
-          ? responseData.incomplete_details.reason
-          : undefined;
-        if (status === "completed") {
-          yield* releaseCalls();
-        }
-        yield {
-          type: "finish",
-          finishReason: normalizeResponsesFinishReason(status, status === "completed" && (toolBuffers.size > 0 || hostedCalls.length > 0), incompleteReason),
-          providerFinishReason: status,
-          usage
-        } satisfies StreamEvent;
-        if (status === "failed") {
-          throw new ProviderToolCallError({
-            provider: "azure-openai",
-            transport: "responses",
-            diagnosticCode: "AZURE_OPENAI_RESPONSE_FAILED",
-            reason: "response_failed",
-            retryable: false,
-            effectsPossible: providerEffectsPossible,
-            ...(usage ? { usage } : {})
-          });
-        }
-        return;
-      }
-    }
-  } catch (error) {
-    throw interrupted(error);
-  }
-
-  if (!sawTerminal) {
-    throw interrupted(new ConfigurationError("Azure OpenAI response stream ended without a terminal event."));
-  }
-};
 
 const extractSources = (value: any): GroundedGenerateResult["sources"] => {
   const sources: GroundedGenerateResult["sources"] = [];
@@ -1497,8 +978,32 @@ class AzureOpenAILanguageModel implements LanguageModel<AzureOpenAILanguageModel
     this.capabilities = modelCapabilities(baseModel);
   }
 
-  resolveCapabilities(input: { providerOptions?: { baseModel?: string } }) {
-    return modelCapabilities(this.resolvedModel(input));
+  resolveCapabilities(input: { providerOptions?: { baseModel?: string; apiMode?: string } }) {
+    const model = this.resolvedModel(input);
+    const resolved = modelCapabilities(model);
+    // Only the Responses route sends `topP`.
+    return input.providerOptions?.apiMode === "responses" && !isAzureAstraModel(model)
+      ? { ...resolved, sampling: { ...resolved.sampling, topP: true } }
+      : resolved;
+  }
+
+  private responses(resolvedModel: string) {
+    return createAzureResponsesModel<AzureOpenAILanguageModelOptions>(
+      this.modelId,
+      resolvedModel,
+      ({ body, signal, headers, retry }) => sendAzure(
+        async () =>
+          this.fetcher(this.resolveURL(this.modelId, "responses"), {
+            method: "POST",
+            headers: await this.auth.headers(azureResponsesHeaders(headers)),
+            signal,
+            body: JSON.stringify(body)
+          }),
+        retry,
+        this.auth.maxRetries
+      ),
+      azureUsage
+    );
   }
 
   private resolvedModel(input: { providerOptions?: { baseModel?: string } }) {
@@ -1513,47 +1018,7 @@ class AzureOpenAILanguageModel implements LanguageModel<AzureOpenAILanguageModel
     const resolvedModel = this.resolvedModel(input);
     try {
       if (useAzureResponses(resolvedModel, input)) {
-        assertResponsesToolsSupported(resolvedModel, input.tools);
-        const previousResponse = getProviderResponseId(input.messages);
-        const messages =
-          previousResponse && previousResponse.index < input.messages.length - 1
-            ? input.messages.slice(previousResponse.index + 1)
-            : input.messages;
-        const response = await sendAzure(
-          async () =>
-            this.fetcher(this.resolveURL(this.modelId, "responses"), {
-              method: "POST",
-              headers: await this.auth.headers({ "content-type": "application/json" }),
-              signal,
-              body: JSON.stringify({
-                ...azureResponsesBodyOptions(input),
-                model: this.modelId,
-                ...(previousResponse ? { previous_response_id: previousResponse.responseId } : {}),
-                ...(messages.length ? { input: toResponsesInput(messages) } : {}),
-                tools: mapResponsesTools(input.tools),
-                tool_choice: typeof input.toolChoice === "object" ? { type: "function", name: input.toolChoice.toolName } : mapToolChoice(input.toolChoice),
-                text: mapResponsesStructuredOutput(input),
-                temperature: input.temperature,
-                max_output_tokens: input.maxTokens,
-                ...mapAzureResponsesReasoning(input)
-              })
-            }),
-          { ...input, abortSignal: signal },
-          this.auth.maxRetries
-        );
-
-        const json = await parseJson(response);
-        const assistantMessage = parseResponsesAssistantMessage(json);
-        const hasToolCalls = assistantMessage.parts.some((part) => part.type === "tool-call");
-
-        return {
-          messages: [assistantMessage],
-          text: assistantMessage.parts.filter((part) => part.type === "text").map((part) => part.text).join(""),
-          finishReason: normalizeResponsesFinishReason(json.status, hasToolCalls, json.incomplete_details?.reason),
-          providerFinishReason: json.status,
-          usage: azureUsage(json.usage),
-          rawResponse: json
-        };
+        return await this.responses(resolvedModel).generate(input);
       }
 
       const response = await sendAzure(
@@ -1602,39 +1067,11 @@ class AzureOpenAILanguageModel implements LanguageModel<AzureOpenAILanguageModel
     const resolvedModel = this.resolvedModel(input);
     try {
       if (useAzureResponses(resolvedModel, input)) {
-        assertResponsesToolsSupported(resolvedModel, input.tools);
-        const response = await sendAzure(
-          async () =>
-            this.fetcher(this.resolveURL(this.modelId, "responses"), {
-              method: "POST",
-              headers: await this.auth.headers({ "content-type": "application/json" }),
-              signal,
-              body: JSON.stringify({
-                ...azureResponsesBodyOptions(input),
-                model: this.modelId,
-                input: toResponsesInput(input.messages),
-                tools: mapResponsesTools(input.tools),
-                tool_choice: typeof input.toolChoice === "object" ? { type: "function", name: input.toolChoice.toolName } : mapToolChoice(input.toolChoice),
-                text: mapResponsesStructuredOutput(input),
-                temperature: input.temperature,
-                max_output_tokens: input.maxTokens,
-                ...mapAzureResponsesReasoning(input),
-                stream: true
-              })
-            }),
-          { ...input, abortSignal: signal },
-          this.auth.maxRetries
-        );
-
-        return (async function* () {
-          try {
-            yield* streamResponses(response);
-          } finally {
-            await response.body?.cancel().catch(() => {});
-            cleanup();
-          }
-        })();
+        // The transport owns the lifetime of its own timeout.
+        cleanup();
+        return await this.responses(resolvedModel).stream(input);
       }
+
 
       const response = await sendAzure(
         async () =>
@@ -1893,7 +1330,7 @@ class AzureOpenAIGroundedLanguageModel implements GroundedLanguageModel {
             body: JSON.stringify({
               ...input.providerOptions,
               model: this.modelId,
-              input: toResponsesInput(input.messages),
+              input: azureResponsesInput(this.modelId, input.messages),
               tools: [{ type: "web_search_preview" }],
               temperature: input.temperature,
               max_output_tokens: input.maxTokens
@@ -1905,7 +1342,7 @@ class AzureOpenAIGroundedLanguageModel implements GroundedLanguageModel {
 
       const json = await parseJson(response);
       return {
-        text: json.output_text ?? "",
+        text: azureResponsesText(json),
         sources: extractSources(json),
         usage: azureUsage(json.usage),
         finishReason: normalizeFinishReason(json.status),
@@ -2285,58 +1722,67 @@ export const azureOpenAIComputerUseTool = (config: AzureOpenAIComputerUseToolCon
 const runAzureOpenAIShellCommand = async (
   input: AzureOpenAIShellToolInput,
   config: AzureOpenAIShellToolConfig
-): Promise<AzureOpenAIShellToolOutput> => {
+): Promise<AzureOpenAIShellToolOutput | { output: AzureOpenAIShellToolOutput[] }> => {
   if (config.execute) {
     return config.execute(input);
   }
 
-  const command = input.command ?? input.action?.command;
-  if (!command) {
+  const single = input.command ?? input.action?.command;
+  const commands = input.action?.commands?.length ? input.action.commands : single ? [single] : [];
+  if (!commands.length) {
     throw new Error("Azure OpenAI shell tool did not provide a command.");
   }
 
   const { exec } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const execAsync = promisify(exec);
-  const maxBuffer = Math.max(1024, config.maxOutputLength ?? input.maxOutputLength ?? input.max_output_length ?? input.action?.maxOutputLength ?? input.action?.max_output_length ?? 20000);
+  const requested = input.maxOutputLength ?? input.max_output_length ?? input.action?.maxOutputLength ?? input.action?.max_output_length ?? undefined;
+  const maxBuffer = Math.max(1024, config.maxOutputLength ?? requested ?? 20000);
+  // The output item must repeat the limit of the call.
+  const limit = requested !== undefined ? { maxOutputLength: requested } : {};
+  const timeout = config.timeoutMs ?? input.action?.timeout_ms ?? undefined;
   const cwd = config.rootDir
     ? await assertAzureOpenAIToolPathInsideRoot(config.rootDir, config.cwd ?? ".", "shell cwd")
     : config.cwd;
 
-  try {
-    const result = await execAsync(command, {
-      cwd,
-      timeout: config.timeoutMs,
-      maxBuffer
-    });
-    return {
-      stdout: result.stdout,
-      stderr: result.stderr,
-      outcome: {
-        type: "exit",
-        exitCode: 0
-      },
-      maxOutputLength: maxBuffer
-    };
-  } catch (error) {
-    const err = error as {
-      stdout?: string;
-      stderr?: string;
-      code?: number;
-      signal?: string;
-      killed?: boolean;
-      message?: string;
-    };
-    return {
-      stdout: err.stdout ?? "",
-      stderr: err.stderr ?? err.message ?? "",
-      outcome: {
-        type: err.killed || err.signal === "SIGTERM" ? "timeout" : "exit",
-        exitCode: typeof err.code === "number" ? err.code : 1
-      },
-      maxOutputLength: maxBuffer
-    };
+  const output: AzureOpenAIShellToolOutput[] = [];
+  for (const command of commands) {
+    try {
+      const result = await execAsync(command, {
+        cwd,
+        timeout,
+        maxBuffer
+      });
+      output.push({
+        stdout: result.stdout,
+        stderr: result.stderr,
+        outcome: {
+          type: "exit",
+          exitCode: 0
+        },
+        ...limit
+      });
+    } catch (error) {
+      const err = error as {
+        stdout?: string;
+        stderr?: string;
+        code?: number;
+        signal?: string;
+        killed?: boolean;
+        message?: string;
+      };
+      output.push({
+        stdout: err.stdout ?? "",
+        stderr: err.stderr ?? err.message ?? "",
+        outcome: {
+          type: err.killed || err.signal === "SIGTERM" ? "timeout" : "exit",
+          exitCode: typeof err.code === "number" ? err.code : 1
+        },
+        ...limit
+      });
+    }
   }
+  return output.length === 1 ? output[0]! : { output };
 };
 
 export const azureOpenAIShellTool = (
@@ -2347,14 +1793,16 @@ export const azureOpenAIShellTool = (
   requiresApproval: true,
   metadata: {
     [azureOpenAIResponsesToolMetadataKey]: "shell",
-    "azure-openai.responses_tool_config": {}
+    "azure-openai.responses_tool_config": { environment: { type: "local" } }
   },
   schema: z.object({
     command: z.string().optional(),
     action: z
       .object({
         command: z.string().optional(),
-        max_output_length: z.number().optional(),
+        commands: z.array(z.string()).optional(),
+        timeout_ms: z.number().nullable().optional(),
+        max_output_length: z.number().nullable().optional(),
         maxOutputLength: z.number().optional()
       })
       .passthrough()

@@ -18,18 +18,9 @@ import {
 import { capabilities, isOpenAIGpt6CyberModel, isOpenAIGpt63AstraModel, speechCapabilities, transcriptionCapabilities } from "./capabilities.js";
 import { jsonHeaders, parseJson } from "./http.js";
 import { openAIWireVoice, type OpenAIVoice } from "./voice.js";
+import { toUint8Array } from "./transport/shared.js";
 
-export const toUint8Array = (data: AudioInput["data"]) => {
-  if (data instanceof Uint8Array) {
-    return data;
-  }
-
-  if (data instanceof ArrayBuffer) {
-    return new Uint8Array(data);
-  }
-
-  return Uint8Array.from(Buffer.from(data, "base64"));
-};
+export { toUint8Array };
 
 const setAudioFile = (form: FormData, audio: AudioInput) => {
   const bytes = toUint8Array(audio.data);

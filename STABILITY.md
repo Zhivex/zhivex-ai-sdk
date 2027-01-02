@@ -227,3 +227,13 @@ an `experimental` prefix and are excluded from stable provider and SDK roots.
 They reuse the stable Core realtime session/delegation contracts; this does not
 promote the new transport or certify live-provider/browser behavior. See the
 [Live WebRTC scope and evidence](./docs/OPENAI_LIVE.md#experimental-browser-webrtc).
+
+## Protocol transport entrypoints
+
+`@zhivex-ai/openai/transport` is Beta. `createResponsesModel`,
+`encodeResponsesInput`, `createOpenAIChatCompletionsModel` and
+`requiresResponsesAPI` let other adapters
+reuse the Responses and Chat Completions wire mapping. The host supplies
+authentication, the endpoint, retries, capabilities and model policy. These
+helpers are excluded from the provider and SDK roots, and their options may
+change between minor releases.

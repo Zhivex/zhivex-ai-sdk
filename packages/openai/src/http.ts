@@ -6,14 +6,7 @@ export const jsonHeaders = (apiKey: string) => ({
 });
 
 const OPENAI_JSON_RESPONSE_MAX_BYTES = 128 * 1024 * 1024;
-export const RESERVED_REQUEST_HEADERS = new Set([
-  "authorization",
-  "content-type",
-  "content-length",
-  "host",
-  "connection",
-  "transfer-encoding"
-]);
+export { RESERVED_HEADERS as RESERVED_REQUEST_HEADERS } from "./transport/context.js";
 
 export const parseJson = async (
   response: Response,

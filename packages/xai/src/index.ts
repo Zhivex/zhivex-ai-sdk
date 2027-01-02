@@ -11,6 +11,8 @@ import {
   normalizeMessages,
   readErrorBodyWithLimit,
   readJsonWithLimit,
+  withManualRedirect,
+  withResponseRetry,
   withRetry,
   withTimeoutSignal,
   type CallableProviderAdapter,
@@ -27,16 +29,20 @@ import {
   type LanguageModel,
   type ModelCapabilities,
   type ModelGenerateInput,
-  type ModelMessage,
   type SpeechModel,
   type StreamEvent,
   type TranscriptionModel,
-  type ToolSet,
   type UploadedFile,
   type VideoGenerationModel
 } from "@zhivex-ai/core/provider";
 
-import { createOpenAI } from "@zhivex-ai/openai";
+import {
+  createOpenAIChatCompletionsModel,
+  createResponsesModel,
+  requiresResponsesAPI,
+  type TransportPolicy,
+  type TransportSend
+} from "@zhivex-ai/openai/transport";
 
 import {
   createXAIMedia,
@@ -218,37 +224,31 @@ const parseJson = async (response: Response) => {
   });
 };
 
-const remapHTTPError = (error: unknown): never => {
-  if (error instanceof ProviderHTTPError) {
-    throw new ProviderHTTPError(`xAI request failed with status ${error.status}.`, error.status, {
-      cause: error,
-      responseBody: error.responseBody,
-      retryAfterMs: error.retryAfterMs
-    });
+const warnings = new Set<string>();
+
+const transportPolicy: TransportPolicy = {
+  providerLabel: "xAI",
+  // Hosted tools and history tagged for OpenAI have always been accepted here.
+  acceptedHostedToolProviders: ["openai"],
+  acceptedHistoryProviders: ["openai"],
+  onWarning: (message) => {
+    if (warnings.has(message)) return;
+    warnings.add(message);
+    console.warn(message);
   }
-  throw error;
 };
 
-const remapMessageProvider = (message: ModelMessage, from: string, to: string): ModelMessage => ({
-  ...message,
-  parts: message.parts.map((part) =>
-    part.type === "provider-data" && part.provider === from
-      ? { ...part, provider: to }
-      : part
-  )
-});
-
-const remapToolsForOpenAITransport = (tools: ToolSet | undefined): ToolSet | undefined =>
-  tools
-    ? Object.fromEntries(
-        Object.entries(tools).map(([name, definition]) => [
-          name,
-          isHostedToolDefinition(definition) && definition.provider === "xai"
-            ? { ...definition, provider: "openai" }
-            : definition
-        ])
-      )
-    : undefined;
+const createSender = (url: string, apiKey: string, fetcher: typeof globalThis.fetch): TransportSend =>
+  ({ body, signal, headers, retry }) => withResponseRetry(
+    () => fetcher(url, {
+      method: "POST",
+      headers: { ...jsonHeaders(apiKey), ...headers },
+      signal,
+      body: JSON.stringify(body)
+    }),
+    retry,
+    "xAI"
+  );
 
 const isUsRegionalEndpoint = (baseURL: string) => {
   try {
@@ -361,68 +361,47 @@ const resolveTransportOptions = (
   };
 };
 
-const prepareTransportInput = (
-  input: ModelGenerateInput<XAILanguageModelOptions>,
-  defaultHeaders: Record<string, string>
-): ModelGenerateInput => ({
-  ...input,
-  messages: input.messages.map((message) => remapMessageProvider(message, "xai", "openai")),
-  tools: remapToolsForOpenAITransport(input.tools),
-  providerOptions: resolveTransportOptions(input.providerOptions, defaultHeaders)
-});
-
-const remapGenerateResult = (result: GenerateResult): GenerateResult => ({
-  ...result,
-  ...(result.message ? { message: remapMessageProvider(result.message, "openai", "xai") } : {}),
-  ...(result.messages
-    ? { messages: result.messages.map((message) => remapMessageProvider(message, "openai", "xai")) }
-    : {})
-});
-
 class XAILanguageModel implements LanguageModel<XAILanguageModelOptions> {
   readonly provider = "xai";
   readonly capabilities: ModelCapabilities;
 
   constructor(
     readonly modelId: string,
-    private readonly delegate: LanguageModel,
+    private readonly apiKey: string,
+    private readonly fetcher: typeof globalThis.fetch,
     private readonly defaultHeaders: Record<string, string>,
     private readonly baseURL: string
   ) {
     this.capabilities = modelCapabilities(modelId);
   }
 
-  async generate(input: ModelGenerateInput<XAILanguageModelOptions>): Promise<GenerateResult> {
+  private route(input: ModelGenerateInput<XAILanguageModelOptions>) {
     validateXAIInput(this.modelId, input, this.baseURL);
-    try {
-      return remapGenerateResult(await this.delegate.generate(prepareTransportInput(input, this.defaultHeaders)));
-    } catch (error) {
-      return remapHTTPError(error);
-    }
+    const providerOptions: Record<string, unknown> = resolveTransportOptions(input.providerOptions, this.defaultHeaders);
+    const request: ModelGenerateInput = { ...input, providerOptions };
+    const config = (path: string) => ({
+      provider: this.provider,
+      modelId: this.modelId,
+      capabilities: this.capabilities,
+      send: createSender(`${this.baseURL}/${path}`, this.apiKey, this.fetcher),
+      policy: transportPolicy
+    });
+    const { apiMode } = providerOptions;
+    const useResponses = apiMode === "responses" || (apiMode !== "chat" && requiresResponsesAPI(request));
+    const transport = useResponses
+      ? createResponsesModel(config("responses"))
+      : createOpenAIChatCompletionsModel(config("chat/completions"));
+    return { transport, request };
+  }
+
+  async generate(input: ModelGenerateInput<XAILanguageModelOptions>): Promise<GenerateResult> {
+    const { transport, request } = this.route(input);
+    return transport.generate(request);
   }
 
   async stream(input: ModelGenerateInput<XAILanguageModelOptions>): Promise<AsyncIterable<StreamEvent>> {
-    validateXAIInput(this.modelId, input, this.baseURL);
-    if (!this.delegate.stream) {
-      throw new UnsupportedFeatureError('Provider "xai" transport does not support streaming.');
-    }
-
-    let stream: AsyncIterable<StreamEvent>;
-    try {
-      stream = await this.delegate.stream(prepareTransportInput(input, this.defaultHeaders));
-    } catch (error) {
-      return remapHTTPError(error);
-    }
-
-    return (async function* () {
-      for await (const event of stream) {
-        if (event.type === "provider-data" && event.provider === "openai") {
-          yield { ...event, provider: "xai" } satisfies StreamEvent;
-        } else {
-          yield event;
-        }
-      }
-    })();
+    const { transport, request } = this.route(input);
+    return transport.stream(request);
   }
 }
 
@@ -707,13 +686,10 @@ export const createXAI = (
     )
   );
   const useGlobalDefault = options.baseURL === undefined && options.region !== "us";
+  const languageFetcher = withManualRedirect(fetcher);
   const languageModel = (modelId: string) => {
     const endpoint = useGlobalDefault && isGrok5Beta(modelId) ? "https://api.grok.com/v1" : baseURL;
-    return new XAILanguageModel(modelId, createOpenAI({
-      apiKey, baseURL: endpoint, fetch: fetcher, allowUnsafeEndpoints: options.allowUnsafeEndpoints,
-      // This delegate implements the wire protocol; xAI owns model feature policy.
-      modelCapabilities: { [modelId]: modelCapabilities(modelId) },
-    }).languageModel(modelId), defaultHeaders, endpoint);
+    return new XAILanguageModel(modelId, apiKey, languageFetcher, defaultHeaders, endpoint);
   };
   const media = createXAIMedia({ apiKey, baseURL, fetcher, responseLimits: options.responseLimits });
 
