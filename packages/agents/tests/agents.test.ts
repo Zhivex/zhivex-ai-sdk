@@ -7,6 +7,7 @@ import * as ops from "../src/ops.js";
 import * as realtime from "../src/realtime.js";
 import * as testing from "../src/testing.js";
 import { getApiStability, type ApiStabilityLevel } from "../../core/src/api-stability.js";
+import * as core from "../../core/src/index.js";
 
 const sortedKeys = (value: object) => Object.keys(value).sort();
 const expectStability = (value: object, stability: ApiStabilityLevel) => {
@@ -24,6 +25,7 @@ describe("agents package public surface", () => {
       "UnsupportedFeatureError",
       "GuardrailTriggeredError",
       "ToolNotRegisteredError",
+      "IndeterminateToolExecutionError",
       "ProviderHTTPError",
       "ProviderToolCallError",
       "ParseError",
@@ -107,6 +109,21 @@ describe("agents package public surface", () => {
     expect("createMockLanguageModel" in agents).toBe(false);
     expectStability(realtime, "stable");
     expectStability(testing, "stable");
+  });
+
+  it("re-exports indeterminate outcomes, store capabilities, and approval queue codes", async () => {
+    expect(agents.IndeterminateToolExecutionError).toBe(core.IndeterminateToolExecutionError);
+    expect(new agents.IndeterminateToolExecutionError()).toMatchObject({ outcome: "unknown", effectsPossible: true, retryable: false });
+
+    const capabilities: ops.AgentRunStoreCapabilities | undefined = ops.createInMemoryAgentRunStore().capabilities;
+    expect(capabilities).toMatchObject({ durable: false });
+
+    expect(controlPlane.getAgentApprovalQueueErrorCode).toBe(core.getAgentApprovalQueueErrorCode);
+    expect(beta.getAgentApprovalQueueErrorCode).toBe(core.getAgentApprovalQueueErrorCode);
+    const plane = controlPlane.createAgentControlPlane({ agent: agents.createAgent({ model: testing.createMockLanguageModel() }) });
+    const failure = await plane.resumeApproval({ queueItem: null as never, approvalToken: "t", approve: true }).catch((error) => error);
+    const code: controlPlane.AgentApprovalQueueErrorCode | undefined = controlPlane.getAgentApprovalQueueErrorCode(failure);
+    expect(code).toBe("APPROVAL_QUEUE_ITEM_INVALID");
   });
 
   it("does not expose broad non-agent or obsolete standalone helpers", () => {

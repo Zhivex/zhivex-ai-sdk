@@ -1,20 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { projectAgentTaskOutcome } from "./agent/checkpoint.js";
 import { isDeepStrictEqual } from "./deep-equal.js";
 import { ConflictError, ValidationError } from "./errors.js";
 import { normalizeAgentRunState } from "./agent-state.js";
-import type { AgentRunState, AgentRunStore, AgentTaskOutcome, AgentToolCallJournalEntry, AgentToolReconciliationEvidence } from "./types.js";
+import type { AgentRunState, AgentRunStore, AgentToolCallJournalEntry, AgentToolReconciliationEvidence } from "./types.js";
 
 /** Technical completion is not proof of business success; pending effects always take precedence. */
 export async function refreshAgentTaskOutcome(state: AgentRunState, store?: AgentRunStore): Promise<void> {
-  const entries = await store?.listToolCalls?.(state.runId, state.scope);
-  const operations = entries?.filter(entry => entry.status === "running" || entry.status === "pending" || (entry.reconciliation !== undefined && !state.reconciliations?.some(record => isDeepStrictEqual(record, entry.reconciliation)))).map(entry => ({
-    toolCallId: entry.toolCallId, toolName: entry.toolName, idempotencyKey: entry.idempotencyKey,
-    diagnosticCode: "INDETERMINATE_TOOL_EXECUTION" as const
-  })) ?? state.taskOutcome?.operations ?? [];
-  const status: AgentTaskOutcome["status"] = operations.length ? "needs_reconciliation"
-    : state.status === "completed" ? state.approvalHistory?.some(item => !item.approve) ? "denied" : "resolved"
-    : ["failed", "cancelled", "timed_out"].includes(state.status) ? "failed" : "in_progress";
-  state.taskOutcome = { status, operations };
+  state.taskOutcome = await projectAgentTaskOutcome(state, store);
 }
 
 export interface ReconcileAgentToolExecutionOptions {

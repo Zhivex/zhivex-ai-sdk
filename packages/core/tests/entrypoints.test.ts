@@ -392,6 +392,12 @@ describe("facade dependency policies", () => {
     expect(dependencies.has(path.join(sourceRoot, "index.ts"))).toBe(false);
   });
 
+  it("shares agent runtime primitives with live agents without loading Node built-ins or generation", async () => {
+    const names = [...await collectRuntimeDependencies("realtime-entry.ts")].map((file) => path.relative(sourceRoot, file));
+    expect(names).toEqual(expect.arrayContaining(["agent/journal.ts", "agent/checkpoint.ts", "agent/shared.ts"]));
+    expect(names).not.toContain("generate-text.ts");
+  });
+
   it.each(["evals-entry.ts", "realtime-entry.ts", "testing.ts", path.resolve(sourceRoot, "../../gateway/src/index.ts")])(
     "%s does not load persistence backends", async (entry) => {
       const dependencies = await collectRuntimeDependencies(entry, ["node:fs", "node:path"]);

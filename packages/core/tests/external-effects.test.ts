@@ -155,12 +155,20 @@ describe("failures after a journaled tool returned", () => {
       .rejects.toMatchObject(unknownOutcome);
     expect(live.sent).toEqual([]);
     expect(await store.listToolCalls!("run")).toMatchObject([{ status: "running" }]);
-    expect(await store.load("run")).toMatchObject({ status: "failed", error: indeterminate });
+    expect(await store.load("run")).toMatchObject({ status: "failed", error: indeterminate, taskOutcome: { status: "needs_reconciliation" } });
+  });
 
-    const lostAck = failingJournal("lost-ack");
-    const replay = liveModel();
-    await streamLiveAgent({ model: replay.model, store: lostAck, tools: { pay: payTool() } }, { runId: "run", prompt: "go" }).collect().catch(() => undefined);
-    expect(replay.sent).toMatchObject([{ isError: true, error: { message: "acknowledgement lost" } }]);
+  it.each([false, true])("applies lost acknowledgement and missing output rules to live agents (externalEffects=%s)", async externalEffects => {
+    const run = async (store: AgentRunStore, execute: () => never) => {
+      const live = liveModel();
+      await streamLiveAgent({ model: live.model, store, tools: { pay: payTool({ externalEffects, execute }) } }, { runId: "run", prompt: "go" })
+        .collect().catch(() => undefined);
+      return live.sent;
+    };
+    expect(await run(failingJournal("lost-ack"), () => ({ paid: true }) as never)).toMatchObject([{ isError: false, output: { paid: true } }]);
+    const store = createInMemoryAgentRunStore();
+    expect(await run(store, () => undefined as never)).toMatchObject([{ isError: false, output: null }]);
+    expect(await store.listToolCalls!("run")).toMatchObject([{ status: "completed", output: null }]);
   });
 });
 

@@ -439,8 +439,9 @@ export interface ToolDefinition<
    * `effectsPossible: true`, `retryable: false`) and leaves any journal entry
    * open for reconciliation. `execute` can report the same outcome by throwing
    * an `Error` with those three fields; other errors it throws before an
-   * interruption remain ordinary tool failures. Live agents keep their usual cancellation
-   * behavior, which also leaves the journal entry open.
+   * interruption remain ordinary tool failures. Live agents record a cancellation
+   * in `state.error` and `state.taskOutcome`, keep their usual cancellation
+   * behavior, and leave the journal entry open.
    *
    * `metadata["openai.responses_tool_type"] = "computer"` is a legacy alias.
    */
