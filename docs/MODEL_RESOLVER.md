@@ -143,6 +143,18 @@ To roll back, replace `resolver.model(identifier)` with the matching direct
 factory call. No stored global registry or resolver-specific runtime state must
 be migrated.
 
+## Process registry
+
+`generateText()`, `streamText()`, `generateObject()`, and `streamObject()` accept
+a `"provider/model"` string directly. Pass a resolver as `modelResolver` to keep
+resolution instance-local. Without one, the call uses providers registered with
+`registerModelProvider()` or `openaiCompatible({ register: true })`.
+
+The registry is shared by the process and does not consult a catalog.
+Registering the same name again replaces the earlier provider. Prefer
+`modelResolver` in libraries and multi-tenant services, and call
+`clearRegisteredModelProviders()` between tests that use the registry.
+
 See [ADR 0001](./adr/0001-explicit-model-resolver.md) for the design boundary
 and [Model Catalog Contract](./MODEL_CATALOG.md) for catalog ownership and
 snapshot rules.

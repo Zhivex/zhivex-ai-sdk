@@ -1,3 +1,5 @@
+import { toolInputJsonSchema } from "./json-schema.js";
+import { isAdaptedSchema, isPendingParse, parseSchema } from "./standard-schema.js";
 import { randomUUID } from "node:crypto"; // Node 18 has no global Web Crypto.
 import { toJSONSchema, z, type ZodTypeAny } from "zod";
 
@@ -310,7 +312,7 @@ const byteLength = (value: string): number => new TextEncoder().encode(value).by
 const inputSchemaFor = (schema: ZodTypeAny): Record<string, unknown> => {
   let json: unknown;
   try {
-    json = toJSONSchema(schema);
+    json = isAdaptedSchema(schema) ? toolInputJsonSchema(schema) : toJSONSchema(schema);
   } catch {
     throw new McpServerError("PROTOCOL_ERROR", "MCP tool schema could not be converted to JSON Schema.");
   }
@@ -437,6 +439,15 @@ const executionContext = (
   model: placeholderModel
 });
 
+const parseToolArguments = async (schema: ZodTypeAny, args: unknown) => {
+  try {
+    const parsing = parseSchema(schema, args);
+    return isPendingParse(parsing) ? await parsing : parsing;
+  } catch {
+    return undefined;
+  }
+};
+
 const parseArguments = (schema: ZodTypeAny, args: unknown) => {
   try {
     return schema.safeParse(args);
@@ -450,7 +461,7 @@ const executeTool = async (
   args: Record<string, unknown>,
   call: CallContext
 ): Promise<ToolPayload> => {
-  const parsed = parseArguments(definition.schema, args);
+  const parsed = await parseToolArguments(definition.schema, args);
   if (!parsed?.success) {
     return toolError("VALIDATION_ERROR", `Tool "${definition.name}" rejected its arguments.`, parsed ? {
       issues: parsed.error.issues.slice(0, 20).map((issue: { code: string; path: ReadonlyArray<PropertyKey> }) => ({

@@ -1,8 +1,11 @@
 import { validateInputParts } from "./call-capabilities.js";
 import { ValidationError } from "./errors.js";
-import type { ZodTypeAny } from "zod";
-import { isJsonSchema, type JsonSchemaType } from "./json-schema.js";
+import type { z, ZodTypeAny } from "zod";
+import type { JsonSchemaType } from "./json-schema.js";
+import { adaptStandardSchema, isStandardSchema } from "./standard-schema.js";
 import type {
+  InferStandardSchemaOutput,
+  StandardSchemaV1,
   AgentCapabilities,
   AgentSupportTier,
   AnyToolDefinition,
@@ -87,7 +90,7 @@ export const serializeJsonValue = (value: unknown): JsonValue => JSON.parse(JSON
 
 type ToolSchemaInput = ZodTypeAny | JsonSchemaType;
 
-const resolveToolSchema = (schema: unknown, inputSchema: unknown): ToolSchemaInput => {
+const resolveToolSchema = (schema: unknown, inputSchema: unknown, jsonSchema?: Record<string, unknown>): ToolSchemaInput => {
   if (schema !== undefined && inputSchema !== undefined && schema !== inputSchema) {
     throw new ValidationError("Pass schema or inputSchema, not two different values.");
   }
@@ -95,8 +98,12 @@ const resolveToolSchema = (schema: unknown, inputSchema: unknown): ToolSchemaInp
   if (resolved === undefined) {
     throw new ValidationError("tool requires schema or inputSchema.");
   }
+  if (isStandardSchema(resolved)) return adaptStandardSchema(resolved, jsonSchema);
   return resolved as ToolSchemaInput;
 };
+
+/** Carries the validated input type through `ToolDefinition`, which is constrained to Zod. */
+type StandardToolSchema<TSchema> = z.ZodType<InferStandardSchemaOutput<TSchema>>;
 
 export function tool<
   TSchema extends ZodTypeAny,
@@ -105,32 +112,52 @@ export function tool<
 >(
   definition: ToolDefinition<NoInfer<TSchema>, TResult, TContext> & { schema: TSchema }
 ): ToolDefinition<TSchema, TResult, TContext>;
+export function tool<
+  TSchema extends StandardSchemaV1<any, any>,
+  TResult extends JsonValue = JsonValue,
+  TContext = unknown
+>(
+  definition: Omit<ToolDefinition<StandardToolSchema<TSchema>, TResult, TContext>, "schema"> & {
+    schema: TSchema;
+    /** JSON Schema sent to the model. Required when the schema does not implement Standard JSON Schema. */
+    jsonSchema?: Record<string, unknown>;
+  }
+): ToolDefinition<StandardToolSchema<TSchema>, TResult, TContext>;
 export function tool<TResult extends JsonValue = JsonValue, TContext = unknown>(
   definition: Omit<ToolDefinition<any, TResult, TContext>, "schema"> & {
     schema?: ToolSchemaInput;
+    /** @deprecated Use `schema` instead. `dynamicTool()` keeps `inputSchema`. */
     inputSchema?: ToolSchemaInput;
   }
 ): ToolDefinition<any, TResult, TContext>;
 export function tool(definition: {
   name: string;
-  schema?: ToolSchemaInput;
+  schema?: ToolSchemaInput | StandardSchemaV1<any, any>;
   inputSchema?: ToolSchemaInput;
+  jsonSchema?: Record<string, unknown>;
   [key: string]: any;
 }): ToolDefinition<any, any, any> {
-  const schema = resolveToolSchema(definition.schema, definition.inputSchema);
+  const schema = resolveToolSchema(definition.schema, definition.inputSchema, definition.jsonSchema);
+  if (isStandardSchema(definition.schema ?? definition.inputSchema)) {
+    const { jsonSchema: _jsonSchema, inputSchema: _inputSchema, ...rest } = definition;
+    return { ...rest, schema } as ToolDefinition<any, any, any>;
+  }
   return { ...definition, schema } as ToolDefinition<any, any, any>;
 }
 
-/** Tool whose input type is unknown until the model call. `inputSchema` may be Zod or `jsonSchema()`. */
+/** Tool whose input type is unknown until the model call. `inputSchema` may be Zod, a Standard Schema, or `jsonSchema()`. */
 export const dynamicTool = <TResult extends JsonValue = JsonValue, TContext = unknown>(
   definition: Omit<ToolDefinition<any, TResult, TContext>, "schema" | "execute"> & {
-    inputSchema: ToolSchemaInput;
+    inputSchema: ToolSchemaInput | StandardSchemaV1<any, any>;
+    /** JSON Schema sent to the model. Required when a Standard Schema does not implement Standard JSON Schema. */
+    jsonSchema?: Record<string, unknown>;
     execute: (input: unknown, context?: ToolExecutionContext<TContext>) => Promise<TResult> | TResult;
   }
 ): ToolDefinition<any, TResult, TContext> => {
   const defined = tool({
     ...definition,
-    schema: definition.inputSchema,
+    schema: definition.inputSchema as ToolSchemaInput,
+    inputSchema: definition.inputSchema as ToolSchemaInput,
     execute: definition.execute
   });
   return {

@@ -1,3 +1,4 @@
+import { isPendingParse, parseSchema } from "./standard-schema.js";
 import { BoundedReplayBroadcast } from "./bounded-broadcast.js";
 import { ConflictError, GuardrailTriggeredError, ValidationError } from "./errors.js";
 import { AGENT_RUN_STATE_SCHEMA_VERSION, normalizeAgentRunState } from "./agent-state.js";
@@ -904,7 +905,8 @@ export const streamLiveAgent = <TModel extends RealtimeModel>(
               continue;
             }
 
-            const parsed = definition.schema.safeParse(event.toolCall.input);
+            const parsing = parseSchema(definition.schema, event.toolCall.input);
+            const parsed = isPendingParse(parsing) ? await parsing : parsing;
             // Availability predicates require valid input, so these tools stay strict as in `runAgent()`.
             if (!parsed.success && definition.isEnabled) {
               throw new ValidationError(`Invalid input for tool "${event.toolCall.name}": ${parsed.error.message}`);

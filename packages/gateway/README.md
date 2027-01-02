@@ -89,7 +89,7 @@ const response = await gateway.generate({
   redaction: { includeEmails: true },
   toolApprovalPolicy: ({ toolCall }) => toolCall.name !== "refund",
   stopWhen: stepCountIs(3),
-  prepareStep: ({ stepNumber }) => (stepNumber > 1 ? { toolChoice: "none" } : undefined),
+  prepareStep: ({ step }) => (step > 2 ? { toolChoice: "none" } : undefined),
   output: ticketOutput // Output.object({ schema }) from @zhivex-ai/core
 });
 console.log(response.output);

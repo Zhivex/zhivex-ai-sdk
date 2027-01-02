@@ -1,20 +1,24 @@
 import { callModel } from "./call-capabilities.js";
-import type { ZodTypeAny } from "zod";
+import type { z, ZodTypeAny } from "zod";
 
 import { BoundedReplayBroadcast } from "./bounded-broadcast.js";
 import { ParseError, UnsupportedFeatureError, ValidationError } from "./errors.js";
 import { createTextMessage } from "./messages.js";
 import { generateText, streamText } from "./generate-text.js";
 import { resolveLanguageModel } from "./model-registry.js";
+import { adaptStandardSchema, isPendingParse, isStandardSchema, mapParsed, parseSchema } from "./standard-schema.js";
 import { createStructuredOutputPrompt } from "./structured-output-prompt.js";
 import type {
   GenerateObjectOptions,
   GenerateObjectOutput,
   GenerateTextOptions,
   GenerateTextOutput,
+  InferStandardSchemaOutput,
   LanguageModel,
   ModelMessage,
   ObjectStreamEvent,
+  StandardGenerateObjectOptions,
+  StandardSchemaV1,
   StreamObjectResult,
   StructuredOutputMode
 } from "./types.js";
@@ -70,7 +74,7 @@ const withStructuredPrompt = <TSchema extends ZodTypeAny>(
 const parseObject = <TSchema extends ZodTypeAny>(
   result: GenerateTextOutput,
   schema: TSchema
-): GenerateObjectOutput<TSchema>["object"] => {
+): GenerateObjectOutput<TSchema>["object"] | Promise<GenerateObjectOutput<TSchema>["object"]> => {
   if (result.finishReason === "error") {
     throw new ValidationError(`Provider failed to produce structured output (${result.providerFinishReason ?? "error"}).`);
   }
@@ -82,12 +86,13 @@ const parseObject = <TSchema extends ZodTypeAny>(
     throw new ParseError("Model response is not valid JSON.", { cause: error });
   }
 
-  const parsed = schema.safeParse(parsedJson);
-  if (!parsed.success) {
-    throw new ValidationError(`Structured output validation failed: ${parsed.error.message}`);
-  }
+  return mapParsed(parseSchema(schema, parsedJson), (parsed): GenerateObjectOutput<TSchema>["object"] => {
+    if (!parsed.success) {
+      throw new ValidationError(`Structured output validation failed: ${parsed.error.message}`);
+    }
 
-  return parsed.data;
+    return parsed.data;
+  });
 };
 
 // Keep lexical repair state between deltas; completed prefixes need not be rescanned.
@@ -260,25 +265,49 @@ const withResolvedModel = <TSchema extends ZodTypeAny>(
   model: resolveLanguageModel(options.model, options.modelResolver)
 });
 
-export const generateObject = async <TSchema extends ZodTypeAny>(
+const withAdaptedSchema = <TSchema extends ZodTypeAny>(options: GenerateObjectOptions<TSchema>): GenerateObjectOptions<TSchema> => {
+  if (!isStandardSchema(options.schema)) return options;
+  const { jsonSchema, ...rest } = options as GenerateObjectOptions<TSchema> & { jsonSchema?: Record<string, unknown> };
+  return { ...rest, schema: adaptStandardSchema(options.schema, jsonSchema) as unknown as TSchema };
+};
+
+export function generateObject<TSchema extends ZodTypeAny>(
   options: GenerateObjectOptions<TSchema>
-): Promise<GenerateObjectOutput<TSchema>> => {
+): Promise<GenerateObjectOutput<TSchema>>;
+export function generateObject<TSchema extends StandardSchemaV1<any, any>>(
+  options: StandardGenerateObjectOptions<TSchema>
+): Promise<GenerateObjectOutput<z.ZodType<InferStandardSchemaOutput<TSchema>>>>;
+// Repeated so Parameters<> and ReturnType<> keep describing the Zod signature.
+export function generateObject<TSchema extends ZodTypeAny>(
+  options: GenerateObjectOptions<TSchema>
+): Promise<GenerateObjectOutput<TSchema>>;
+export async function generateObject<TSchema extends ZodTypeAny>(
+  input: GenerateObjectOptions<TSchema>
+): Promise<GenerateObjectOutput<TSchema>> {
+  const options = withAdaptedSchema(input);
   const { objectMode, request } = createObjectOptions(withResolvedModel(options));
   const textResult = await generateText(request);
-  const object = parseObject(textResult, options.schema);
+  const parsing = parseObject(textResult, options.schema);
+  const object = isPendingParse(parsing) ? await parsing : parsing;
 
   return {
     ...textResult,
     object,
     objectMode: objectMode(textResult)
   };
-};
+}
 
-export const streamObject = <TSchema extends ZodTypeAny>(options: GenerateObjectOptions<TSchema>): StreamObjectResult<TSchema> => {
-  const snapshotInterval = options.snapshotIntervalChars ?? 1;
+export function streamObject<TSchema extends ZodTypeAny>(options: GenerateObjectOptions<TSchema>): StreamObjectResult<TSchema>;
+export function streamObject<TSchema extends StandardSchemaV1<any, any>>(
+  options: StandardGenerateObjectOptions<TSchema>
+): StreamObjectResult<z.ZodType<InferStandardSchemaOutput<TSchema>>>;
+export function streamObject<TSchema extends ZodTypeAny>(options: GenerateObjectOptions<TSchema>): StreamObjectResult<TSchema>;
+export function streamObject<TSchema extends ZodTypeAny>(input: GenerateObjectOptions<TSchema>): StreamObjectResult<TSchema> {
+  const snapshotInterval = input.snapshotIntervalChars ?? 1;
   if (!Number.isSafeInteger(snapshotInterval) || snapshotInterval < 1) {
     throw new ValidationError('snapshotIntervalChars must be a positive safe integer.');
   }
+  const options = withAdaptedSchema(input);
   const { objectMode, request } = createObjectOptions(withResolvedModel(options));
   const streamResult = streamText(request);
 
@@ -328,7 +357,8 @@ export const streamObject = <TSchema extends ZodTypeAny>(options: GenerateObject
     if (pendingDelta) await publishSnapshot();
 
     const textResult = await streamResult.collect();
-    const object = parseObject(textResult, options.schema);
+    const parsing = parseObject(textResult, options.schema);
+    const object = isPendingParse(parsing) ? await parsing : parsing;
 
     await broadcast.publish({ type: "object-complete", object }, { terminal: true });
 
@@ -361,4 +391,4 @@ export const streamObject = <TSchema extends ZodTypeAny>(options: GenerateObject
     textStream: streamResult.textStream,
     collect: async () => finalResultPromise
   };
-};
+}

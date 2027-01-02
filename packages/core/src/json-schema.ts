@@ -115,3 +115,14 @@ export const jsonSchema = <T = unknown>(schema: Record<string, unknown>): JsonSc
 /** JSON Schema for a tool input, whether the caller used Zod or `jsonSchema()`. */
 export const toolInputJsonSchema = (schema: ZodTypeAny | JsonSchemaType): Record<string, unknown> =>
   isJsonSchema(schema) ? { ...schema.jsonSchema } : toJSONSchema(schema) as Record<string, unknown>;
+
+/** @internal Build a schema that `toolInputJsonSchema()` recognizes in any copy of core. */
+export const createBrandedSchema = <T>(
+  schema: Record<string, unknown>,
+  safeParse: (data: unknown) => JsonSchemaSuccess<T> | JsonSchemaFailure
+): JsonSchemaType<T> => {
+  const branded = { [JSON_SCHEMA]: true as const, jsonSchema: Object.freeze({ ...schema }) } as JsonSchemaType<T>;
+  // Hidden so cache keys describe the schema by its JSON form.
+  Object.defineProperty(branded, "safeParse", { value: safeParse });
+  return branded;
+};
