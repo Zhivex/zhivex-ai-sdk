@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import {
   ConfigurationError, ConflictError, createAgent, createInMemoryAgentRunStore, createTextMessage, generateText,
-  GuardrailTriggeredError, reconcileAgentToolExecution, runAgent, streamAgent, streamLiveAgent, streamText, tool,
+  GuardrailTriggeredError, IndeterminateToolExecutionError, reconcileAgentToolExecution, runAgent, streamAgent, streamLiveAgent, streamText, tool,
   type AgentRunStore, type LanguageModel, type RealtimeModel, type StreamEvent, type ToolDefinition, type ToolExecutionResult
 } from "../src/index.js";
 import { unknownToolExecution } from "../src/tool-execution-outcome.js";
@@ -13,7 +13,7 @@ const indeterminate = { diagnosticCode: "INDETERMINATE_TOOL_EXECUTION", effectsP
 const computerAlias = { "openai.responses_tool_type": "computer" };
 const call = { id: "call-1", name: "pay", input: { amount: 5 } };
 const never = () => new Promise<never>(() => {});
-const unserializable = () => undefined as never;
+const unserializable = () => ({ amount: 1n }) as never;
 
 const model = () => {
   let calls = 0;
@@ -116,12 +116,29 @@ describe("failures after a journaled tool returned", () => {
     expect(await store.listToolCalls!("run")).toMatchObject([{ status: "running" }]);
   });
 
-  it("keeps a persisted completion replayable after a lost acknowledgement", async () => {
+  it.each([false, true])("returns the persisted output after a lost acknowledgement (externalEffects=%s)", async externalEffects => {
     const store = failingJournal("lost-ack");
-    const agent = createAgent({ store, model: model(), maxSteps: 2, tools: { pay: payTool() } });
+    const onError = vi.fn(() => ({ paid: false }));
+    const agent = createAgent({ store, model: model(), maxSteps: 2, tools: { pay: payTool({ externalEffects, onError }) } });
     const result = await runAgent(agent, { runId: "run", prompt: "go" });
-    expect(result.toolResults).toMatchObject([{ isError: true, error: { message: "acknowledgement lost" } }]);
+    expect(result.toolResults).toMatchObject([{ isError: false, output: { paid: true } }]);
+    expect(onError).not.toHaveBeenCalled();
     expect(await store.listToolCalls!("run")).toMatchObject([{ status: "completed", output: { paid: true } }]);
+  });
+
+  it.each([false, true])("journals a missing output as null (externalEffects=%s)", async externalEffects => {
+    const store = createInMemoryAgentRunStore();
+    const agent = createAgent({ store, model: model(), maxSteps: 2, tools: { pay: payTool({ externalEffects, execute: () => undefined as never }) } });
+    const result = await runAgent(agent, { runId: "run", prompt: "go" });
+    expect(result.toolResults).toMatchObject([{ isError: false, output: null }]);
+    expect(await store.listToolCalls!("run")).toMatchObject([{ status: "completed", output: null }]);
+  });
+
+  it("keeps a rejected journal write indeterminate for tools with external effects", async () => {
+    const store = failingJournal();
+    const agent = createAgent({ store, model: model(), maxSteps: 2, tools: { pay: payTool({ externalEffects: true }) } });
+    await expect(runAgent(agent, { runId: "run", prompt: "go" })).rejects.toBeInstanceOf(IndeterminateToolExecutionError);
+    expect(await store.listToolCalls!("run")).toMatchObject([{ status: "running" }]);
   });
 
   it("still records errors thrown by the tool as failures", async () => {
@@ -194,9 +211,26 @@ describe("tools with external effects", () => {
   });
 
   it("keeps the OpenAI computer metadata as an alias that cannot be disabled", async () => {
-    const store = failingJournal("lost-ack");
-    const agent = createAgent({ store, model: model(), maxSteps: 2, tools: { pay: payTool({ externalEffects: false, metadata: computerAlias }) } });
+    const store = createInMemoryAgentRunStore();
+    const agent = createAgent({
+      store, model: model(), maxSteps: 2, toolExecution: { timeoutMs: 10 },
+      tools: { pay: payTool({ externalEffects: false, metadata: computerAlias, execute: never }) }
+    });
     await expect(runAgent(agent, { runId: "run", prompt: "go" })).rejects.toMatchObject(unknownOutcome);
+  });
+
+  it("accepts the public error class and plain errors with the same fields", async () => {
+    const cause = new Error("connection reset");
+    const typed = new IndeterminateToolExecutionError("Charge outcome unknown", { cause });
+    expect(typed).toMatchObject({ ...unknownOutcome, name: "IndeterminateToolExecutionError", message: "Charge outcome unknown", cause });
+    expect(new IndeterminateToolExecutionError().message).toContain("reconcile external effects");
+    for (const error of [typed, Object.assign(new Error("legacy"), unknownOutcome)]) {
+      const store = createInMemoryAgentRunStore();
+      const agent = createAgent({ store, model: model(), maxSteps: 2, tools: { pay: payTool({ execute: () => { throw error; } }) } });
+      await expect(runAgent(agent, { runId: "run", prompt: "go" })).rejects.toBe(error);
+      expect(await store.load("run")).toMatchObject({ error: indeterminate });
+      expect(await store.listToolCalls!("run")).toMatchObject([{ status: "running" }]);
+    }
   });
 
   it("does not grant native computer execution", async () => {

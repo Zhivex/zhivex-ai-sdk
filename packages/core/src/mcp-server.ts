@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto"; // Node 18 has no global Web Crypto.
 import { toJSONSchema, z, type ZodTypeAny } from "zod";
 
+import { childStateObserver } from "./agent/children.js";
 import { streamAgent } from "./agent/execution.js";
 import { isCallableToolDefinition, isHostedToolDefinition } from "./messages.js";
 import { createMergedAbortSignal } from "./runtime.js";
+import { hasExternalEffects, isUnknownToolExecution } from "./tool-execution-outcome.js";
 import type {
   AgentDefinition,
+  AgentRunState,
   AgentStreamEvent,
   JsonValue,
   LanguageModel,
@@ -324,6 +327,18 @@ const toolError = (code: string, message: string, extra?: Record<string, unknown
   structuredContent: { code, ...extra }
 });
 
+/** `createMcpToolSet` recognizes this shape and restores the unknown outcome on the client. */
+const indeterminate = (subject: string, extra?: Record<string, unknown>): ToolPayload =>
+  toolError("INDETERMINATE", `${subject} outcome is unknown. Reconcile external effects before retrying.`, {
+    outcome: "unknown",
+    effectsPossible: true,
+    retryable: false,
+    ...extra
+  });
+
+const needsReconciliation = (state: AgentRunState | undefined): boolean =>
+  state?.error?.diagnosticCode === "INDETERMINATE_TOOL_EXECUTION" || state?.taskOutcome?.status === "needs_reconciliation";
+
 const agentDefinitionOf = (agent: McpAgentTool["agent"]): AgentDefinition => {
   const candidate = agent as { toDefinition?: () => AgentDefinition };
   return typeof candidate.toDefinition === "function" ? candidate.toDefinition() : agent as AgentDefinition;
@@ -456,7 +471,11 @@ const executeTool = async (
     pending.catch(() => undefined);
     return withDeadline(call, () => pending);
   };
-  const failed = (error: unknown, started: boolean): ToolPayload => {
+  const externalEffects = hasExternalEffects(definition);
+  const unknownOutcome = () => indeterminate(`Tool "${definition.name}"`);
+  const failed = (error: unknown, started: boolean, returned = false): ToolPayload => {
+    if (isUnknownToolExecution(error)) return unknownOutcome();
+    if (started && externalEffects && (returned || call.signal.aborted)) return unknownOutcome();
     if (error instanceof McpServerError && error.code === "TIMEOUT") {
       return toolError(
         "TIMEOUT",
@@ -498,10 +517,15 @@ const executeTool = async (
   }
 
   let output: unknown;
+  let started = false;
   try {
-    output = await invoke(() => definition.execute(parsed.data, context));
+    output = await invoke(() => {
+      if (externalEffects) call.signal.throwIfAborted();
+      started = true;
+      return definition.execute(parsed.data, context);
+    });
   } catch (error) {
-    return failed(error, true);
+    return failed(error, externalEffects ? started : true);
   }
   try {
     for (const guardrail of definition.outputGuardrails ?? []) {
@@ -516,9 +540,10 @@ const executeTool = async (
       }
     }
   } catch (error) {
-    return failed(error, true);
+    return failed(error, true, true);
   }
-  return successPayload(output, call.maxResultBytes, `Tool "${definition.name}" result exceeded the byte limit.`);
+  const payload = successPayload(output, call.maxResultBytes, `Tool "${definition.name}" result exceeded the byte limit.`);
+  return externalEffects && payload.isError ? unknownOutcome() : payload;
 };
 
 const executeAgent = async (
@@ -567,8 +592,12 @@ const executeAgent = async (
   }
 
   let streamed: ReturnType<typeof streamAgent>;
+  let latest: AgentRunState | undefined;
   try {
-    const definition = agentDefinitionOf(entry.agent);
+    const definition = {
+      ...agentDefinitionOf(entry.agent),
+      [childStateObserver]: (state: AgentRunState) => { latest = state; }
+    };
     streamed = streamAgent(definition, {
       prompt: mapped.prompt,
       ...(mapped.system !== undefined ? { system: mapped.system } : {}),
@@ -587,6 +616,9 @@ const executeAgent = async (
   })();
   consume.catch(() => undefined);
   const failed = (error: unknown): ToolPayload => {
+    if (isUnknownToolExecution(error) || needsReconciliation(latest)) {
+      return indeterminate(`Agent "${name}"`, latest ? { runId: latest.runId } : undefined);
+    }
     if (error instanceof McpServerError && error.code === "TIMEOUT") {
       return toolError("TIMEOUT", `Agent "${name}" timed out. Reconcile the run before retrying.`);
     }
@@ -619,6 +651,9 @@ const executeAgent = async (
     });
   }
   if (output.status !== "completed") {
+    if (needsReconciliation(output.state)) {
+      return indeterminate(`Agent "${name}"`, { status: output.status, runId: output.state.runId });
+    }
     return toolError("AGENT_FAILED", `Agent "${name}" finished with status ${output.status}.`, {
       status: output.status,
       runId: output.state.runId

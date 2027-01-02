@@ -100,7 +100,9 @@ the host store. Store writes and clearing are serialized within an instance.
 
 `AUTH_REQUIRED`, `AUTH_EXPIRED` and `AUTH_REJECTED` are distinct from transport
 failures. A tool request with a lost, invalid or oversized response produces
-`INDETERMINATE`: reconcile the remote effect before retrying. An idempotency key
+`INDETERMINATE`: reconcile the remote effect before retrying. Tools from
+`createMcpToolSet` rethrow it as `IndeterminateToolExecutionError`, so agent runs
+stop for reconciliation. An idempotency key
 from the tool adapter does not imply MCP server deduplication. Authentication
 errors never trigger automatic tool replay. Error messages exclude remote bodies
 and bearer tokens; authorization challenge fields are untrusted metadata and

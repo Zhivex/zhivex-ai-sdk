@@ -4,6 +4,7 @@ import { ValidationError } from "./errors.js";
 import { isHostedToolDefinition, serializeJsonValue, tool } from "./messages.js";
 import { readBodyWithLimit } from "./response.js";
 import { withTimeoutSignal } from "./runtime.js";
+import { isAmbiguousHttpStatus, isUnknownToolExecution, unknownToolExecution } from "./tool-execution-outcome.js";
 import { isToolRegistry, toToolSet } from "./tool-registry.js";
 import type { AnyToolDefinition, JsonValue, ToolCollection, ToolDefinition, ToolRegistryLike, ToolSet } from "./types.js";
 
@@ -47,6 +48,13 @@ export interface HttpToolOptions<TSchema extends z.ZodTypeAny = z.ZodTypeAny> {
   idempotencyHeaderName?: string | false;
   mapResponse?: (response: Response, input: z.infer<TSchema>) => Promise<JsonValue> | JsonValue;
   metadata?: Record<string, JsonValue>;
+  /**
+   * Marks the tool as having external effects (see `ToolDefinition.externalEffects`).
+   * After the request is sent, a timeout, cancellation, transport failure, 408 or 5xx
+   * status, or a successful response that cannot be read or mapped is an unknown
+   * outcome. Other non-2xx statuses remain ordinary failures.
+   */
+  externalEffects?: boolean;
 }
 
 export interface ToolTestResult {
@@ -315,9 +323,11 @@ export const createHttpTool = <TSchema extends z.ZodTypeAny>(
   if (idempotencyHeaderName !== undefined && !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(idempotencyHeaderName)) {
     throw new ValidationError('The HTTP tool "idempotencyHeaderName" option must be a valid HTTP header name.');
   }
+  const externalEffects = options.externalEffects === true;
   const definition = tool({
     name: options.name,
     description: options.description,
+    ...(externalEffects ? { externalEffects: true } : {}),
     schema: options.schema,
     metadata: serializeJsonValue({
       ...(options.metadata ?? {}),
@@ -355,9 +365,17 @@ export const createHttpTool = <TSchema extends z.ZodTypeAny>(
         init.body = JSON.stringify(serializedInput);
       }
 
+      let effectsPossible = false;
       try {
+        if (externalEffects) {
+          // Surface invalid requests and earlier cancellation before anything is sent.
+          new Headers(init.headers);
+          timeout.signal.throwIfAborted();
+          effectsPossible = true;
+        }
         const response = await fetch(url, init);
         if (!response.ok) {
+          effectsPossible &&= isAmbiguousHttpStatus(response.status);
           throw new Error(`HTTP tool "${options.name}" failed with status ${response.status}.`);
         }
 
@@ -380,6 +398,9 @@ export const createHttpTool = <TSchema extends z.ZodTypeAny>(
             ? await options.mapResponse(boundedResponse, input as z.infer<TSchema>)
             : await jsonResponse(boundedResponse)
         );
+      } catch (error) {
+        if (effectsPossible && !isUnknownToolExecution(error)) throw unknownToolExecution(error);
+        throw error;
       } finally {
         timeout.cleanup();
       }

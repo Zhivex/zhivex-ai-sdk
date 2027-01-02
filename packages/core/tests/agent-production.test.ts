@@ -78,25 +78,14 @@ describe("production agent runtime", () => {
 
   it("recovers a checkpoint without repeating a completed side effect", async () => {
     const baseStore = createInMemoryAgentRunStore();
-    let failCompletionResponse = true;
-    const store: AgentRunStore = {
-      ...baseStore,
-      async completeToolExecution(entry, options) {
-        const completed = await baseStore.completeToolExecution!(entry, options);
-        if (failCompletionResponse) {
-          failCompletionResponse = false;
-          throw new Error("worker crashed after durable tool completion");
-        }
-        return completed;
-      }
-    };
+    let failAfterCompletion = true;
+    const store: AgentRunStore = baseStore;
     let modelCalls = 0;
     let sideEffects = 0;
     let receivedIdempotencyKey: string | undefined;
     const agent = createAgent({
       store,
       maxSteps: 2,
-      toolExecution: { stopOnError: true },
       model: model(async () => {
         modelCalls += 1;
         if (modelCalls === 1) {
@@ -120,6 +109,11 @@ describe("production agent runtime", () => {
       tools: {
         write_once: tool({
           name: "write_once",
+          outputGuardrails: [() => {
+            if (!failAfterCompletion) return;
+            failAfterCompletion = false;
+            return { triggered: true, reason: "worker crashed after durable tool completion" };
+          }],
           schema: z.object({ value: z.string() }),
           execute(_input, context) {
             sideEffects += 1;

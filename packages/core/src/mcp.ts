@@ -2,6 +2,13 @@ import { z } from "zod";
 
 import { ValidationError } from "./errors.js";
 import { serializeJsonValue, tool } from "./messages.js";
+import {
+  isToolDispatchReporter,
+  isUnknownToolExecution,
+  trackToolDispatch,
+  unknownToolExecution,
+  type ToolDispatchTracker
+} from "./tool-execution-outcome.js";
 import { createToolRegistry, type ToolRegistry } from "./tool-registry.js";
 import type { JsonValue, ToolApprovalMode, ToolSet } from "./types.js";
 
@@ -106,6 +113,14 @@ export interface McpToolSetOptions {
   callToolTimeoutMs?: number;
   abortSignal?: AbortSignal;
   approvalMode?: ToolApprovalMode;
+  /**
+   * Marks tools as having external effects (see `ToolDefinition.externalEffects`).
+   * Pass `true` for every tool or a list of original MCP tool names. For marked
+   * tools, a successful response that fails output validation is an unknown outcome.
+   * Indeterminate transport failures and interruptions after dispatch are reported
+   * as unknown outcomes for every MCP tool, independently of this option.
+   */
+  externalEffects?: boolean | string[];
 }
 
 type JsonSchemaObject = {
@@ -144,6 +159,16 @@ const mcpErrorMessage = (toolName: string, response: Record<string, JsonValue>):
   return detail
     ? `MCP tool "${toolName}" returned an error: ${detail}`
     : `MCP tool "${toolName}" returned an error response.`;
+};
+
+const hasIndeterminateCode = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && error.code === "INDETERMINATE";
+
+/** The result shape `@zhivex-ai/core/mcp-server` uses to report an unknown outcome. */
+const isIndeterminateResult = (response: Record<string, JsonValue>): boolean => {
+  const detail = response.structuredContent;
+  return isRecord(detail) && detail.code === "INDETERMINATE" && detail.outcome === "unknown" &&
+    detail.effectsPossible === true && detail.retryable === false;
 };
 
 const equalJsonValue = (left: unknown, right: JsonValue): boolean => {
@@ -323,9 +348,12 @@ const withMcpTimeout = async <T>(
     abortSignal?: AbortSignal;
     timeoutMs?: number;
     operation: string;
+    /** Receives the per-call signal before the operation starts. */
+    onSignal?: (signal: AbortSignal) => void;
   }
 ): Promise<T> => {
   const controller = new AbortController();
+  options.onSignal?.(controller.signal);
   const abortFromCaller = () => controller.abort(
     options.abortSignal?.reason ?? new Error(`MCP ${options.operation} was aborted.`)
   );
@@ -461,9 +489,24 @@ export const createMcpToolSet = async (client: McpClient, options: McpToolSetOpt
     listToolsTimeoutMs: optionalPositiveSafeInteger(options.listToolsTimeoutMs, "listToolsTimeoutMs"),
     callToolTimeoutMs: optionalPositiveSafeInteger(options.callToolTimeoutMs, "callToolTimeoutMs")
   };
+  const effects = normalizedOptions.externalEffects;
+  if (effects !== undefined && typeof effects !== "boolean" &&
+    !(Array.isArray(effects) && effects.every((name) => typeof name === "string"))) {
+    throw new ValidationError('The "externalEffects" option must be a boolean or a list of MCP tool names.');
+  }
+  const effectNames = Array.isArray(effects) ? new Set(effects) : undefined;
   const include = normalizedOptions.includeTools ? new Set(normalizedOptions.includeTools) : undefined;
   const exclude = normalizedOptions.excludeTools ? new Set(normalizedOptions.excludeTools) : undefined;
   const listedTools = await normalizeListedTools(client, normalizedOptions);
+  if (effectNames) {
+    const listedNames = new Set(listedTools.map((listedTool) => listedTool.name));
+    for (const name of effectNames) {
+      // A misspelled name would silently leave a side-effecting tool unprotected.
+      if (!listedNames.has(name)) {
+        throw new ValidationError(`The "externalEffects" option names unknown MCP tool "${name}".`);
+      }
+    }
+  }
   const toolEntries = listedTools.filter((listedTool) => {
     if (include && !include.has(listedTool.name)) {
       return false;
@@ -498,6 +541,7 @@ export const createMcpToolSet = async (client: McpClient, options: McpToolSetOpt
       }
 
       seenNames.add(toolName);
+      const externalEffects = effects === true || effectNames?.has(listedTool.name) === true;
 
       return [
         toolName,
@@ -514,53 +558,86 @@ export const createMcpToolSet = async (client: McpClient, options: McpToolSetOpt
             annotations: listedTool.annotations ?? null,
             advancedRegistry: security.advancedRegistry
           }) as Record<string, JsonValue>,
+          ...(externalEffects ? { externalEffects: true } : {}),
           requiresApproval: security.requiresApproval,
           approvalMode: security.requiresApproval
             ? normalizedOptions.approvalMode ?? "interrupt"
             : "policy",
           execute: async (input, context) => {
-            const response = await withMcpTimeout(
-              (abortSignal) =>
-                client.callTool(
-                  {
-                    name: listedTool.name,
-                    arguments: input as JsonValue
-                  },
-                  {
-                    abortSignal,
-                    timeoutMs: normalizedOptions.callToolTimeoutMs,
-                    idempotencyKey: context?.idempotencyKey
-                  }
-                ),
-              {
-                abortSignal: context?.abortSignal ?? normalizedOptions.abortSignal,
-                timeoutMs: normalizedOptions.callToolTimeoutMs,
-                operation: `tools/call "${listedTool.name}"`
-              }
-            );
-            if (isRecord(response) && response.isError === true) {
-              throw new Error(mcpErrorMessage(listedTool.name, response));
+            const callerSignal = context?.abortSignal ?? normalizedOptions.abortSignal;
+            const operation = `tools/call "${listedTool.name}"`;
+            if (callerSignal?.aborted) {
+              throw callerSignal.reason instanceof Error ? callerSignal.reason : new Error(`MCP ${operation} was aborted.`);
             }
-            if (outputValidator && isRecord(response) && response.isError !== true) {
-              if (response.structuredContent === undefined) {
+            // Custom clients cannot report dispatch, so handing them the call counts as sending it.
+            const reportsDispatch = isToolDispatchReporter(client.callTool);
+            let dispatch!: ToolDispatchTracker;
+            let callSignal!: AbortSignal;
+            let response: JsonValue | McpCallToolResponse;
+            try {
+              response = await withMcpTimeout(
+                (abortSignal) => {
+                  if (!reportsDispatch) dispatch.mark();
+                  return client.callTool(
+                    {
+                      name: listedTool.name,
+                      arguments: input as JsonValue
+                    },
+                    {
+                      abortSignal,
+                      timeoutMs: normalizedOptions.callToolTimeoutMs,
+                      idempotencyKey: context?.idempotencyKey
+                    }
+                  );
+                },
+                {
+                  abortSignal: callerSignal,
+                  timeoutMs: normalizedOptions.callToolTimeoutMs,
+                  operation,
+                  onSignal: (signal) => {
+                    callSignal = signal;
+                    dispatch = trackToolDispatch(signal, callerSignal);
+                  }
+                }
+              );
+            } catch (error) {
+              if (isUnknownToolExecution(error)) throw error;
+              const interrupted = dispatch.dispatched && (
+                callSignal.aborted || (!reportsDispatch && (error as { name?: unknown } | null)?.name === "TimeoutError")
+              );
+              if (hasIndeterminateCode(error) || interrupted) throw unknownToolExecution(error);
+              throw error;
+            }
+            if (isRecord(response) && response.isError === true) {
+              const failure = new Error(mcpErrorMessage(listedTool.name, response));
+              throw isIndeterminateResult(response) ? unknownToolExecution(failure) : failure;
+            }
+            try {
+              if (outputValidator && isRecord(response) && response.isError !== true) {
+                if (response.structuredContent === undefined) {
+                  throw new ValidationError(
+                    `MCP tool "${listedTool.name}" declared outputSchema but returned no structuredContent.`
+                  );
+                }
+                const parsed = outputValidator.safeParse(response.structuredContent);
+                if (!parsed.success) {
+                  throw new ValidationError(
+                    `MCP structured output validation failed for tool "${listedTool.name}": ${parsed.error.issues
+                      .map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.code}`)
+                      .join(", ")}`
+                  );
+                }
+              } else if (outputValidator && !isRecord(response)) {
                 throw new ValidationError(
                   `MCP tool "${listedTool.name}" declared outputSchema but returned no structuredContent.`
                 );
               }
-              const parsed = outputValidator.safeParse(response.structuredContent);
-              if (!parsed.success) {
-                throw new ValidationError(
-                  `MCP structured output validation failed for tool "${listedTool.name}": ${parsed.error.issues
-                    .map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.code}`)
-                    .join(", ")}`
-                );
-              }
-            } else if (outputValidator && !isRecord(response)) {
-              throw new ValidationError(
-                `MCP tool "${listedTool.name}" declared outputSchema but returned no structuredContent.`
-              );
+              return serializeJsonValue(response);
+            } catch (error) {
+              // The remote tool reported success, so its effect has already happened.
+              if (externalEffects) throw unknownToolExecution(error);
+              throw error;
             }
-            return serializeJsonValue(response);
           }
         })
       ];

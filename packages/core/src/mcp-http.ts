@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { McpCallToolOptions, McpClient, McpServerCapabilities } from "./mcp.js";
 import { checkMcpDestination, McpHttpError, mcpPositiveInteger, withMcpAbort, type McpDestinationPolicy, type McpHttpAuthProvider } from "./mcp-http-common.js";
+import { markToolDispatched, reportsToolDispatch } from "./tool-execution-outcome.js";
 export { McpHttpError } from "./mcp-http-common.js";
 export type { McpHttpAuthProvider, McpHttpErrorCode, McpDestinationPolicy, McpDestinationPurpose, McpAuthorizationChallenge } from "./mcp-http-common.js";
 export * from "./mcp-oauth.js";
@@ -61,6 +62,7 @@ export function createMcpHttpClient(options: McpHttpClientOptions): McpHttpClien
       if (session) headers.set("Mcp-Session-Id", session);
       if (token) headers.set("Authorization", `Bearer ${token}`);
       dispatched = true;
+      if (method === "tools/call") markToolDispatched(call.abortSignal);
       const response = await fetcher(endpoint, { method: "POST", headers, body, signal, redirect: "error" });
       if (response.status === 401 || response.status === 403) {
         await response.body?.cancel();
@@ -163,11 +165,11 @@ export function createMcpHttpClient(options: McpHttpClientOptions): McpHttpClien
     initialize,
     close() { lifetime.abort(); capabilities = undefined; session = undefined; },
     listTools: (input, call) => validated(z.object({ tools: z.array(tool), ...page }), "tools/list", input, call) as ReturnType<McpClient["listTools"]>,
-    callTool: async (input, call) => {
+    callTool: reportsToolDispatch<McpClient["callTool"]>(async (input, call) => {
       const result = z.object({ content: z.array(z.json()), structuredContent: z.record(z.string(), z.json()).optional(), isError: z.boolean().optional() }).catchall(z.json()).safeParse(await invoke("tools/call", input, call));
       if (!result.success) throw new McpHttpError("INDETERMINATE", "Invalid MCP tool response; reconcile before retrying.");
       return result.data;
-    },
+    }),
     listResources: (input, call) => validated(z.object({ resources: z.array(resource), ...page }), "resources/list", input, call),
     listResourceTemplates: (input, call) => validated(z.object({ resourceTemplates: z.array(resource.omit({ uri: true }).extend({ uriTemplate: z.string() })), ...page }), "resources/templates/list", input, call),
     readResource: (input, call) => validated(z.object({ contents: z.array(z.union([z.object({ uri: z.string(), mimeType: z.string().optional(), text: z.string() }), z.object({ uri: z.string(), mimeType: z.string().optional(), blob: z.string() })])) }), "resources/read", input, call),

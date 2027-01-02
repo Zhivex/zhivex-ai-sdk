@@ -273,9 +273,9 @@ journal entries; applications must still validate their business success criteri
 A denied approval is reported as `denied`. Agent evaluations reject pending
 reconciliation even when the technical status is completed.
 
-If a journaled tool returns and its output cannot be serialized or saved, the run fails with `INDETERMINATE_TOOL_EXECUTION` and the journal entry stays `running` for reconciliation. This applies to every tool. When the store confirms that the completion was saved and only its acknowledgement was lost, the entry stays `completed` and the original error is reported as before, unless the tool declares `externalEffects`.
+If a journaled tool returns and its output cannot be serialized or saved, the run fails with `INDETERMINATE_TOOL_EXECUTION` and the journal entry stays `running` for reconciliation. This applies to every tool. A tool that returns `undefined` is journaled with `null` as its output. When the store confirms that the completion was saved and only its acknowledgement was lost, the run continues with the persisted output, as a replay would. A tool with `externalEffects` that was interrupted during that write still fails as indeterminate.
 
-Declare `externalEffects: true` on [tools with external effects](./reference/TOOLS.md#tools-with-external-effects) so that a timeout or cancellation after execution starts has the same result. Agents without a journal record the same diagnostic and refuse an automatic resume.
+Declare `externalEffects: true` on [tools with external effects](./reference/TOOLS.md#tools-with-external-effects) so that a timeout or cancellation after execution starts has the same result. Agents without a journal record the same diagnostic and refuse an automatic resume. Tools from `createMcpToolSet()` report an indeterminate MCP call the same way by default.
 
 Use `reconcileAgentToolExecution` from `@zhivex-ai/sdk` or
 `@zhivex-ai/agents/beta` with FileAgentRunStore, InMemoryAgentRunStore, SqliteAgentRunStore, or PostgresAgentRunStore:

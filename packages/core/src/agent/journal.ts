@@ -36,15 +36,21 @@ export const completeJournalExecution = async (
   );
 };
 
+/** The persisted completion when the store confirms that only its acknowledgement failed. */
+export const loadCompletedJournalExecution = async (
+  store: AgentRunStore,
+  claim: AgentToolCallJournalEntry
+): Promise<AgentToolCallJournalEntry | undefined> => {
+  try {
+    const entry = await store.loadToolExecution?.(claim.runId, claim.toolCallId, claim.scope);
+    return entry?.status === "completed" && entry.idempotencyKey === claim.idempotencyKey ? entry : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /** True only when the store confirms that a completion whose acknowledgement failed was persisted. */
 export const isJournalExecutionCompleted = async (
   store: AgentRunStore,
   claim: AgentToolCallJournalEntry
-): Promise<boolean> => {
-  try {
-    const entry = await store.loadToolExecution?.(claim.runId, claim.toolCallId, claim.scope);
-    return entry?.status === "completed" && entry.idempotencyKey === claim.idempotencyKey;
-  } catch {
-    return false;
-  }
-};
+): Promise<boolean> => (await loadCompletedJournalExecution(store, claim)) !== undefined;

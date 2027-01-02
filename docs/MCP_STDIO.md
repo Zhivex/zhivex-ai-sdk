@@ -106,7 +106,8 @@ this client speaks.
 Per-call `abortSignal` and `timeoutMs` cancel the local wait. After a
 `tools/call` request has been written, cancellation, a timeout, a dropped
 frame, or a process exit rejects with `INDETERMINATE`: reconcile before
-retrying. The client also writes `notifications/cancelled`, but that
+retrying. Tools from `createMcpToolSet` rethrow that error as
+`IndeterminateToolExecutionError`. The client also writes `notifications/cancelled`, but that
 notification is not proof the server stopped. Calls that fail before dispatch,
 and non-tool methods, reject with `PROCESS_EXITED`, `PROTOCOL_ERROR`,
 `LIMIT_EXCEEDED`, `UNSUPPORTED_CAPABILITY`, or the abort reason.

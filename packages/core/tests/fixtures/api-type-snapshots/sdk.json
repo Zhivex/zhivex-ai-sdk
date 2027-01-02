@@ -23,7 +23,7 @@
   "cli.d.ts": "fc31d996538a1b3071e3a17c47daadfec60f6aaaca49b15425a87f807064b6e1",
   "evals.d.ts": "d388a91aef516e1d13a1dbb7707e08596b6af0f010b217a073ab7d886266e499",
   "experimental.d.ts": "8f129ff399a46f5555e0e4a3a41315cf334deb686a0403ad1b5be7b898a1f111",
-  "index.d.ts": "1b6682425ffc3032adcc054ed4355fa6d65404cd5e88dd689d8359837be16eb5",
+  "index.d.ts": "604df8ae5df086a5c643c67da1de311b5e84e3bf5b4c5c493e7073e0f3030146",
   "mcp-http.d.ts": "1fc87fdf9a0f8d938b8a1447b9af01f391cace4b520662b0c9beb83e99a2d20d",
   "mcp-server-stdio-browser.d.ts": "a7dc1bce79ffd45f328cc556478934d3c959b9705e7e316e3c85b5074132f77c",
   "mcp-server-stdio.d.ts": "44c300111227912e5312a26d5b7ee649ff3e672e9fe4b0ba62e8367d9123a726",

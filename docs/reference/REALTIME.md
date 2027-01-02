@@ -250,7 +250,7 @@ const result = await live.collect();
 console.log(result.outputText);
 ```
 
-When a store is configured and a tool returns but its output cannot be saved, `streamLiveAgent()` fails with `INDETERMINATE_TOOL_EXECUTION` and leaves the journal entry open. With `externalEffects: true`, a tool timeout or an unrecordable output produces the same diagnostic, with or without a store.
+When a store is configured and a tool returns but its output cannot be saved, `streamLiveAgent()` fails with `INDETERMINATE_TOOL_EXECUTION` and leaves the journal entry open. With `externalEffects: true`, a tool timeout or an unrecordable output produces the same diagnostic, with or without a store. Unlike `runAgent()`, a live agent still treats an `undefined` output as unrecordable, and a lost journal acknowledgement is reported as a tool error or, with `externalEffects: true`, as an unknown outcome.
 
 Maintainers certify `streamLiveAgent()` separately from ordinary provider smoke.
 The opt-in gate uses real Gemini, Qwen, and OpenAI realtime sessions, requires one
