@@ -1228,6 +1228,8 @@ Repository: <https://github.com/Zhivex/zhivex-ai-sdk>
 
 Import Google hosted-tool helpers from this package for new code; Core/SDK imports remain compatible. See [ownership and support boundaries](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/ARCHITECTURE.md#provider-implementation-boundaries).
 
+Gemini models on Vertex run on the Beta `@zhivex-ai/gemini/transport` entrypoint with its `"validated"` response policy, and read shared model facts from `@zhivex-ai/gemini/profiles`. Vertex keeps its own authentication, endpoints, retries, capabilities and per-model validation.
+
 ### Gemini Helium
 
 Use `provider("gemini-helium")` in `global` or `us`. The [Helium guide](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium)

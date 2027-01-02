@@ -1,7 +1,7 @@
 import {
-  assertNeonInteraction, createNeonInteraction,
-  shouldContinueNeonInteraction, streamNeonInteraction
-} from "@zhivex-ai/gemini/neon";
+  assertLongDecodeInteraction, createLongDecodeInteraction,
+  shouldContinueLongDecodeInteraction, streamLongDecodeInteraction
+} from "@zhivex-ai/gemini/transport";
 import { vertexGeminiProfile } from "./capabilities.js";
 import {
   ConfigurationError, ProviderHTTPError, UnsupportedFeatureError,
@@ -100,7 +100,7 @@ export const createVertexInteractionsClient = (
     if (input.modelId && /^(lyria-3|gemini-omni)/.test(input.modelId) && !baseURL.endsWith("/locations/global")) {
       throw new ConfigurationError("Vertex Interactions media models require location global.");
     }
-    assertNeonInteraction(input);
+    assertLongDecodeInteraction(input);
     const profile = vertexGeminiProfile(input.modelId);
     if (profile) {
       const { locations, levels } = profile;
@@ -230,10 +230,10 @@ export const createVertexInteractionsClient = (
       const send = async (segment: InteractionCreateInput) => normalize(await json(collection, {
         method: "POST", body: JSON.stringify(body(segment, false))
       }, segment));
-      if (!shouldContinueNeonInteraction(input)) return send(input);
+      if (!shouldContinueLongDecodeInteraction(input)) return send(input);
       const { signal, cleanup } = withTimeoutSignal(input);
       try {
-        return await createNeonInteraction(input, (segment) => send({ ...segment, timeoutMs: undefined, abortSignal: signal }), signal);
+        return await createLongDecodeInteraction(input, (segment) => send({ ...segment, timeoutMs: undefined, abortSignal: signal }), signal);
       } finally {
         cleanup();
       }
@@ -254,13 +254,13 @@ export const createVertexInteractionsClient = (
       return { interactions: result.interaction_metadatas ?? [], nextPageToken: result.next_page_token, rawResponse: result };
     },
     async stream(input) {
-      if (!shouldContinueNeonInteraction(input)) return streamSegment(input);
+      if (!shouldContinueLongDecodeInteraction(input)) return streamSegment(input);
       const { signal, cleanup } = withTimeoutSignal(input);
       const send = (segment: InteractionCreateInput) => streamSegment({ ...segment, timeoutMs: undefined, abortSignal: signal });
       const first = await send(input).catch((error) => { cleanup(); throw error; });
       return (async function* () {
         try {
-          yield* streamNeonInteraction(input, first, send, signal);
+          yield* streamLongDecodeInteraction(input, first, send, signal);
         } finally {
           cleanup();
         }

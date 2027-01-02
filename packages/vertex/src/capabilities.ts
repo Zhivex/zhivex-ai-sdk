@@ -1,9 +1,9 @@
 import type { ModelCapabilities } from "@zhivex-ai/core/contracts";
-import { GEMINI_4_NEON, GEMINI_HELIUM, heliumThinkingLevels, neonLocations, neonThinkingLevels } from "@zhivex-ai/gemini/neon";
+import { GEMINI_4_NEON, GEMINI_HELIUM, geminiHeliumThinkingLevels, gemini4NeonLocations, gemini4NeonThinkingLevels } from "@zhivex-ai/gemini/profiles";
 
 // GenerateContent and Interactions share the same Vertex deployment restrictions.
-const heliumProfile = { locations: ["global", "us"], levels: heliumThinkingLevels } as const;
-const neonProfile = { locations: neonLocations, levels: neonThinkingLevels } as const;
+const heliumProfile = { locations: ["global", "us"], levels: geminiHeliumThinkingLevels } as const;
+const neonProfile = { locations: gemini4NeonLocations, levels: gemini4NeonThinkingLevels } as const;
 export const vertexGeminiProfile = (modelId?: string) => {
   if (modelId === GEMINI_HELIUM) return heliumProfile;
   if (modelId === GEMINI_4_NEON || modelId === "gemini-4-hydrogen") return neonProfile;

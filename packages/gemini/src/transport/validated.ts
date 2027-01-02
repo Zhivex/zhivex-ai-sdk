@@ -1,4 +1,6 @@
 import { thoughtPart } from "./thoughts.js";
+import { normalizeGenerateContentUsage } from "./usage.js";
+import type { GenerateContentStreamObserver } from "./model.js";
 import {
   ProviderHTTPError,
   ProviderToolCallError,
@@ -21,8 +23,11 @@ const blockedReasons = new Set([
   "IMAGE_PROHIBITED_CONTENT", "MODEL_ARMOR"
 ]);
 
-const toolError = (diagnosticCode: string, reason: ProviderToolCallErrorReason, usage?: TokenUsage) =>
-  new ProviderToolCallError({ provider: "vertex", transport: "generate-content", diagnosticCode, reason, usage });
+const toolError = (provider: string, code: string, reason: ProviderToolCallErrorReason, usage?: TokenUsage) =>
+  new ProviderToolCallError({
+    provider, transport: "generate-content",
+    diagnosticCode: `${provider.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_STREAM_TOOL_${code}`, reason, usage
+  });
 
 const validIdentifier = (value: unknown, maxChars: number): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= maxChars &&
@@ -49,7 +54,8 @@ const finishReason = (reason: string): FinishReason => {
   return "unknown";
 };
 
-class VertexToolBuffer {
+class ToolBuffer {
+  constructor(private readonly provider: string) {}
   private readonly pending: Array<{ call: Record<string, unknown>; thoughtSignature?: string }> = [];
   private pendingChars = 0;
 
@@ -61,15 +67,15 @@ class VertexToolBuffer {
           !validIdentifier(call.name, 256) || (call.id !== undefined && !validIdentifier(call.id, 1024)) ||
           (part.thoughtSignature !== undefined && typeof part.thoughtSignature !== "string") ||
           !validArguments(call.args === undefined ? {} : call.args)) {
-        throw toolError("VERTEX_STREAM_TOOL_CALL_INVALID", "inconsistent_metadata", usage);
+        throw toolError(this.provider, "CALL_INVALID", "inconsistent_metadata", usage);
       }
       try {
         this.pendingChars += JSON.stringify({ call, thoughtSignature: part.thoughtSignature }).length;
       } catch {
-        throw toolError("VERTEX_STREAM_TOOL_ARGUMENTS_TOO_LARGE", "arguments_too_large", usage);
+        throw toolError(this.provider, "ARGUMENTS_TOO_LARGE", "arguments_too_large", usage);
       }
       if (this.pending.length >= MAX_PENDING_CALLS || this.pendingChars > MAX_PENDING_CHARS) {
-        throw toolError("VERTEX_STREAM_TOOL_ARGUMENTS_TOO_LARGE", "arguments_too_large", usage);
+        throw toolError(this.provider, "ARGUMENTS_TOO_LARGE", "arguments_too_large", usage);
       }
       this.pending.push({ call, thoughtSignature: part.thoughtSignature });
     }
@@ -84,27 +90,27 @@ class VertexToolBuffer {
       }
     }
     if (terminalReason === "MALFORMED_FUNCTION_CALL" || terminalReason === "UNEXPECTED_TOOL_CALL") {
-      throw toolError("VERTEX_STREAM_TOOL_RESPONSE_FAILED", "response_failed", usage);
+      throw toolError(this.provider, "RESPONSE_FAILED", "response_failed", usage);
     }
     if (typeof terminalReason !== "string" || !terminalReason) {
-      throw toolError("VERTEX_STREAM_TOOL_TRUNCATED", "stream_truncated", usage);
+      throw toolError(this.provider, "TRUNCATED", "stream_truncated", usage);
     }
     if (this.pending.length && terminalReason !== "STOP") {
-      throw toolError("VERTEX_STREAM_TOOL_RESPONSE_INCOMPLETE", "response_incomplete", usage);
+      throw toolError(this.provider, "RESPONSE_INCOMPLETE", "response_incomplete", usage);
     }
 
     // Reserve all provider IDs before assigning fallbacks, including IDs in later chunks.
     const usedIds = new Set(historyIds);
     for (const { call } of this.pending) {
       if (typeof call.id !== "string") continue;
-      if (usedIds.has(call.id)) throw toolError("VERTEX_STREAM_TOOL_CALL_INVALID", "inconsistent_metadata", usage);
+      if (usedIds.has(call.id)) throw toolError(this.provider, "CALL_INVALID", "inconsistent_metadata", usage);
       usedIds.add(call.id);
     }
     let nextId = 0;
     const calls: ToolCall[] = this.pending.map(({ call, thoughtSignature }) => {
       let id = call.id as string | undefined;
       if (id === undefined) {
-        do { id = `vertex-call-${nextId++}`; } while (usedIds.has(id));
+        do { id = `${this.provider}-call-${nextId++}`; } while (usedIds.has(id));
         usedIds.add(id);
       }
       return {
@@ -119,12 +125,12 @@ class VertexToolBuffer {
 }
 
 /** Validate the same terminal tool contract for a non-streaming GenerateContent response. */
-export const validateVertexGenerateContent = (candidate: any, messages: ModelMessage[], usage?: TokenUsage, promptBlock?: string) => {
-  const buffer = new VertexToolBuffer();
+export const validateGenerateContent = (provider: string, candidate: any, messages: ModelMessage[], usage?: TokenUsage, promptBlock?: string) => {
+  const buffer = new ToolBuffer(provider);
   const parts = candidate?.content?.parts ?? [];
-  if (!Array.isArray(parts)) throw toolError("VERTEX_STREAM_TOOL_CALL_INVALID", "inconsistent_metadata", usage);
+  if (!Array.isArray(parts)) throw toolError(provider, "CALL_INVALID", "inconsistent_metadata", usage);
   for (const part of parts) {
-    if (!part || typeof part !== "object" || Array.isArray(part)) throw toolError("VERTEX_STREAM_TOOL_CALL_INVALID", "inconsistent_metadata", usage);
+    if (!part || typeof part !== "object" || Array.isArray(part)) throw toolError(provider, "CALL_INVALID", "inconsistent_metadata", usage);
     buffer.add(part, usage);
   }
   const reason = promptBlock && promptBlock !== "BLOCK_REASON_UNSPECIFIED"
@@ -134,58 +140,64 @@ export const validateVertexGenerateContent = (candidate: any, messages: ModelMes
 };
 
 /** Keep function calls non-executable until the complete response establishes a safe STOP. */
-export async function* streamVertexGenerateContent(
+export async function* streamValidatedGenerateContent(
+  provider: string,
   response: Response,
   messages: ModelMessage[],
-  normalizeUsage: (value: unknown) => TokenUsage | undefined,
   signal: AbortSignal,
   chunks?: AsyncIterable<unknown>,
-  keepThoughts = false
+  keepThoughts = false,
+  observer?: GenerateContentStreamObserver
 ): AsyncGenerator<StreamEvent> {
-  const buffer = new VertexToolBuffer();
+  const buffer = new ToolBuffer(provider);
   let terminalReason: string | undefined;
   let usage: TokenUsage | undefined;
   let protocolFailure = false;
   let providerRequestCount: number | undefined;
 
   try {
+    yield* observer?.start?.() ?? [];
     const input = chunks ?? (async function* () {
       for await (const event of streamSSE(response)) {
         if (event.data === "[DONE]") break;
         try { yield JSON.parse(event.data); }
-        catch { throw toolError("VERTEX_STREAM_TOOL_RESPONSE_FAILED", "response_failed", usage); }
+        catch { throw toolError(provider, "RESPONSE_FAILED", "response_failed", usage); }
       }
     })();
     for await (const value of input) {
       const json = value as any;
       if (!json || typeof json !== "object" || Array.isArray(json) || json.error) {
-        throw toolError("VERTEX_STREAM_TOOL_RESPONSE_FAILED", "response_failed", usage);
+        throw toolError(provider, "RESPONSE_FAILED", "response_failed", usage);
       }
-      if (chunks && json.neonContinuationToken) {
-        yield { type: "provider-data", provider: "vertex", data: {
-          type: "generate-content-continuation", continuationToken: json.neonContinuationToken
+      if (chunks && json.longDecodeContinuationToken) {
+        yield { type: "provider-data", provider, data: {
+          type: "generate-content-continuation", continuationToken: json.longDecodeContinuationToken
         } };
+        continue;
+      }
+      if (chunks && json.longDecodeSegmentEnd && observer) {
+        yield* observer.segmentEnd?.(json.longDecodeSegmentEnd) ?? [];
         continue;
       }
       if (chunks && json.segmentCount > 1) providerRequestCount = json.segmentCount;
       const wireUsage = json.usageMetadata ?? json.usage_metadata;
-      if (wireUsage !== undefined) usage = normalizeUsage(wireUsage) ?? usage;
+      if (wireUsage !== undefined) usage = normalizeGenerateContentUsage(wireUsage) ?? usage;
       const candidates = json.candidates;
       if (candidates !== undefined && !Array.isArray(candidates)) {
-        throw toolError("VERTEX_STREAM_TOOL_RESPONSE_FAILED", "response_failed", usage);
+        throw toolError(provider, "RESPONSE_FAILED", "response_failed", usage);
       }
       const candidate = candidates?.find((item: any) => item?.index === 0) ?? candidates?.find((item: any) => item?.index === undefined);
       const parts = candidate?.content?.parts ?? [];
-      if (!Array.isArray(parts)) throw toolError("VERTEX_STREAM_TOOL_CALL_INVALID", "inconsistent_metadata", usage);
+      if (!Array.isArray(parts)) throw toolError(provider, "CALL_INVALID", "inconsistent_metadata", usage);
       // A subsequent terminal message may repeat metadata, but may not add content.
       if (terminalReason && parts.length) protocolFailure = true;
       for (const part of terminalReason ? [] : parts) {
         if (!part || typeof part !== "object" || Array.isArray(part)) {
-          throw toolError("VERTEX_STREAM_TOOL_CALL_INVALID", "inconsistent_metadata", usage);
+          throw toolError(provider, "CALL_INVALID", "inconsistent_metadata", usage);
         }
         buffer.add(part, usage);
         if (part.thought) {
-          if (keepThoughts && typeof part.text === "string" && part.text) yield thoughtPart("vertex", part.text);
+          if (keepThoughts && typeof part.text === "string" && part.text) yield thoughtPart(provider, part.text);
         } else if (typeof part.text === "string" && part.text) {
           yield { type: "text-delta", textDelta: part.text,
             ...(chunks && typeof part.thoughtSignature === "string"
@@ -193,6 +205,7 @@ export async function* streamVertexGenerateContent(
           };
         }
       }
+      yield* observer?.chunk?.(json) ?? [];
       const nextReason = candidate?.finishReason;
       if (nextReason !== undefined) {
         if (typeof nextReason !== "string" || !nextReason) protocolFailure = true;
@@ -208,7 +221,7 @@ export async function* streamVertexGenerateContent(
     }
 
     if (protocolFailure || terminalReason === "MALFORMED_FUNCTION_CALL" || terminalReason === "UNEXPECTED_TOOL_CALL") {
-      throw toolError("VERTEX_STREAM_TOOL_RESPONSE_FAILED", "response_failed", usage);
+      throw toolError(provider, "RESPONSE_FAILED", "response_failed", usage);
     }
     const { calls, finishReason: normalizedReason } = buffer.complete(terminalReason, messages, usage);
     for (const toolCall of calls) yield { type: "tool-call", toolCall };
@@ -217,7 +230,7 @@ export async function* streamVertexGenerateContent(
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof ProviderToolCallError || error instanceof ProviderHTTPError) throw error;
-    throw toolError("VERTEX_STREAM_TOOL_TRUNCATED", "stream_truncated", usage);
+    throw toolError(provider, "TRUNCATED", "stream_truncated", usage);
   } finally {
     await response.body?.cancel().catch(() => {});
   }

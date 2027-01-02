@@ -1,5 +1,5 @@
 import type { HostedToolUsage } from "@zhivex-ai/core/provider";
-import { usesGeminiLongDecode } from "./neon.js";
+import { usesGeminiLongDecode } from "./profiles.js";
 
 export const createGeminiSearchUsage = (modelId: string, attemptId: string) => {
   let quantity: number | undefined;
