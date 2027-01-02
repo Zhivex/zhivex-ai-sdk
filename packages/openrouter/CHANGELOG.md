@@ -1,5 +1,26 @@
 # @zhivex-ai/openrouter
 
+## 0.10.0
+
+### Minor Changes
+
+- 789e54b: Add the optional `modelType` field to model catalog entries and classify every entry in the SDK default catalog. Add OpenRouter capability profiles for `openai/gpt-6.1-terra`, `openai/gpt-6.1-sol`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5`, `x-ai/grok-4.7`, `meta/muse-wonder` and `google/gemini-3.8-flash`, so the adapter accepts the tools, reasoning and vision uses that the catalog recommends.
+
+### Patch Changes
+
+- e19043d: Use the shared Core converter for tool inputs and native structured output. Providers that only convert schemas no longer declare their own Zod dependency. Gateway derives its schema type from the Core structured output contract. Applications that import Zod directly should declare it in their own dependencies.
+- Updated dependencies [f784cf5]
+- Updated dependencies [789e54b]
+- Updated dependencies [27475ee]
+- Updated dependencies [64d7ccb]
+- Updated dependencies [4146b75]
+- Updated dependencies [fb72c67]
+- Updated dependencies [def3a0d]
+- Updated dependencies [ad1962a]
+- Updated dependencies [bd3ae93]
+- Updated dependencies [dc8e9dc]
+  - @zhivex-ai/core@1.44.0
+
 ## 0.9.0
 
 ### Minor Changes

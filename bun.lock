@@ -37,45 +37,45 @@
     },
     "packages/ag-ui": {
       "name": "@zhivex-ai/ag-ui",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.36.0",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/agents": {
       "name": "@zhivex-ai/agents",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "dependencies": {
-        "@zhivex-ai/core": "^1.43.0",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/anthropic": {
       "name": "@zhivex-ai/anthropic",
-      "version": "0.17.0",
+      "version": "0.17.1",
       "dependencies": {
         "@anthropic-ai/sdk": "1.25.0",
-        "@zhivex-ai/core": "^1.42.0",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/azure-openai": {
       "name": "@zhivex-ai/azure-openai",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.4",
+        "@zhivex-ai/core": "^1.44.0",
         "zod": "^4.6.7",
       },
     },
     "packages/bedrock": {
       "name": "@zhivex-ai/bedrock",
-      "version": "2.3.0",
+      "version": "2.3.1",
       "dependencies": {
         "@aws-sdk/client-bedrock-runtime": "^3.1197.0",
-        "@zhivex-ai/core": "^1.42.0",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/core": {
       "name": "@zhivex-ai/core",
-      "version": "1.43.1",
+      "version": "1.44.0",
       "dependencies": {
         "ws": "^8.23.4",
         "zod": "^4.6.7",
@@ -89,81 +89,81 @@
     },
     "packages/deepseek": {
       "name": "@zhivex-ai/deepseek",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.38.0",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/gateway": {
       "name": "@zhivex-ai/gateway",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.4",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/gemini": {
       "name": "@zhivex-ai/gemini",
-      "version": "0.18.0",
+      "version": "0.18.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.4",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/kimi": {
       "name": "@zhivex-ai/kimi",
-      "version": "0.8.2",
+      "version": "0.8.3",
       "dependencies": {
-        "@zhivex-ai/core": "^1.38.0",
+        "@zhivex-ai/core": "^1.44.0",
         "zod": "^4.6.7",
       },
     },
     "packages/meta": {
       "name": "@zhivex-ai/meta",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.4",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/minimax": {
       "name": "@zhivex-ai/minimax",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.4",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/ollama": {
       "name": "@zhivex-ai/ollama",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.4",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/openai": {
       "name": "@zhivex-ai/openai",
-      "version": "0.21.0",
+      "version": "0.21.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.3",
+        "@zhivex-ai/core": "^1.44.0",
         "zod": "^4.6.7",
       },
     },
     "packages/openrouter": {
       "name": "@zhivex-ai/openrouter",
-      "version": "0.9.0",
+      "version": "0.10.0",
       "dependencies": {
-        "@zhivex-ai/core": "^1.42.0",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/qwen": {
       "name": "@zhivex-ai/qwen",
-      "version": "0.23.0",
+      "version": "0.23.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.43.1",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
     "packages/react": {
       "name": "@zhivex-ai/react",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "dependencies": {
-        "@zhivex-ai/core": "^1.36.0",
+        "@zhivex-ai/core": "^1.44.0",
       },
       "peerDependencies": {
         "@ai-sdk/react": ">=4.0.0 <5",
@@ -192,12 +192,12 @@
     },
     "packages/sdk": {
       "name": "@zhivex-ai/sdk",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "bin": {
         "zhivex-ai": "dist/cli.js",
       },
       "dependencies": {
-        "@zhivex-ai/core": "~1.43.1",
+        "@zhivex-ai/core": "~1.44.0",
       },
     },
     "packages/trace-viewer": {
@@ -209,12 +209,12 @@
     },
     "packages/vertex": {
       "name": "@zhivex-ai/vertex",
-      "version": "1.7.0",
+      "version": "2.0.0",
       "dependencies": {
-        "@zhivex-ai/anthropic": "^0.17.0",
-        "@zhivex-ai/core": "^1.42.0",
-        "@zhivex-ai/gemini": "^0.18.0",
-        "@zhivex-ai/openai": "^0.21.0",
+        "@zhivex-ai/anthropic": "^0.17.1",
+        "@zhivex-ai/core": "^1.44.0",
+        "@zhivex-ai/gemini": "^0.18.1",
+        "@zhivex-ai/openai": "^0.21.1",
         "google-auth-library": "^11.4.1",
       },
       "peerDependencies": {
@@ -226,17 +226,17 @@
     },
     "packages/xai": {
       "name": "@zhivex-ai/xai",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.3",
-        "@zhivex-ai/openai": "^0.21.0",
+        "@zhivex-ai/core": "^1.44.0",
+        "@zhivex-ai/openai": "^0.21.1",
       },
     },
     "packages/zai": {
       "name": "@zhivex-ai/zai",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "dependencies": {
-        "@zhivex-ai/core": "^1.41.2",
+        "@zhivex-ai/core": "^1.44.0",
       },
     },
   },

@@ -1,5 +1,26 @@
 # @zhivex-ai/xai
 
+## 0.4.6
+
+### Patch Changes
+
+- 50a6b80: Support `grok-5-beta` for teams with enterprise beta access. The xAI adapter uses global Responses by default and accepts reasoning efforts through `max`. The SDK catalog records the combined 576,000-token context window and promotional pricing, including the higher rates at 256,000 prompt tokens.
+- fb72c67: Fix MCP OAuth PKCE on Node.js 18 and open WebSocket connections without custom headers, such as Gemini Live, through `ws` on Node.js 18 and 20. Multipart uploads for OpenAI, Azure OpenAI, and xAI transcription and for DeepSeek and Qwen files no longer require the global `File` constructor.
+- ad1962a: Preserve `Retry-After` as `ProviderHTTPError.retryAfterMs` in the shared Chat Completions transport and in the DeepSeek, Meta, Vertex and xAI adapters. Adapter retries and Gateway backoff now honor the server-requested delay, and existing error messages stay the same.
+- Updated dependencies [f784cf5]
+- Updated dependencies [789e54b]
+- Updated dependencies [27475ee]
+- Updated dependencies [64d7ccb]
+- Updated dependencies [4146b75]
+- Updated dependencies [fb72c67]
+- Updated dependencies [def3a0d]
+- Updated dependencies [ad1962a]
+- Updated dependencies [bd3ae93]
+- Updated dependencies [e19043d]
+- Updated dependencies [dc8e9dc]
+  - @zhivex-ai/core@1.44.0
+  - @zhivex-ai/openai@0.21.1
+
 ## 0.4.5
 
 ### Patch Changes

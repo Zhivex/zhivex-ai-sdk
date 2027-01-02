@@ -1,5 +1,22 @@
 # @zhivex-ai/ag-ui
 
+## 0.2.1
+
+### Patch Changes
+
+- 871f9e2: Load Core runtime helpers through focused subpaths in `@zhivex-ai/ag-ui` and `@zhivex-ai/react/compat` instead of the full `@zhivex-ai/core` entrypoint.
+- Updated dependencies [f784cf5]
+- Updated dependencies [789e54b]
+- Updated dependencies [27475ee]
+- Updated dependencies [64d7ccb]
+- Updated dependencies [4146b75]
+- Updated dependencies [fb72c67]
+- Updated dependencies [def3a0d]
+- Updated dependencies [ad1962a]
+- Updated dependencies [bd3ae93]
+- Updated dependencies [dc8e9dc]
+  - @zhivex-ai/core@1.44.0
+
 ## 0.2.0
 
 ### Minor Changes
