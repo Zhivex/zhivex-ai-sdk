@@ -71,7 +71,7 @@ export interface GenerationRedactionPolicyOptions {
   replacement?: string;
 }
 
-/** Per-channel switches. Every channel defaults to on when a policy is set. */
+/** Per-channel switches. Every channel except `reasoning` defaults to on when a policy is set. */
 export interface GenerationRedactionOptions {
   policy?: GenerationRedactionPolicy | GenerationRedactionPolicyOptions;
   /** User and system text. */
@@ -82,6 +82,13 @@ export interface GenerationRedactionOptions {
   toolResults?: boolean;
   /** Assistant text. */
   output?: boolean;
+  /**
+   * Experimental. Reasoning stored in `provider-data`. Off by default. `"hide"` removes it and
+   * `"redact"` replaces readable reasoning with text masked by `policy`.
+   * Applies to returned results and stream events. The provider, lifecycle
+   * hooks, and durable agent state keep the original reasoning.
+   */
+  reasoning?: false | "hide" | "redact";
 }
 
 export type GenerationRedaction =

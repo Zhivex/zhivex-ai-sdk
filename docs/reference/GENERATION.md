@@ -222,7 +222,25 @@ const masked = redactReasoning(stream, { reasoning: "redact", policy });
 
 Both active modes drop `rawResponse`. The input is not modified. Keep the original history on the server when a provider needs signed reasoning on later turns.
 
-Limits: Gemini and Vertex `generateContent` thoughts can arrive as ordinary text and cannot be told apart. Caller-supplied `providerOptions` and application metadata are left as they are. The `redaction` option of `generateText()` has no reasoning channel yet. For untrusted clients, `projection: "public"` on the UI helpers removes all provider data, including reasoning; see [server-side chat](../SERVER_CHAT.md#public-projection).
+To apply the same channel during generation, set the experimental `reasoning` field of the `redaction` option. It is off by default and accepts `"hide"`, `"redact"`, or `false`. `"redact"` uses the policy of that `redaction` option. The other channels keep their usual defaults.
+
+```ts
+const result = await generateText({
+  model,
+  prompt,
+  tools,
+  maxSteps: 4,
+  redaction: { policy, reasoning: "hide" }
+});
+```
+
+- The channel works wherever `redaction` is accepted, including `generateText()`, `streamText()`, object generation, agents, the Runner, and the gateway.
+- Only returned results and stream events are cleaned. The provider receives the original reasoning on every step of the tool loop. A later `generateText()` call that reuses the returned `messages` no longer has it.
+- Lifecycle hooks such as `onModelStep` and `prepareStep`, tool execution context, guardrails, compaction, and telemetry see the original reasoning.
+- Agents keep the original reasoning in their store and in Runner sessions. The returned `state`, including `state` inside `agent-run-finish`, is a cleaned copy. Resuming with that copy restores reasoning from the store when the revision and history still match. Without a store, resume continues without reasoning. Do not save the cleaned copy back to a store or session service.
+- The channel of the top-level run decides what a subagent's returned state shows. A channel set only on a subagent has no effect on the parent's output.
+
+Limits: Gemini and Vertex `generateContent` thoughts can arrive as ordinary text and cannot be told apart. Caller-supplied `providerOptions` and application metadata are left as they are. For untrusted clients, `projection: "public"` on the UI helpers removes all provider data, including reasoning; see [server-side chat](../SERVER_CHAT.md#public-projection).
 
 ## HTTP Responses and UI Streams
 

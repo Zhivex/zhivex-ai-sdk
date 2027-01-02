@@ -1,7 +1,7 @@
 import { AgentCancellationError, assertAgentNotCancelled, cancellationAfterFailure } from "./cancellation-intent.js";
 import { hasDisabledMemory, withoutInvocationMemory } from "./memory.js";
 import { createAgentBudgetCoordinator, assertAgentTokenReservation } from "../agent-budget-coordinator.js";
-import { childStateObserver, failureCheckpoint, runCheckpoints, observeChildState, projectChildRun, reconcileChildRuns, upsertChildRun } from "./children.js";
+import { childStateObserver, keepReasoning, keepsReasoning, failureCheckpoint, runCheckpoints, observeChildState, projectChildRun, reconcileChildRuns, upsertChildRun } from "./children.js";
 import {
   createRunViewSink,
   runViewSink,
@@ -30,6 +30,14 @@ import {
   ProviderToolCallError,
   ValidationError
 } from "../errors.js";
+import {
+  createReasoningEventFilter,
+  redactReasoningOutput,
+  resolveReasoningChannel,
+  restoreReasoningState,
+  withoutReasoningChannel,
+  type ReasoningChannel
+} from "../generation-redaction.js";
 import {
   aggregateTokenUsage,
   generateText,
@@ -304,6 +312,7 @@ export const createSubAgentTool = <TModel extends LanguageModel>(
       const observedAgent = {
         ...options.agent,
         policy: childPolicy,
+        [keepReasoning]: true,
         [childStateObserver]: (childState: AgentRunState) => {
           latestState = childState;
           if (runtimeState) upsertChildRun(runtimeState, projectChildRun(childState));
@@ -843,7 +852,8 @@ const createGenerateOptions = <
     providerOptions: input.providerOptions ?? agent.providerOptions,
     egressPolicy: input.egressPolicy !== undefined ? input.egressPolicy : agent.egressPolicy,
     egress: input.egress !== undefined ? input.egress : agent.egress,
-    redaction: input.redaction !== undefined ? input.redaction : agent.redaction,
+    // Durable state keeps reasoning for resume. Public entry points redact their copy.
+    redaction: withoutReasoningChannel(input.redaction !== undefined ? input.redaction : agent.redaction),
     abortSignal,
     timeoutMs: input.timeoutMs,
     maxRetries: input.maxRetries,
@@ -1137,6 +1147,23 @@ const executeAgent = async <
   }
 };
 
+const agentReasoningChannel = (
+  agent: { redaction?: AgentDefinition["redaction"] },
+  input: { redaction?: AgentDefinition["redaction"] }
+): ReasoningChannel | undefined =>
+  resolveReasoningChannel(input.redaction !== undefined ? input.redaction : agent.redaction);
+
+const restoreStoredReasoning = async <TInput extends { state?: AgentRunState }>(
+  agent: { store?: AgentDefinition["store"] },
+  input: TInput,
+  channel: ReasoningChannel
+): Promise<TInput> => {
+  if (!input.state || !agent.store) return input;
+  const given = normalizeAgentRunState(input.state);
+  const stored = await agent.store.load(given.runId, given.scope);
+  return stored ? { ...input, state: restoreReasoningState(given, normalizeAgentRunState(stored), channel) } : input;
+};
+
 export const runAgent = async <
   TModel extends LanguageModel,
   TContext = unknown,
@@ -1145,7 +1172,12 @@ export const runAgent = async <
 >(
   agent: AgentDefinition<TModel, TContext, TOutput, TContextInput>,
   input: AgentRunInput<TModel, TContext, NoInfer<TContextInput>> = {}
-): Promise<AgentRunOutput<TOutput>> => executeAgent(agent, input);
+): Promise<AgentRunOutput<TOutput>> => {
+  const channel = agentReasoningChannel(agent, input);
+  if (!channel || keepsReasoning(agent)) return executeAgent(agent, input);
+  const restored = await restoreStoredReasoning(agent, input, channel);
+  return redactReasoningOutput(await executeAgent(agent, restored), channel);
+};
 
 export const streamAgent = <
   TModel extends LanguageModel,
@@ -1156,6 +1188,9 @@ export const streamAgent = <
   agent: AgentDefinition<TModel, TContext, TOutput, TContextInput>,
   input: AgentRunInput<TModel, TContext, NoInfer<TContextInput>> = {}
 ): AgentStreamResult<TOutput> => {
+  const channel = agentReasoningChannel(agent, input);
+  const keepReasoning = keepsReasoning(agent);
+  const reasoningFilter = channel ? createReasoningEventFilter<AgentStreamEvent>(channel) : undefined;
   const policy = resolveRunPolicy(agent, input);
   const broadcast = new BoundedReplayBroadcast<AgentStreamEvent>({
     ...(input.streamBuffer ?? agent.streamBuffer),
@@ -1164,7 +1199,25 @@ export const streamAgent = <
   let viewReady = false;
   const pendingViews = new Map<string, import("../types.js").AgentRunView>();
   const publish = async (event: AgentStreamEvent, terminal = false) => {
-    await broadcast.publish(event, { terminal });
+    if (reasoningFilter) {
+      let events: AgentStreamEvent[];
+      try {
+        events = reasoningFilter.push(event);
+      } catch (error) {
+        // The run is already persisted. Drop held reasoning and fail the stream.
+        if (event.type === "agent-run-finish") {
+          broadcast.fail(error);
+          return;
+        }
+        if (event.type !== "error") throw error;
+        events = [event];
+      }
+      for (let index = 0; index < events.length; index += 1) {
+        await broadcast.publish(events[index]!, { terminal: terminal && index === events.length - 1 });
+      }
+    } else {
+      await broadcast.publish(event, { terminal });
+    }
     if (event.type === "agent-run-finish") broadcast.close();
     if (event.type === "agent-run-start") {
       viewReady = true;
@@ -1186,7 +1239,13 @@ export const streamAgent = <
     resolveText = resolve;
     rejectText = reject;
   });
-  const output = executeAgent(agent, input, { publish, text: resolveText, approvalEmitted: false });
+  const sink = { publish, text: resolveText, approvalEmitted: false };
+  const output = !channel || keepReasoning
+    ? executeAgent(agent, input, sink)
+    : (input.state && agent.store
+        ? restoreStoredReasoning(agent, input, channel).then((restored) => executeAgent(agent, restored, sink))
+        : executeAgent(agent, input, sink)
+      ).then((result) => redactReasoningOutput(result, channel));
   // Event-only consumers need no collect() call to observe a failure safely.
   // Keep the original promises for late text subscribers and collect().
   void text.catch(() => undefined);

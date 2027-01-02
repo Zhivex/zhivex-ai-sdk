@@ -8,6 +8,10 @@ export const childStateObserver = Symbol("childStateObserver");
 export type ChildObservedAgent = AgentDefinition & {
   [childStateObserver]?: (state: AgentRunState) => void;
 };
+// Set by callers that persist the returned state and redact their own copy.
+export const keepReasoning = Symbol("keepReasoning");
+export const keepsReasoning = (agent: object) => keepReasoning in agent;
+
 export const observeChildState = (agent: AgentDefinition, state: AgentRunState) => {
   (agent as ChildObservedAgent)[childStateObserver]?.(state);
 };
