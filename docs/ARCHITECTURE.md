@@ -63,6 +63,8 @@ Core, OpenAI and Azure share `streamChatCompletions` for stream parsing and tool
 
 The existing Google hosted-tool helpers are available from Gemini and Vertex. Core keeps their original implementation and exports as a compatibility bridge so function identity and both hosts remain supported without a reverse dependency. The helpers retain their Experimental classification and host/model limitations; exports alone do not establish model support. New native helpers and configurations belong to provider packages. Removing the legacy bridge requires a separately planned compatibility boundary.
 
+Gemini and Vertex share the GenerateContent protocol through the Beta `@zhivex-ai/gemini/transport` entrypoint. It owns message, schema, tool, reasoning, usage and response mapping and the long decode loop. Each adapter keeps authentication, endpoints, retries, capabilities, `generationConfig` and per-model validation, and selects a response policy: Gemini emits tool calls immediately, while Vertex validates the complete response first. The entrypoint re-exports the Google hosted-tool helpers with the same identity. `@zhivex-ai/gemini/profiles` holds model facts shared by both hosts. Neither entrypoint is re-exported from package roots or the SDK, and `@zhivex-ai/gemini/neon` remains a deprecated alias.
+
 Dependency tests traverse static and literal dynamic imports, check external dependency edges explicitly, and validate focused consumer facades. A dynamically loaded storage driver remains an allowed operational dependency, not proof of browser portability.
 
 ## Model policy and maintenance

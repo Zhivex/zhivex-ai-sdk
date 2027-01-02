@@ -1,18 +1,19 @@
 import { type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
-import { randomUUID } from "node:crypto"; // Node 18 has no global Web Crypto.
 import { duplexCallbacks, duplexId } from "./duplex.js";
 import {
-  assertNeonInteraction, createNeonInteraction, requiresImplicitCaching, usesGeminiLongDecode, generateNeonContent,
-  shouldContinueNeonInteraction, streamNeonContent, streamNeonInteraction
-} from "./neon.js";
+  geminiImageGenerationConfig as imageGenerationConfig, requiresImplicitCaching, usesGeminiLongDecode,
+  usesGeminiThinkingLevel as thinkingLevelModel
+} from "./profiles.js";
+import {
+  assertLongDecodeInteraction, createLongDecodeInteraction, extractGenerateContentSources, generateLongDecodeContent,
+  mapGenerateContentMessages, mapGenerateContentSystemInstruction as systemInstruction, mapGenerateContentTools,
+  parseGenerateContentMessage, shouldContinueLongDecodeInteraction, streamLongDecodeInteraction, toGenerateContentSchema
+} from "./transport.js";
+import { createGeminiLanguageModel } from "./language-model.js";
 import { createGeminiDecisionModel } from "./decision.js";
 import { toBase64 } from "./encoding.js";
-import { normalizeInteractionUsage, normalizeGenerateContentUsage } from "./usage.js";
-import { mapResponseParts, requestsThoughts, thoughtPart } from "./thoughts.js";
-import { systemInstruction, mapMessages, mapNeonContent, toGeminiSchema, mapTools } from "./messages.js";
-import { geminiTextProfiles, modelCapabilities, assertCurrentGeminiGenerateInput, assertCurrentGeminiInteractionBody, generationConfig, usesGeminiThinkingLevel } from "./model-profiles.js";
-import { createGeminiSearchUsage } from "./search-usage.js";
-import { createGroundingCollector } from "./grounding.js";
+import { normalizeInteractionUsage } from "./usage.js";
+import { geminiTextProfiles, modelCapabilities, assertCurrentGeminiGenerateInput, assertCurrentGeminiInteractionBody, generationConfig } from "./model-profiles.js";
 import {
   capabilities,
   groundedCapabilities,
@@ -41,7 +42,6 @@ import {
   encodeMediaFrame,
   isCallableToolDefinition,
   toolInputJsonSchema,
-  isHostedToolDefinition,
   normalizeFinishReason,
   openWebSocketConnection,
   readBodyWithLimit,
@@ -87,7 +87,6 @@ import {
   type FileSearchStoresClient,
   type FileUploadInput,
   type FilesClient,
-  type GenerateResult,
   type GeneratedMedia,
   type GroundedGenerateResult,
   type GroundedLanguageModel,
@@ -633,7 +632,7 @@ const mapInteractionTools = (tools: ToolSet) => {
         type: "function",
         name: tool.name,
         ...(tool.description ? { description: tool.description } : {}),
-        parameters: toGeminiSchema(toolInputJsonSchema(tool.schema))
+        parameters: toGenerateContentSchema(toolInputJsonSchema(tool.schema))
       };
     }
     return mapInteractionHostedTool(tool);
@@ -642,48 +641,8 @@ const mapInteractionTools = (tools: ToolSet) => {
   return mapped.length ? mapped : undefined;
 };
 
-const mapToolConfig = (
-  toolChoice: ModelGenerateInput["toolChoice"],
-  tools: ModelGenerateInput["tools"],
-  messages: ModelMessage[]
-) => {
-  const latestMessage = messages.at(-1);
-  if (latestMessage?.role === "tool" && toolChoice !== "none") {
-    return undefined;
-  }
-
-  if (!toolChoice || toolChoice === "auto") {
-    return undefined;
-  }
-
-  if (toolChoice === "none") {
-    return {
-      functionCallingConfig: {
-        mode: "NONE"
-      }
-    };
-  }
-
-  if (toolChoice === "required") {
-    return {
-      functionCallingConfig: {
-        mode: "ANY"
-      }
-    };
-  }
-
-  const selectedTool = tools?.[toolChoice.toolName];
-  if (selectedTool && isHostedToolDefinition(selectedTool)) {
-    throw new UnsupportedFeatureError('Provider "gemini" does not support selecting a hosted tool by name.');
-  }
-
-  return {
-    functionCallingConfig: {
-      mode: "ANY",
-      allowedFunctionNames: [toolChoice.toolName]
-    }
-  };
-};
+const mapMessages = (messages: ModelMessage[]) => mapGenerateContentMessages(messages);
+const mapTools = (tools: ModelGenerateInput["tools"]) => mapGenerateContentTools(tools, { provider: "gemini" });
 
 const mapRealtimeProviderOptions = (providerOptions: Record<string, unknown> | undefined) =>
   providerOptions
@@ -1246,46 +1205,6 @@ const createGeminiRealtimeEventParser = (backgroundReasoning: () => boolean) => 
   };
 };
 
-const parseAssistantMessage = (candidate: any, longDecode = false, keepThoughts = false): ModelMessage => ({
-  role: "assistant",
-  parts:
-    mapResponseParts(candidate?.content?.parts, { provider: "gemini", longDecode, keepThoughts }, (part: any, index: number): ModelMessage["parts"][number] => {
-      if (part.text) {
-        return { type: "text", text: part.text,
-          ...(longDecode && typeof part.thoughtSignature === "string"
-            ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } } : {})
-        } as const;
-      }
-      if (part.functionCall) {
-        return {
-          type: "tool-call" as const,
-          toolCall: {
-            id: part.functionCall.id ?? `${part.functionCall.name}-${index}`,
-            name: part.functionCall.name,
-            input: part.functionCall.args ?? {},
-            ...(typeof part.thoughtSignature === "string"
-              ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } }
-              : {})
-          }
-        };
-      }
-      if (part.inlineData?.data && String(part.inlineData.mimeType ?? "").startsWith("image/")) {
-        return { type: "image", image: part.inlineData.data, mediaType: part.inlineData.mimeType } as const;
-      }
-      return { type: "text", text: JSON.stringify(part) } as const;
-    })
-});
-
-const extractGroundingSources = (candidate: any): GroundedGenerateResult["sources"] =>
-  (candidate?.groundingMetadata?.groundingChunks ?? [])
-    .map((chunk: any) => ({
-      title: chunk.web?.title,
-      url: chunk.web?.uri,
-      snippet: chunk.web?.snippet,
-      providerMetadata: chunk
-    }))
-    .filter((source: GroundedGenerateResult["sources"][number]) => typeof source.url === "string");
-
 class GeminiFilesClient implements FilesClient {
   constructor(
     private readonly apiKey: string,
@@ -1792,7 +1711,7 @@ class GeminiInteractionsClient implements InteractionsClient {
   }
 
   private body(input: InteractionCreateInput, stream = false) {
-    assertNeonInteraction(input);
+    assertLongDecodeInteraction(input);
     const tools = input.tools ? toToolSet(input.tools) : undefined;
     const body = {
       ...(input.modelId ? { model: input.modelId } : {}),
@@ -1836,7 +1755,7 @@ class GeminiInteractionsClient implements InteractionsClient {
       return normalizeInteraction(await parseJson(response));
     };
     try {
-      return shouldContinueNeonInteraction(input) ? await createNeonInteraction(input, send, signal) : await send(input);
+      return shouldContinueLongDecodeInteraction(input) ? await createLongDecodeInteraction(input, send, signal) : await send(input);
     } finally {
       cleanup();
     }
@@ -2075,7 +1994,7 @@ class GeminiInteractionsClient implements InteractionsClient {
   }
 
   async stream(input: InteractionCreateInput): Promise<AsyncIterable<StreamEvent>> {
-    if (!shouldContinueNeonInteraction(input)) return this.requestInteractionStream(input);
+    if (!shouldContinueLongDecodeInteraction(input)) return this.requestInteractionStream(input);
     const { signal, cleanup } = withTimeoutSignal(input);
     const send = (segment: InteractionCreateInput) => this.requestInteractionStream({
       ...segment, timeoutMs: undefined, abortSignal: signal
@@ -2083,7 +2002,7 @@ class GeminiInteractionsClient implements InteractionsClient {
     const first = await send(input).catch((error) => { cleanup(); throw error; });
     return (async function* () {
       try {
-        yield* streamNeonInteraction(input, first, send, signal);
+        yield* streamLongDecodeInteraction(input, first, send, signal);
       } finally {
         cleanup();
       }
@@ -2216,183 +2135,17 @@ class GeminiPredictionModel implements PredictionModel {
   }
 }
 
-// GenerateContent reports a normal stop for tool calls. Keep truncation and filtering reasons intact.
-const toolAwareFinishReason = (reason: string | undefined, hasToolCalls: boolean) => {
-  const normalized = normalizeFinishReason(reason);
-  return hasToolCalls && normalized === "stop" ? "tool-calls" as const : normalized;
-};
-
-class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
-  readonly provider = "gemini";
-  readonly capabilities: ModelCapabilities;
-
-  constructor(
-    readonly modelId: string,
-    private readonly apiKey: string,
-    private readonly baseURL: string,
-    private readonly fetcher: typeof globalThis.fetch
-  ) {
-    this.capabilities = { ...modelCapabilities(modelId), hostedTools: [
-      { route: "generate-content", tool: "google_search", limit: "unverified", metering: "derived" },
-      { route: "interactions", tool: "google_search", limit: "unverified", metering: "unverified" }
-    ] };
-  }
-
-  private url(action: string) {
-    const separator = action.includes("?") ? "&" : "?";
-    return `${this.baseURL}/models/${encodeGeminiPathSegment(this.modelId, "Gemini model ID")}:${action}${separator}key=${this.apiKey}`;
-  }
-
-  private request(input: ModelGenerateInput, action: string, signal: AbortSignal, continuationToken?: string) {
-    return withResponseRetry(
-      () => this.fetcher(this.url(action), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal,
-        body: JSON.stringify({
-          ...input.providerOptions,
-          store: generateContentStorage(input.providerOptions),
-          contents: usesGeminiLongDecode(this.modelId) ? mapNeonContent(input.messages) : mapMessages(input.messages),
-          systemInstruction: systemInstruction(input.messages),
-          tools: mapTools(input.tools),
-          toolConfig: mapToolConfig(input.toolChoice, input.tools, input.messages),
-          generationConfig: generationConfig(this.modelId, input),
-          ...(continuationToken !== undefined ? { continuationToken } : {})
-        })
-      }),
-      { ...input, abortSignal: signal },
-      "Gemini"
-    );
-  }
-
-  async generate(input: ModelGenerateInput): Promise<GenerateResult> {
-    assertCurrentGeminiGenerateInput("gemini", this.modelId, input);
-    const { signal, cleanup } = withTimeoutSignal(input);
-
-    try {
-      const send = (token?: string) => this.request(input, "generateContent", signal, token).then(parseJson);
-      const longDecode = usesGeminiLongDecode(this.modelId);
-      const { json, segments } = longDecode ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
-      const candidate = json.candidates?.[0];
-      const assistantMessage = parseAssistantMessage(candidate, longDecode, requestsThoughts(input));
-      const searchEnabled = Object.values(input.tools ?? {}).some(t => isHostedToolDefinition(t) && ["googleSearch", "google_search"].includes(t.type));
-      for (const segment of longDecode ? segments : [json]) {
-        if (searchEnabled || segment.candidates?.[0]?.groundingMetadata !== undefined) {
-          assistantMessage.parts.push({ type: "provider-data", provider: "gemini", data: createGeminiSearchUsage(this.modelId, randomUUID())(segment) });
-        }
-      }
-
-      return {
-        messages: [assistantMessage],
-        text: assistantMessage.parts
-          .filter((part) => part.type === "text")
-          .map((part) => part.text)
-          .join(""),
-        finishReason: toolAwareFinishReason(candidate?.finishReason, assistantMessage.parts.some((part) => part.type === "tool-call")),
-        providerFinishReason: candidate?.finishReason,
-        usage: normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata),
-        ...(segments.length > 1 ? { providerRequestCount: segments.length } : {}),
-        rawResponse: json
-      };
-    } finally {
-      cleanup();
-    }
-  }
-
-  async stream(input: ModelGenerateInput): Promise<AsyncIterable<StreamEvent>> {
-    assertCurrentGeminiGenerateInput("gemini", this.modelId, input);
-    const { signal, cleanup } = withTimeoutSignal(input);
-    const send = (token?: string) => this.request(input, "streamGenerateContent?alt=sse", signal, token);
-    const response = await send().catch((error) => { cleanup(); throw error; });
-    const longDecode = usesGeminiLongDecode(this.modelId);
-    const keepThoughts = requestsThoughts(input);
-    const chunks = longDecode
-      ? streamNeonContent(response, send, signal)
-      : (async function* () {
-          for await (const event of streamSSE(response)) yield JSON.parse(event.data);
-        })();
-
-    const searchEnabled = Object.values(input.tools ?? {}).some(t => isHostedToolDefinition(t) && ["googleSearch", "google_search"].includes(t.type));
-    const modelId = this.modelId;
-    let meter = createGeminiSearchUsage(modelId, randomUUID());
-    return (async function* () {
-      let previousUsage = "";
-      let hasToolCalls = false;
-      const collectGrounding = createGroundingCollector();
-      try {
-        if (searchEnabled) { const data = meter(); previousUsage = JSON.stringify(data); yield { type: "provider-data", provider: "gemini", data } satisfies StreamEvent; }
-        for await (const json of chunks) {
-          signal.throwIfAborted();
-          if (longDecode && json.neonContinuationToken) {
-            yield { type: "provider-data", provider: "gemini", data: {
-              type: "generate-content-continuation", continuationToken: json.neonContinuationToken
-            } } satisfies StreamEvent;
-            continue;
-          }
-          if (longDecode && json.neonSegmentEnd) {
-            const segment = json.neonSegmentEnd;
-            if (searchEnabled || segment.candidates?.[0]?.groundingMetadata !== undefined) {
-              yield { type: "provider-data", provider: "gemini", data: meter(segment) } satisfies StreamEvent;
-            }
-            meter = createGeminiSearchUsage(modelId, randomUUID());
-            previousUsage = "";
-            continue;
-          }
-          const candidate = json.candidates?.[0];
-          const parts = candidate?.content?.parts ?? [];
-
-          for (const [index, part] of parts.entries()) {
-            if (part.thought) {
-              if (keepThoughts && typeof part.text === "string" && part.text) yield thoughtPart("gemini", part.text);
-            } else if (part.text) {
-              yield { type: "text-delta", textDelta: part.text,
-                ...(longDecode && typeof part.thoughtSignature === "string"
-                  ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } } : {})
-              } satisfies StreamEvent;
-            }
-
-            if (part.functionCall) {
-              hasToolCalls = true;
-              yield {
-                type: "tool-call",
-                toolCall: {
-                  id: part.functionCall.id ?? `${part.functionCall.name}-${index}`,
-                  name: part.functionCall.name,
-                  input: part.functionCall.args ?? {},
-                  ...(typeof part.thoughtSignature === "string"
-                    ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } }
-                    : {})
-                }
-              } satisfies StreamEvent;
-            }
-          }
-
-          if (searchEnabled || candidate?.groundingMetadata !== undefined) {
-            const data = meter(json);
-            const key = JSON.stringify(data);
-            if (key !== previousUsage) { previousUsage = key; yield { type: "provider-data", provider: "gemini", data } satisfies StreamEvent; }
-          }
-          signal.throwIfAborted();
-          const grounding = collectGrounding(candidate?.groundingMetadata, candidate?.index ?? 0);
-          if (grounding) yield { type: "provider-data", provider: "gemini", data: grounding } satisfies StreamEvent;
-
-          if (candidate?.finishReason) {
-            signal.throwIfAborted();
-            yield {
-              type: "finish",
-              finishReason: toolAwareFinishReason(candidate.finishReason, hasToolCalls),
-              providerFinishReason: candidate.finishReason,
-              usage: normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata),
-              ...(longDecode && json.segmentCount > 1 ? { providerRequestCount: json.segmentCount } : {})
-            } satisfies StreamEvent;
-          }
-        }
-      } finally {
-        cleanup();
-      }
-    })();
-  }
-}
+const geminiLanguageModel = (modelId: string, apiKey: string, baseURL: string, fetcher: typeof globalThis.fetch) =>
+  createGeminiLanguageModel<GeminiLanguageModelOptions>(modelId, (request) => withResponseRetry(
+    () => fetcher(`${baseURL}/models/${encodeGeminiPathSegment(modelId, "Gemini model ID")}:${request.action}${request.action.includes("?") ? "&" : "?"}key=${apiKey}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: request.signal,
+      body: JSON.stringify(request.body)
+    }),
+    { ...request.input, abortSignal: request.signal },
+    "Gemini"
+  ), generateContentStorage);
 
 class GeminiEmbeddingModel implements EmbeddingModel {
   readonly provider = "gemini";
@@ -2731,55 +2484,8 @@ class GeminiSpeechModel implements SpeechModel {
   }
 }
 
-/** Build the shared generateContent image settings for Gemini and Vertex. */
-export function geminiImageGenerationConfig(
-  modelId: string,
-  input: { count?: number; outputMimeType?: string; aspectRatio?: string; size?: string },
-  config: Record<string, unknown>,
-  host: "gemini" | "vertex" = "gemini"
-) {
-  const base = {
-    responseModalities: ["TEXT", "IMAGE"],
-    ...(input.count ? { candidateCount: input.count } : {})
-  };
-  const dimensions = {
-    ...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
-    ...(input.size ? { imageSize: input.size } : {})
-  };
-  if (modelId !== "gemini-nano-banana-3") {
-    return {
-      ...base,
-      ...(input.outputMimeType ? { responseMimeType: input.outputMimeType } : {}),
-      ...(input.aspectRatio || input.size ? { imageConfig: dimensions } : {}),
-      ...config
-    };
-  }
-  for (const field of ["temperature", "topP", "topK", "seed", "logprobs", "responseLogprobs", "maxOutputTokens"]) {
-    if (config[field] !== undefined) throw new UnsupportedFeatureError("Nano Banana 3 does not support " + field + ".");
-  }
-  const image = config.imageConfig as Record<string, unknown> | undefined;
-  const output = image?.imageOutputOptions as Record<string, unknown> | undefined;
-  if (config.responseMimeType !== undefined || (host === "gemini" && output !== undefined)) {
-    throw new UnsupportedFeatureError("Nano Banana 3 uses imageConfig.background on Gemini and imageOutputOptions on Vertex.");
-  }
-  const mimeType = input.outputMimeType ?? output?.mimeType;
-  if (image?.background === "TRANSPARENT" && mimeType !== undefined && mimeType !== "image/png") {
-    throw new UnsupportedFeatureError("Transparent Nano Banana 3 images require PNG.");
-  }
-  // Gemini v1beta selects the format from the background. Only Vertex accepts imageOutputOptions.
-  if (host === "gemini" && mimeType !== undefined &&
-      !(image?.background === "TRANSPARENT" && mimeType === "image/png") &&
-      !(image?.background === "OPAQUE" && mimeType === "image/jpeg")) {
-    throw new UnsupportedFeatureError("Omit outputMimeType on Gemini or use TRANSPARENT for PNG and OPAQUE for JPEG.");
-  }
-  return {
-    ...base, ...config,
-    imageConfig: {
-      ...image, ...dimensions,
-      ...(host === "vertex" && mimeType ? { imageOutputOptions: { ...output, mimeType } } : {})
-    }
-  };
-}
+/** @deprecated Import `geminiImageGenerationConfig` from `@zhivex-ai/gemini/profiles`. */
+export const geminiImageGenerationConfig = imageGenerationConfig;
 
 class GeminiImageGenerationModel implements ImageGenerationModel {
   readonly provider = "gemini";
@@ -2827,7 +2533,7 @@ class GeminiImageGenerationModel implements ImageGenerationModel {
                 }
               ],
               ...providerOptions,
-              generationConfig: geminiImageGenerationConfig(this.modelId, input, generationConfig)
+              generationConfig: imageGenerationConfig(this.modelId, input, generationConfig)
             })
           }),
         input
@@ -3066,7 +2772,7 @@ class GeminiGroundedLanguageModel implements GroundedLanguageModel {
             body: JSON.stringify({
               ...input.providerOptions,
               store: generateContentStorage(input.providerOptions),
-              contents: usesGeminiLongDecode(this.modelId) ? mapNeonContent(input.messages) : mapMessages(input.messages),
+              contents: mapGenerateContentMessages(input.messages, { longDecode: usesGeminiLongDecode(this.modelId) }),
               systemInstruction: systemInstruction(input.messages),
               tools: [{ googleSearch: {} }],
               ...(continuationToken !== undefined ? { continuationToken } : {}),
@@ -3083,15 +2789,15 @@ class GeminiGroundedLanguageModel implements GroundedLanguageModel {
       ).then(parseJson);
 
       const { json, segments } = usesGeminiLongDecode(this.modelId)
-        ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
+        ? await generateLongDecodeContent(send, signal) : { json: await send(), segments: [] };
       const candidate = json.candidates?.[0];
-      const assistantMessage = parseAssistantMessage(candidate, usesGeminiLongDecode(this.modelId));
+      const assistantMessage = parseGenerateContentMessage(candidate, { longDecode: usesGeminiLongDecode(this.modelId) });
       return {
         text: assistantMessage.parts
           .filter((part) => part.type === "text")
           .map((part) => part.text)
           .join(""),
-        sources: segments.length ? segments.flatMap((segment) => extractGroundingSources(segment.candidates?.[0])) : extractGroundingSources(candidate),
+        sources: segments.length ? segments.flatMap((segment) => extractGenerateContentSources(segment.candidates?.[0])) : extractGenerateContentSources(candidate),
         finishReason: normalizeFinishReason(candidate?.finishReason),
         providerFinishReason: candidate?.finishReason,
         rawResponse: json
@@ -3337,7 +3043,7 @@ export const createGemini = (
   return createProviderAdapter({
     name: "gemini",
     decisionModel: (modelId = "gemini-decision-1") => createGeminiDecisionModel(modelId, apiKey, baseURL, fetcher),
-    languageModel: withModelCapabilityPolicy(options, isKnownModel, (modelId) => new GeminiLanguageModel(modelId, apiKey, baseURL, fetcher)),
+    languageModel: withModelCapabilityPolicy(options, isKnownModel, (modelId) => geminiLanguageModel(modelId, apiKey, baseURL, fetcher)),
     embeddingModel: (modelId) => new GeminiEmbeddingModel(modelId, apiKey, baseURL, fetcher),
     transcriptionModel: (modelId) =>
       new GeminiTranscriptionModel(
@@ -3373,7 +3079,8 @@ export const createGemini = (
   });
 };
 
-export { usesGeminiThinkingLevel };
+/** @deprecated Import `usesGeminiThinkingLevel` from `@zhivex-ai/gemini/profiles`. */
+export const usesGeminiThinkingLevel = thinkingLevelModel;
 export const geminiMcpTools = createMcpToolSet;
 export {
   googleCodeExecutionTool,

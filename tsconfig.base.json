@@ -54,6 +54,8 @@
       "@zhivex-ai/gateway": ["./packages/gateway/src/index.ts"],
       "@zhivex-ai/gateway/agents": ["./packages/gateway/src/agents.ts"],
       "@zhivex-ai/gemini": ["./packages/gemini/src/index.ts"],
+      "@zhivex-ai/gemini/transport": ["./packages/gemini/src/transport.ts"],
+      "@zhivex-ai/gemini/profiles": ["./packages/gemini/src/profiles.ts"],
       "@zhivex-ai/gemini/neon": ["./packages/gemini/src/neon.ts"],
       "@zhivex-ai/kimi": ["./packages/kimi/src/index.ts"],
       "@zhivex-ai/meta": ["./packages/meta/src/index.ts"],
