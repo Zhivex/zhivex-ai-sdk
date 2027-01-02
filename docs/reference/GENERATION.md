@@ -304,3 +304,25 @@ When `redaction` is enabled and leaves a step's text unchanged, `streamText().co
 
 `instanceof` checks against core error classes also recognize errors created by another installed copy of `@zhivex-ai/core`, for example when a package manager nests a second version under an adapter. Each core class carries a stable brand, and subclass relationships are preserved: a `ToolNotRegisteredError` from either copy is a `ValidationError`. Errors from older copies without the brand are recognized by `name` and their distinctive fields; classes without such fields, such as `ValidationError` and `ConflictError`, must also extend a `ZhivexAIError`. Subclasses defined outside core match their core ancestors across copies and keep exact `instanceof` identity for themselves. An older copy that performs the check itself still recognizes only its own errors.
 
+
+## Finish events and truncated streams
+
+`streamText()` emits one `finish` event for each model response and a final `finish` for the whole call, so a two-step tool loop produces three. The `scope` field tells them apart. `scope: "step"` carries that step's finish reason and usage. `scope: "operation"` is the last event of a successful call and carries the aggregated usage. Events emitted directly by an adapter have no `scope`.
+
+```ts
+for await (const event of result.eventStream) {
+  if (event.type === "finish" && event.scope === "operation") {
+    console.log(event.finishReason, event.usage);
+  }
+}
+```
+
+Agent and gateway streams carry the same field. `streamObject()` forwards the same events and emits `object-complete` after the operation `finish`. UI chunks from `toUIMessageStream()` do not include `scope`.
+
+By default, a model stream that ends without a `finish` event is reported as `finishReason: "stop"`. Set `missingFinishMode: "error"` on `streamText()` or `streamObject()` to treat it as truncated:
+
+```ts
+const result = streamText({ model, prompt, missingFinishMode: "error" });
+```
+
+The call then fails with a `ParseError` through `eventStream` and `collect()`. Tool calls from the truncated step do not run and `onModelStep` is not called for it. If `abortSignal` was aborted, the call rejects with the abort reason. `generateText()` ignores this option, and agent runs and gateway requests do not expose it. The check relies on the adapter omitting `finish` when its response is cut short.

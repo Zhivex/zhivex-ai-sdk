@@ -193,6 +193,12 @@ export type GenerateTextOptions<
     maxSteps?: number | "unlimited";
     /** Streaming replay/queue limits. Full replay with overflow errors is the default. */
     streamBuffer?: BoundedReplayBroadcastOptions;
+    /**
+     * How `streamText` and `streamObject` treat a model stream that ends without a
+     * `finish` event. `"ignore"` (default) reports `finishReason: "stop"`. `"error"`
+     * fails with `ParseError` before that step's tools run. `generateText` ignores it.
+     */
+    missingFinishMode?: "ignore" | "error";
     temperature?: number;
     topP?: number;
     seed?: number;

@@ -33,12 +33,12 @@ import {
   providerDataPart,
   resultMessages,
   serializeJsonValue,
-  toolCallPart,
-  toolResultPart
+  toolCallPart
 } from "./messages.js";
 import { createMergedAbortSignal, withTimeoutSignal } from "./runtime.js";
 import { hasExternalEffects, isComputerEffectTool, isUnknownToolExecution, trackToolDispatch, unknownToolExecution } from "./tool-execution-outcome.js";
-import { resolveStepCeiling, selectActiveTools, stopConditionMet } from "./loop-controls.js";
+import { resolveStepCeiling, selectActiveTools } from "./loop-controls.js";
+import { executeGeneration, extractToolCalls, type ExecutorOperations, type StepAdapter } from "./generation-executor.js";
 import { resolveLanguageModel } from "./model-registry.js";
 import { applyOutputSpec, readObjectOutput, type GenerateOutputSpec } from "./output.js";
 import { createStructuredOutputPrompt } from "./structured-output-prompt.js";
@@ -944,32 +944,6 @@ const executeTools = async (
 
 export { normalizeMessages } from "./normalize-messages.js";
 
-const extractToolCalls = (messages: ModelMessage[]): ToolCall[] =>
-  messages.flatMap((message) =>
-    message.parts
-      .filter((part): part is Extract<ModelMessage["parts"][number], { type: "tool-call" }> => part.type === "tool-call")
-      .map((part) => part.toolCall)
-  );
-
-const extractUnresolvedToolCalls = (messages: ModelMessage[]): ToolCall[] => {
-  // Provider call IDs can repeat across steps. A receipt resolves only a
-  // preceding occurrence, never a later call that happens to reuse its ID.
-  const pending = new Map<string, ToolCall>();
-  for (const message of messages) {
-    for (const part of message.parts) {
-      if (part.type === "tool-call") {
-        if (pending.has(part.toolCall.id)) {
-          throw new ValidationError(`Duplicate tool-call ID "${part.toolCall.id}" is not allowed.`);
-        }
-        pending.set(part.toolCall.id, part.toolCall);
-      } else if (part.type === "tool-result") {
-        pending.delete(part.toolResult.toolCallId);
-      }
-    }
-  }
-  return [...pending.values()];
-};
-
 /** Rebuild step-local tools when resuming a previously planned agent batch. */
 const recoveryTools = async (
   options: AnyGenerateTextOptions,
@@ -1032,208 +1006,80 @@ const validateStep = (
   return model;
 };
 
+type PlannedStep = Awaited<ReturnType<typeof planStep>>;
+
+const executorOperations: ExecutorOperations<AnyGenerateTextOptions, PlannedStep, ToolPreflightResult> = {
+  toRequest,
+  recoveryTools,
+  planStep,
+  assertEgress,
+  preflightTools,
+  preflightModelResponse,
+  executeTools,
+  aggregateUsage: aggregateTokenUsage,
+  present: (options, output, active) => attachOutput(options, presentOutput(output, active))
+};
+
+const prepareExecution = (input: GenerateTextOptions<any, any>) => {
+  // A fresh, non-serializable identity spans every step of this invocation. The
+  // enumerable symbol survives runtime context spreads but never enters JSON state.
+  const bound = bindGenerateOptions(input);
+  const options: AnyGenerateTextOptions = { ...bound, toolContext: { ...bound.toolContext,
+    [Symbol.for("@zhivex-ai/core/tool-execution-scope")]: Object.freeze({}) } };
+  const redaction = resolveGenerationRedaction(options.redaction);
+  const maxSteps = resolveStepCeiling(options);
+  const messages = buildMessages(options);
+  const tools = selectActiveTools(toToolSet(options.tools), options.activeTools);
+  return { execution: { options, redaction, maxSteps, messages, tools: tools ?? {} }, tools };
+};
+
+const batchAdapter = (
+  options: AnyGenerateTextOptions,
+  redaction: ActiveGenerationRedaction | undefined
+): StepAdapter<PlannedStep> => {
+  let effectsPossible = false;
+  return {
+    onToolEffects: () => { effectsPossible = true; },
+    checkAbort(point, betweenSteps) {
+      // Stop between steps, after tool results are checkpointed. The first dispatch
+      // leaves cancellation to the adapter, and a completed response is still reported.
+      if (betweenSteps && (point === "before-step" || point === "before-dispatch")) throwIfAborted(options.abortSignal);
+    },
+    async execute(planned) {
+      const startedAt = Date.now();
+      let response: GenerateResult;
+      try {
+        response = await planned.model.generate(planned.request);
+      } catch (error) {
+        throw withPossibleToolEffects(error, effectsPossible);
+      }
+      recordStepTiming(planned.request, planned.model, startedAt);
+      const responseMessages = resultMessages(response);
+      const toolCalls = extractToolCalls(responseMessages);
+      const stored = sealGenerateResult({ ...response, messages: responseMessages }, redaction);
+      return { response: stored, messages: stored.messages ?? [], toolCalls, preflightResponse: response };
+    }
+  };
+};
+
 export const generateText = async <
   TModel extends LanguageModel,
   TContext = unknown
 >(
   input: GenerateTextOptions<TModel, TContext>
 ): Promise<GenerateTextOutput> => {
-  // A fresh, non-serializable identity spans every step of this invocation. The
-  // enumerable symbol survives runtime context spreads but never enters JSON state.
-  let options: AnyGenerateTextOptions = bindGenerateOptions(input);
-  options = { ...options, toolContext: { ...options.toolContext,
-    [Symbol.for("@zhivex-ai/core/tool-execution-scope")]: Object.freeze({}) } };
-  const activeRedaction = resolveGenerationRedaction(options.redaction);
-  const maxSteps = resolveStepCeiling(options);
-  const allMessages = buildMessages(options);
-  const steps: GenerateTextOutput["steps"] = [];
-  const tools = selectActiveTools(toToolSet(options.tools), options.activeTools);
-  const resolvedTools = tools ?? {};
+  const { execution, tools } = prepareExecution(input);
+  const { options } = execution;
   if (!options.prepareStep) {
-    validateStep(options, options.prepareModelMessages ? [] : allMessages, tools);
+    validateStep(options, options.prepareModelMessages ? [] : execution.messages, tools);
   }
+  return executeGeneration(execution, executorOperations, batchAdapter(options, execution.redaction));
+};
 
-  const toolResults: ToolExecutionResult[] = [];
-  const generatedMessages: ModelMessage[] = [];
-  const approvalRequests: NonNullable<GenerateTextOutput["approvalRequests"]> = [];
-  let finalResult: GenerateResult | undefined;
-  let effectsPossible = false;
-
-  const pendingToolCalls = extractUnresolvedToolCalls(allMessages);
-  if (pendingToolCalls.length) {
-    const request = toRequest(options, allMessages);
-    const step = options.stepOffset ?? 0;
-    const preflight = await preflightTools(pendingToolCalls, options, {
-      request,
-      step,
-      tools: await recoveryTools(options, allMessages, resolvedTools)
-    });
-    if (preflight.approvalRequests.length) {
-      approvalRequests.push(...preflight.approvalRequests);
-      return attachOutput(options, presentOutput({
-        text: "",
-        finishReason: "tool-calls",
-        steps,
-        messages: allMessages,
-        toolResults,
-        approvalRequests
-      }, activeRedaction));
-    }
-    await options.onBeforeToolExecution?.({ request, step, toolCalls: pendingToolCalls });
-    let recoveredToolResults: ToolExecutionResult[];
-    try {
-      effectsPossible = true;
-      recoveredToolResults = await executeTools(preflight, options, {
-        request,
-        step
-      });
-    } catch (error) {
-      if (!(error instanceof ToolExecutionSuspendedError)) {
-        throw error;
-      }
-      const visibleResults = sealToolResults(error.completedResults, activeRedaction);
-      toolResults.push(...visibleResults);
-      for (const result of visibleResults) {
-        allMessages.push({ role: "tool", parts: [toolResultPart(result)] });
-      }
-      if (visibleResults.length) {
-        await options.onToolExecutionComplete?.({
-          request,
-          step,
-          toolResults: visibleResults
-        });
-      }
-      approvalRequests.push(...error.approvals);
-      return attachOutput(options, presentOutput({
-        text: "",
-        finishReason: "tool-calls",
-        steps,
-        messages: allMessages,
-        toolResults,
-        approvalRequests
-      }, activeRedaction));
-    }
-    const visibleRecovered = sealToolResults(recoveredToolResults, activeRedaction);
-    toolResults.push(...visibleRecovered);
-    for (const result of visibleRecovered) {
-      allMessages.push({ role: "tool", parts: [toolResultPart(result)] });
-    }
-    await options.onToolExecutionComplete?.({ request, step, toolResults: visibleRecovered });
+const assertStreamingSupport = (model: LanguageModel, capabilities: { streaming: boolean }) => {
+  if (!model.stream || !capabilities.streaming) {
+    throw new ValidationError(`Model "${model.provider}/${model.modelId}" does not support streaming.`);
   }
-
-  for (let step = 0; (maxSteps === "unlimited" || step < maxSteps); step += 1) {
-    // Stop between steps, after tool results are checkpointed. Recovered calls belong
-    // to an earlier step. The first dispatch still leaves cancellation to the adapter.
-    const betweenSteps = step > 0 || pendingToolCalls.length > 0;
-    if (betweenSteps) throwIfAborted(options.abortSignal);
-    const absoluteStep = (options.stepOffset ?? 0) + step + 1;
-    const preparedMessages = await options.prepareModelMessages?.({
-      messages: structuredClone(allMessages),
-      step: absoluteStep
-    });
-    if (preparedMessages) {
-      allMessages.splice(0, allMessages.length, ...structuredClone(preparedMessages));
-    }
-    const planned = await planStep(options, allMessages, steps, absoluteStep, step, activeRedaction);
-    const request = planned.request;
-    const stepOptions = planned.stepOptions;
-    await assertEgress(stepOptions);
-    await options.onBeforeModelStep?.({ request, step: absoluteStep });
-    if (betweenSteps) throwIfAborted(options.abortSignal);
-    const startedAt = Date.now();
-    let response: GenerateResult;
-    try {
-      response = await planned.model.generate(request);
-    } catch (error) {
-      throw withPossibleToolEffects(error, effectsPossible);
-    }
-    recordStepTiming(request, planned.model, startedAt);
-
-    const responseMessages = resultMessages(response);
-    const toolCalls = extractToolCalls(responseMessages);
-    const storedResponse = sealGenerateResult({ ...response, messages: responseMessages }, activeRedaction);
-    const storedMessages = storedResponse.messages ?? [];
-    steps.push({ request, response: storedResponse });
-    finalResult = storedResponse;
-    if (storedMessages.length) {
-      allMessages.push(...storedMessages);
-      generatedMessages.push(...storedMessages);
-    }
-
-    const preflight = await preflightModelResponse(toolCalls, stepOptions, {
-      request, step: absoluteStep, tools: planned.tools
-    }, response, steps.map(step => step.response.usage));
-    if (preflight?.approvalRequests.length) {
-      approvalRequests.push(...preflight.approvalRequests);
-    }
-    await options.onModelStep?.({
-      request,
-      response: storedResponse,
-      step: absoluteStep,
-      toolCalls,
-      approvalRequests: preflight?.approvalRequests ?? []
-    });
-    if (!toolCalls.length || preflight?.approvalRequests.length) {
-      break;
-    }
-
-    await options.onBeforeToolExecution?.({ request, step: absoluteStep, toolCalls });
-    let currentToolResults: ToolExecutionResult[];
-    try {
-      effectsPossible = true;
-      currentToolResults = await executeTools(preflight!, stepOptions, {
-        request,
-        step: absoluteStep
-      });
-    } catch (error) {
-      if (!(error instanceof ToolExecutionSuspendedError)) {
-        throw error;
-      }
-      const visibleSuspended = sealToolResults(error.completedResults, activeRedaction);
-      toolResults.push(...visibleSuspended);
-      for (const result of visibleSuspended) {
-        allMessages.push({
-          role: "tool",
-          parts: [toolResultPart(result)]
-        });
-      }
-      if (visibleSuspended.length) {
-        await options.onToolExecutionComplete?.({
-          request,
-          step: absoluteStep,
-          toolResults: visibleSuspended
-        });
-      }
-      approvalRequests.push(...error.approvals);
-      break;
-    }
-    const visibleResults = sealToolResults(currentToolResults, activeRedaction);
-    toolResults.push(...visibleResults);
-
-    for (const result of visibleResults) {
-      allMessages.push({
-        role: "tool",
-        parts: [toolResultPart(result)]
-      });
-    }
-    await options.onToolExecutionComplete?.({ request, step: absoluteStep, toolResults: visibleResults });
-    if (await stopConditionMet(options.stopWhen, steps)) break;
-  }
-
-  if (!finalResult) {
-    throw new ParseError("Model did not return a result.");
-  }
-
-  return attachOutput(options, presentOutput({
-    text: getTextFromMessages(generatedMessages),
-    finishReason: finalResult.finishReason,
-    providerFinishReason: finalResult.providerFinishReason,
-    usage: aggregateTokenUsage(steps.map((step) => step.response.usage)),
-    steps,
-    messages: allMessages,
-    toolResults,
-    approvalRequests
-  }, activeRedaction));
 };
 
 export const streamText = <
@@ -1242,21 +1088,16 @@ export const streamText = <
 >(
   input: GenerateTextOptions<TModel, TContext>
 ): StreamTextResult => {
-  // A fresh, non-serializable identity spans every step of this invocation. The
-  // enumerable symbol survives runtime context spreads but never enters JSON state.
-  let options: AnyGenerateTextOptions = bindGenerateOptions(input);
-  options = { ...options, toolContext: { ...options.toolContext,
-    [Symbol.for("@zhivex-ai/core/tool-execution-scope")]: Object.freeze({}) } };
-  const activeRedaction = resolveGenerationRedaction(options.redaction);
-  const maxSteps = resolveStepCeiling(options);
-  const baseMessages = buildMessages(options);
-  const tools = selectActiveTools(toToolSet(options.tools), options.activeTools);
-  const resolvedTools = tools ?? {};
+  const { execution, tools } = prepareExecution(input);
+  let options = execution.options;
+  const activeRedaction = execution.redaction;
+  const missingFinishMode = options.missingFinishMode ?? "ignore";
+  if (missingFinishMode !== "ignore" && missingFinishMode !== "error") {
+    throw new ValidationError('The "missingFinishMode" option must be "ignore" or "error".');
+  }
   if (!options.prepareStep) {
-    const effective = validateStep(options, options.prepareModelMessages ? [] : baseMessages, tools);
-    if (!options.model.stream || !effective.capabilities.streaming) {
-      throw new ValidationError(`Model "${options.model.provider}/${options.model.modelId}" does not support streaming.`);
-    }
+    const effective = validateStep(options, options.prepareModelMessages ? [] : execution.messages, tools);
+    assertStreamingSupport(options.model, effective.capabilities);
   }
 
   const broadcast = new BoundedReplayBroadcast<StreamEvent>(options.streamBuffer);
@@ -1280,110 +1121,19 @@ export const streamText = <
     accepts: (event: StreamEvent) => boolean = () => true
   ) => broadcast.stream(accepts);
 
-  const runner = async (): Promise<GenerateTextOutput> => {
-    options.abortSignal?.throwIfAborted();
-    const allMessages = [...baseMessages];
-    const generatedMessages: ModelMessage[] = [];
-    const steps: GenerateTextOutput["steps"] = [];
-    const toolResults: ToolExecutionResult[] = [];
-    const approvalRequests: NonNullable<GenerateTextOutput["approvalRequests"]> = [];
-    let finalResult: GenerateResult | undefined;
-
-    const pendingToolCalls = extractUnresolvedToolCalls(allMessages);
-    if (pendingToolCalls.length) {
-      const request = toRequest(options, allMessages);
-      const step = options.stepOffset ?? 0;
-      const preflight = await preflightTools(pendingToolCalls, options, {
-        request,
-        step,
-        tools: await recoveryTools(options, allMessages, resolvedTools)
-      });
-      if (preflight.approvalRequests.length) {
-        approvalRequests.push(...preflight.approvalRequests);
-        for (const approval of preflight.approvalRequests) {
-          await publish({ type: "tool-approval-request", approval });
-        }
-        await publish({ type: "finish", finishReason: "tool-calls" }, true);
-        broadcast.close();
-        return attachOutput(options, presentOutput({
-          text: "",
-          finishReason: "tool-calls",
-          steps,
-          messages: allMessages,
-          toolResults,
-          approvalRequests
-        }, activeRedaction));
-      }
-      await options.onBeforeToolExecution?.({ request, step, toolCalls: pendingToolCalls });
-      let recoveredToolResults: ToolExecutionResult[];
-      try {
-        effectsPossible = true;
-        recoveredToolResults = await executeTools(preflight, options, {
-          request,
-          step
-        });
-      } catch (error) {
-        if (!(error instanceof ToolExecutionSuspendedError)) {
-          throw error;
-        }
-        const visibleResults = sealToolResults(error.completedResults, activeRedaction);
-        toolResults.push(...visibleResults);
-        for (const result of visibleResults) {
-          await publish({ type: "tool-result", toolResult: result });
-          allMessages.push({ role: "tool", parts: [toolResultPart(result)] });
-        }
-        if (visibleResults.length) {
-          await options.onToolExecutionComplete?.({
-            request,
-            step,
-            toolResults: visibleResults
-          });
-        }
-        approvalRequests.push(...error.approvals);
-        for (const approval of error.approvals) {
-          await publish({ type: "tool-approval-request", approval });
-        }
-        await publish({ type: "finish", finishReason: "tool-calls" }, true);
-        broadcast.close();
-        return attachOutput(options, presentOutput({
-          text: "",
-          finishReason: "tool-calls",
-          steps,
-          messages: allMessages,
-          toolResults,
-          approvalRequests
-        }, activeRedaction));
-      }
-      const visibleRecovered = sealToolResults(recoveredToolResults, activeRedaction);
-      toolResults.push(...visibleRecovered);
-      for (const result of visibleRecovered) {
-        await publish({ type: "tool-result", toolResult: result });
-        allMessages.push({ role: "tool", parts: [toolResultPart(result)] });
-      }
-      await options.onToolExecutionComplete?.({ request, step, toolResults: visibleRecovered });
-    }
-
-    for (let step = 0; (maxSteps === "unlimited" || step < maxSteps); step += 1) {
-      options.abortSignal?.throwIfAborted();
-      const absoluteStep = (options.stepOffset ?? 0) + step + 1;
-      const preparedMessages = await options.prepareModelMessages?.({
-        messages: structuredClone(allMessages),
-        step: absoluteStep
-      });
-      if (preparedMessages) {
-        allMessages.splice(0, allMessages.length, ...structuredClone(preparedMessages));
-      }
-      const planned = await planStep(options, allMessages, steps, absoluteStep, step, activeRedaction);
-      const request = planned.request;
-      const stepOptions = planned.stepOptions;
-      if (!planned.model.stream || !planned.capabilities.streaming) {
-        throw new ValidationError(`Model "${planned.model.provider}/${planned.model.modelId}" does not support streaming.`);
-      }
-      await assertEgress(stepOptions);
-      await options.onBeforeModelStep?.({ request, step: absoluteStep });
+  const adapter: StepAdapter<PlannedStep> = {
+    checkAbort: () => options.abortSignal?.throwIfAborted(),
+    validatePlan: (planned) => assertStreamingSupport(planned.model, planned.capabilities),
+    publish,
+    async complete(result) {
+      await publish({ type: "finish", ...result, scope: "operation" }, true);
+      broadcast.close();
+    },
+    onToolEffects: () => { effectsPossible = true; },
+    async execute(planned, step) {
+      const { request } = planned;
       const startedAt = Date.now();
-      options.abortSignal?.throwIfAborted();
-      const stream = await planned.model.stream(request);
+      const stream = await planned.model.stream!(request);
       const stepParts: ModelMessage["parts"] = [];
       // Default adapters collect text first. Signed histories must keep interleaved blocks in order.
       const textParts: ModelMessage["parts"] = planned.capabilities.preserveStreamPartOrder ? stepParts : [];
@@ -1407,6 +1157,7 @@ export const streamText = <
       let providerRequestCount: number | undefined;
       let usage = undefined;
       let pendingFinish: Extract<StreamEvent, { type: "finish" }> | undefined;
+      let finished = false;
 
       for await (const event of stream) {
         options.abortSignal?.throwIfAborted();
@@ -1419,8 +1170,10 @@ export const streamText = <
           if (textDelta) await publish({ ...event, textDelta });
         } else if (event.type === "tool-call" && activeRedaction?.toolInputs) {
           await publish({ ...event, toolCall: redactToolCall(event.toolCall, activeRedaction.policy) });
-        } else if (event.type === "finish" && textRedactor) {
-          pendingFinish = event;
+        } else if (event.type === "finish") {
+          const stepFinish: StreamEvent = { ...event, scope: "step" };
+          if (textRedactor) pendingFinish = stepFinish;
+          else await publish(stepFinish);
         } else {
           await publish(event);
         }
@@ -1446,11 +1199,17 @@ export const streamText = <
         }
 
         if (event.type === "finish") {
+          finished = true;
           finishReason = event.finishReason;
           providerFinishReason = event.providerFinishReason;
           usage = event.usage;
           providerRequestCount = event.providerRequestCount;
         }
+      }
+      if (!finished && missingFinishMode === "error") {
+        // Cancellation wins over truncation. Tool calls from an incomplete response never run.
+        options.abortSignal?.throwIfAborted();
+        throw new ParseError(`Model "${planned.model.provider}/${planned.model.modelId}" stream ended without a finish event at step ${step}.`);
       }
       flushPlainText();
       const collectedParts = textParts === stepParts || !textParts.length ? stepParts : textParts.concat(stepParts);
@@ -1468,7 +1227,7 @@ export const streamText = <
       const stepMessages: ModelMessage[] = parts.length ? [{ role: "assistant", parts }] : [];
       const toolCalls = extractToolCalls(stepMessages);
       const sealedStepMessages = sealModelMessages(stepMessages, activeRedaction);
-      finalResult = sealGenerateResult({
+      const finalResult = sealGenerateResult({
         messages: sealedStepMessages,
         text: textBuffer,
         images: generatedImages.length ? generatedImages : undefined,
@@ -1478,106 +1237,16 @@ export const streamText = <
         ...(providerRequestCount !== undefined ? { providerRequestCount } : {})
       }, activeRedaction);
 
-      steps.push({ request, response: finalResult });
-      allMessages.push(...(finalResult.messages ?? sealedStepMessages));
-      generatedMessages.push(...(finalResult.messages ?? sealedStepMessages));
-
-      options.abortSignal?.throwIfAborted();
-      const preflight = await preflightModelResponse(toolCalls, stepOptions, {
-        request, step: absoluteStep, tools: planned.tools
-      }, finalResult, steps.map(step => step.response.usage), publish);
-      if (preflight?.approvalRequests.length) {
-        approvalRequests.push(...preflight.approvalRequests);
-        for (const approval of preflight.approvalRequests) {
-          await publish({ type: "tool-approval-request", approval });
-        }
-      }
-      await options.onModelStep?.({
-        request,
+      return {
         response: finalResult,
-        step: absoluteStep,
+        messages: finalResult.messages ?? sealedStepMessages,
         toolCalls,
-        approvalRequests: preflight?.approvalRequests ?? []
-      });
-      if (!toolCalls.length || preflight?.approvalRequests.length) {
-        break;
-      }
-
-      await options.onBeforeToolExecution?.({ request, step: absoluteStep, toolCalls });
-      let currentToolResults: ToolExecutionResult[];
-      try {
-        effectsPossible = true;
-        currentToolResults = await executeTools(preflight!, stepOptions, {
-          request,
-          step: absoluteStep
-        });
-      } catch (error) {
-        if (!(error instanceof ToolExecutionSuspendedError)) {
-          throw error;
-        }
-        const visibleSuspended = sealToolResults(error.completedResults, activeRedaction);
-        toolResults.push(...visibleSuspended);
-        for (const result of visibleSuspended) {
-          await publish({ type: "tool-result", toolResult: result });
-          allMessages.push({
-            role: "tool",
-            parts: [toolResultPart(result)]
-          });
-        }
-        if (visibleSuspended.length) {
-          await options.onToolExecutionComplete?.({
-            request,
-            step: absoluteStep,
-            toolResults: visibleSuspended
-          });
-        }
-        approvalRequests.push(...error.approvals);
-        for (const approval of error.approvals) {
-          await publish({ type: "tool-approval-request", approval });
-        }
-        break;
-      }
-      const visibleResults = sealToolResults(currentToolResults, activeRedaction);
-      toolResults.push(...visibleResults);
-
-      for (const toolResult of visibleResults) {
-        await publish({ type: "tool-result", toolResult });
-        allMessages.push({
-          role: "tool",
-          parts: [toolResultPart(toolResult)]
-        });
-      }
-      await options.onToolExecutionComplete?.({ request, step: absoluteStep, toolResults: visibleResults });
-      if (await stopConditionMet(options.stopWhen, steps)) break;
+        preflightResponse: finalResult
+      };
     }
-
-    if (!finalResult) {
-      throw new ParseError("Model did not return a result.");
-    }
-
-    const usage = aggregateTokenUsage(steps.map((step) => step.response.usage));
-
-    await publish({
-      type: "finish",
-      finishReason: finalResult.finishReason,
-      providerFinishReason: finalResult.providerFinishReason,
-      usage
-    }, true);
-    broadcast.close();
-
-    return attachOutput(options, presentOutput({
-      text: getTextFromMessages(generatedMessages),
-      finishReason: finalResult.finishReason,
-      providerFinishReason: finalResult.providerFinishReason,
-      usage,
-      steps,
-      messages: allMessages,
-      toolResults,
-      approvalRequests
-    }, activeRedaction));
   };
 
-  finalResultPromise = runner().catch(async (error) => {
+  finalResultPromise = executeGeneration({ ...execution, options }, executorOperations, adapter).catch(async (error) => {
     const contextualizedError = withPossibleToolEffects(error, effectsPossible);
     if (!broadcast.isClosed) {
       await publish({
