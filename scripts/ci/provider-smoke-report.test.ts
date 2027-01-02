@@ -107,6 +107,9 @@ describe("provider smoke registry", () => {
     try {
       expect(runProviderConformanceCli(args, () => ({ report: complete, processStatus: 0 }))).toBe(0);
       expect(runProviderConformanceCli(args, () => ({ report: complete, processStatus: 1 }))).toBe(1);
+      const partial = offlineReport(contractRouteNames, check => check === "maps a stream error" ? "skipped" : "passed");
+      expect(runProviderConformanceCli(args, () => ({ report: partial, processStatus: 0 }))).toBe(1);
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("did not pass every check"));
       expect(runProviderConformanceCli(args, () => ({ report: offlineReport(["openai"]), processStatus: 0 }))).toBe(1);
       expect(error).toHaveBeenCalledWith(expect.stringContaining("did not report every route"));
     } finally {

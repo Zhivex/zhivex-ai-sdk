@@ -578,7 +578,12 @@ export const runProviderConformanceCli = (args: string[], offlineRunner = runOff
       console.error("error: The adapter contract suite did not report every route and capability.");
       return 1;
     }
-    if (offlineOutcome.processStatus !== 0 || !offlineOutcome.report.success) return 1;
+    // Vitest succeeds when checks are skipped, so inspect each capability.
+    if (offlineOutcome.processStatus !== 0 || !offlineOutcome.report.success ||
+        recorded.some(result => result.status !== "offline_passed")) {
+      console.error("error: The adapter contract suite did not pass every check.");
+      return 1;
+    }
   }
   if (options.runLive && liveOutcome?.processStatus && liveOutcome.processStatus !== 0) return 1;
   return 0;
