@@ -5,6 +5,7 @@ import {
   generateLongDecodeContent,
   mapGenerateContentSystemInstruction as systemInstruction,
   normalizeGenerateContentUsage,
+  normalizeGenerateContentFinish,
   parseGenerateContentMessage,
   validateLongDecodeOutputLimit
 } from "@zhivex-ai/gemini/transport";
@@ -13,7 +14,6 @@ import { capabilities, groundedCapabilities, vertexGeminiProfile } from "./capab
 import {
   ConfigurationError,
   UnsupportedFeatureError,
-  normalizeFinishReason,
   withTimeoutSignal,
   type GroundedGenerateResult,
   type GroundedLanguageModel,
@@ -267,8 +267,7 @@ export class VertexGroundedLanguageModel implements GroundedLanguageModel {
           .map((part) => part.text)
           .join(""),
         sources: segments.length ? segments.flatMap((segment) => extractGenerateContentSources(segment.candidates?.[0])) : extractGenerateContentSources(candidate),
-        finishReason: normalizeFinishReason(candidate?.finishReason),
-        providerFinishReason: candidate?.finishReason,
+        ...normalizeGenerateContentFinish(json),
         usage: normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata),
         rawResponse: json
       };

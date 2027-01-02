@@ -11,7 +11,7 @@ import {
   mapGenerateContentTools, toGenerateContentSchema, type GenerateContentToolOptions
 } from "./messages.js";
 import { mapGenerateContentThinking } from "./reasoning.js";
-import { messageText, parseGenerateContentMessage, toolAwareFinishReason } from "./response.js";
+import { messageText, normalizeGenerateContentFinish, parseGenerateContentMessage, promptBlockReason, toolAwareFinishReason } from "./response.js";
 import { requestsThoughts, thoughtPart } from "./thoughts.js";
 import { normalizeGenerateContentUsage } from "./usage.js";
 import { streamValidatedGenerateContent, validateGenerateContent } from "./validated.js";
@@ -50,7 +50,8 @@ export interface GenerateContentPolicy<TProviderOptions extends ProviderOptions 
   extends Omit<GenerateContentToolOptions, "provider"> {
   /**
    * `immediate` (default) emits tool calls as they arrive. `validated` holds them
-   * until a valid `STOP`, fails on truncated responses and maps prompt blocks.
+   * until a valid `STOP` and fails on truncated responses. Both report blocked
+   * prompts and filtered candidates as `"content-filter"`.
    */
   responsePolicy?: "immediate" | "validated";
   /** Follows continuation tokens across segments. Defaults to `usesGeminiLongDecode(modelId)`. */
@@ -109,6 +110,10 @@ async function* streamImmediate(
   observer?: GenerateContentStreamObserver
 ): AsyncGenerator<StreamEvent> {
   let hasToolCalls = false;
+  let finished = false;
+  let promptBlock: string | undefined;
+  let latestUsage: ReturnType<typeof normalizeGenerateContentUsage>;
+  let providerRequestCount: number | undefined;
   yield* observer?.start?.() ?? [];
   for await (const json of chunks) {
     signal.throwIfAborted();
@@ -153,8 +158,13 @@ async function* streamImmediate(
 
     yield* observer?.chunk?.(json) ?? [];
 
-    if (candidate?.finishReason) {
+    promptBlock = promptBlockReason(json) ?? promptBlock;
+    latestUsage = normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata) ?? latestUsage;
+    if (promptBlock) {
+      if (longDecode && json.segmentCount > 1) providerRequestCount = json.segmentCount;
+    } else if (candidate?.finishReason) {
       signal.throwIfAborted();
+      finished = true;
       yield {
         type: "finish",
         finishReason: toolAwareFinishReason(candidate.finishReason, hasToolCalls),
@@ -163,6 +173,17 @@ async function* streamImmediate(
         ...(longDecode && json.segmentCount > 1 ? { providerRequestCount: json.segmentCount } : {})
       };
     }
+  }
+  // Long decode repeats prompt feedback and reports cumulative usage in its last chunk.
+  if (promptBlock && !finished) {
+    signal.throwIfAborted();
+    yield {
+      type: "finish",
+      finishReason: "content-filter",
+      providerFinishReason: promptBlock,
+      usage: latestUsage,
+      ...(providerRequestCount !== undefined ? { providerRequestCount } : {})
+    };
   }
 }
 
@@ -253,14 +274,15 @@ class GenerateContentModel<TProviderOptions extends ProviderOptions> implements 
           : part);
       }
       assistantMessage.parts.push(...(policy.resultParts?.(input, longDecode ? segments : [json]) ?? []));
+      const finish = validated ?? normalizeGenerateContentFinish(json, {
+        hasToolCalls: assistantMessage.parts.some((part) => part.type === "tool-call")
+      });
 
       return {
         messages: [assistantMessage],
         text: messageText(assistantMessage),
-        finishReason: validated
-          ? validated.finishReason
-          : toolAwareFinishReason(candidate?.finishReason, assistantMessage.parts.some((part) => part.type === "tool-call")),
-        providerFinishReason: validated ? validated.providerFinishReason : candidate?.finishReason,
+        finishReason: finish.finishReason,
+        providerFinishReason: finish.providerFinishReason,
         usage,
         ...(segments.length > 1 ? { providerRequestCount: segments.length } : {}),
         rawResponse: json

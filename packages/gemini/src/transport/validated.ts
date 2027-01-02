@@ -1,3 +1,4 @@
+import { isBlockedFinishReason, promptBlockReason } from "./response.js";
 import { thoughtPart } from "./thoughts.js";
 import { normalizeGenerateContentUsage } from "./usage.js";
 import type { GenerateContentStreamObserver } from "./model.js";
@@ -18,10 +19,6 @@ const MAX_PENDING_CALLS = 128;
 const MAX_PENDING_CHARS = 1024 * 1024;
 // GenerateContent Part.data is a union; thought signatures remain independent metadata.
 const otherPartDataFields = ["text", "inlineData", "fileData", "functionResponse", "executableCode", "codeExecutionResult"];
-const blockedReasons = new Set([
-  "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY",
-  "IMAGE_PROHIBITED_CONTENT", "MODEL_ARMOR"
-]);
 
 const toolError = (provider: string, code: string, reason: ProviderToolCallErrorReason, usage?: TokenUsage) =>
   new ProviderToolCallError({
@@ -49,7 +46,7 @@ const validArguments = (value: unknown): value is Record<string, JsonValue> => {
 const finishReason = (reason: string): FinishReason => {
   if (reason === "STOP") return "stop";
   if (reason === "MAX_TOKENS") return "length";
-  if (blockedReasons.has(reason)) return "content-filter";
+  if (isBlockedFinishReason(reason)) return "content-filter";
   if (reason === "MALFORMED_FUNCTION_CALL" || reason === "UNEXPECTED_TOOL_CALL") return "error";
   return "unknown";
 };
@@ -133,8 +130,9 @@ export const validateGenerateContent = (provider: string, candidate: any, messag
     if (!part || typeof part !== "object" || Array.isArray(part)) throw toolError(provider, "CALL_INVALID", "inconsistent_metadata", usage);
     buffer.add(part, usage);
   }
-  const reason = promptBlock && promptBlock !== "BLOCK_REASON_UNSPECIFIED"
-    ? blockedReasons.has(promptBlock) ? promptBlock : "SAFETY"
+  const blocked = promptBlockReason({ promptFeedback: { blockReason: promptBlock } });
+  const reason = blocked
+    ? isBlockedFinishReason(blocked) ? blocked : "SAFETY"
     : candidate?.finishReason;
   return buffer.complete(reason, messages, usage);
 };
@@ -214,9 +212,9 @@ export async function* streamValidatedGenerateContent(
           terminalReason = nextReason;
         }
       }
-      const promptBlock = json.promptFeedback?.blockReason;
-      if (promptBlock && promptBlock !== "BLOCK_REASON_UNSPECIFIED") {
-        terminalReason = blockedReasons.has(promptBlock) ? promptBlock : "SAFETY";
+      const promptBlock = promptBlockReason(json);
+      if (promptBlock) {
+        terminalReason = isBlockedFinishReason(promptBlock) ? promptBlock : "SAFETY";
       }
     }
 

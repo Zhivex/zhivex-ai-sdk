@@ -1077,7 +1077,8 @@ class MetaLanguageModel implements LanguageModel<MetaLanguageModelOptions> {
         if (json.usage) state.usage = json.usage;
         return events;
       },
-      onDone: (_tools, state) => state.finishReason || state.usage ? [{
+      // Usage alone does not complete a response, so a cut stream stays detectable.
+      onDone: (_tools, state) => state.finishReason ? [{
         type: "finish",
         finishReason: normalizeFinishReason(state.finishReason),
         providerFinishReason: state.finishReason,

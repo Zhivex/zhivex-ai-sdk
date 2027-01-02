@@ -446,7 +446,9 @@ The call then fails with a `ParseError` through `eventStream` and `collect()`. T
 
 Several built-in adapters already reject a truncated stream in either mode. These include Azure OpenAI, OpenRouter, MiniMax, Kimi, Z.ai, Bedrock, the Responses route of Qwen, the Gemini route of Vertex, and the Chat Completions routes of OpenAI and xAI. Their own error reaches the caller unchanged, so a truncated stream can also surface as `ConfigurationError`, `ProviderToolCallError`, `ValidationError`, or `ProviderHTTPError`.
 
-The Gemini adapter does not emit `finish` when a prompt is blocked (`promptFeedback.blockReason` with no candidates). With `missingFinishMode: "error"`, that response fails with `ParseError` as if it were truncated. `generateText()` returns the same response without a `finishReason`.
+Chat Completions adapters emit `finish` only after the provider sends a finish reason. Usage received before that point does not complete the response, so a stream cut short after an early `usage` chunk is still treated as truncated.
+
+A blocked prompt on Gemini or on the Gemini route of Vertex (`promptFeedback.blockReason` with no candidates) is a complete response. `generateText()` and `streamText()`, in either `missingFinishMode`, report `finishReason: "content-filter"`. Responses that end with a filtering reason such as `SAFETY` or `RECITATION` report the same value. See the [Gemini](../../packages/gemini/README.md#blocked-prompts-and-filtered-responses) and [Vertex](../../packages/vertex/README.md#generatecontent-tool-validation) READMEs for details.
 
 ## Deprecated generation aliases
 
