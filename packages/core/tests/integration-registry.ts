@@ -8,6 +8,7 @@ import { createZAI, type ZAIEndpoint } from "../../zai/src/index.js";
 import { createGemini } from "../../gemini/src/index.js";
 import { createKimi } from "../../kimi/src/index.js";
 import { createMeta } from "../../meta/src/index.js";
+import { createMiniMax } from "../../minimax/src/index.js";
 import { createOllama } from "../../ollama/src/index.js";
 import { createOpenAI } from "../../openai/src/index.js";
 import { resolveOpenAIModelProfile } from "../../openai/src/model-profiles.js";
@@ -147,6 +148,9 @@ const deepSeekApiKey = process.env.DEEPSEEK_API_KEY;
 const deepSeekBaseURL = process.env.DEEPSEEK_BASE_URL;
 const deepSeekTextModelId = process.env.DEEPSEEK_INTEGRATION_MODEL ?? "deepseek-v4-flash";
 
+const miniMaxApiKey = process.env.MINIMAX_API_KEY;
+const miniMaxTextModelId = process.env.MINIMAX_INTEGRATION_MODEL ?? "MiniMax-M4";
+
 const zaiApiKey = process.env.ZAI_API_KEY;
 const zaiBaseURL = process.env.ZAI_BASE_URL;
 const zaiEndpoint: ZAIEndpoint = process.env.ZAI_ENDPOINT === "coding" ? "coding" : "general";
@@ -208,6 +212,7 @@ const providerLogicalEndpoint = (name: string): string => {
     case "gemini": return geminiBaseURL ? "gemini:custom" : "gemini:generativelanguage";
     case "openrouter": return openRouterBaseURL ? "openrouter:custom" : "openrouter:chat-completions";
     case "deepseek": return deepSeekBaseURL ? "deepseek:custom" : "deepseek:model-api";
+    case "minimax": return "minimax:chat-completions";
     case "zai": return `zai:${zaiEndpoint}${zaiBaseURL ? ":custom" : ""}`;
     case "qwen": return `qwen:${qwenRegion ?? "international"}${qwenBaseURL ? ":custom" : ""}`;
     case "kimi": return kimiBaseURL ? "kimi:custom" : "kimi:model-api";
@@ -288,6 +293,15 @@ const deepSeekSupports: IntegrationLanguageProvider["supports"] = {
     effort: "high"
   }
 };
+const miniMaxSupports: IntegrationLanguageProvider["supports"] = {
+  streaming: true,
+  tools: true,
+  structuredOutputMode: "prompted",
+  embeddings: false,
+  reasoning: {
+    effort: "low"
+  }
+};
 const zaiSupports: IntegrationLanguageProvider["supports"] = {
   streaming: true,
   tools: true,
@@ -355,6 +369,7 @@ const anthropicRequirements: CredentialRequirement[] = [
 const geminiRequirements = [envRequirement(["GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"])];
 const openRouterRequirements = [envRequirement(["OPENROUTER_API_KEY"])];
 const deepSeekRequirements = [envRequirement(["DEEPSEEK_API_KEY"])];
+const miniMaxRequirements = [envRequirement(["MINIMAX_API_KEY"])];
 const zaiRequirements = [envRequirement(["ZAI_API_KEY"])];
 const qwenRequirements = [envRequirement(["QWEN_API_KEY", "DASHSCOPE_API_KEY"])];
 const kimiRequirements = [envRequirement(["KIMI_API_KEY", "MOONSHOT_API_KEY"])];
@@ -435,6 +450,12 @@ export const integrationProviderStatuses: IntegrationProviderStatus[] = [
     requirements: deepSeekRequirements,
     textModelId: deepSeekTextModelId,
     supports: deepSeekSupports
+  }),
+  createProviderStatus({
+    name: "minimax",
+    requirements: miniMaxRequirements,
+    textModelId: miniMaxTextModelId,
+    supports: miniMaxSupports
   }),
   createProviderStatus({
     name: "zai",
@@ -653,6 +674,22 @@ const allIntegrationLanguageProviders: IntegrationLanguageProvider[] = [
           toolMaxTokens: 256,
           reasoningMaxTokens: 512,
           supports: deepSeekSupports
+        } satisfies IntegrationLanguageProvider
+      ]
+    : []),
+  ...(miniMaxApiKey
+    ? [
+        {
+          name: "minimax",
+          createModel: () => createMiniMax({ apiKey: miniMaxApiKey })(miniMaxTextModelId),
+          // MiniMax M4 fixes sampling, has no forced tool choice and counts
+          // reasoning against the output budget.
+          omitTemperature: true,
+          textMaxTokens: 1024,
+          toolMaxTokens: 1024,
+          toolReasoning: { effort: "low" },
+          reasoningMaxTokens: 1024,
+          supports: miniMaxSupports
         } satisfies IntegrationLanguageProvider
       ]
     : []),

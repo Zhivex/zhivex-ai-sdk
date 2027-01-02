@@ -1,0 +1,78 @@
+{
+  "runs": [
+    {
+      "scope": "text",
+      "run": "https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630382965",
+      "gitSha": "c86a77ede8dc28c573eae8ae5a24e72b697d79ae",
+      "observedAt": "2026-12-20T13:20:38.795Z",
+      "expiresAt": "2026-12-27T13:20:38.795Z",
+      "capabilities": [
+        "generateText"
+      ],
+      "adapters": [
+        {
+          "provider": "openai",
+          "packageName": "@zhivex-ai/openai",
+          "packageVersion": "0.21.0",
+          "modelId": "gpt-5.6-luna",
+          "endpoint": "openai:responses"
+        },
+        {
+          "provider": "gemini",
+          "packageName": "@zhivex-ai/gemini",
+          "packageVersion": "0.18.0",
+          "modelId": "gemini-3.7-flash",
+          "endpoint": "gemini:generativelanguage"
+        },
+        {
+          "provider": "deepseek",
+          "packageName": "@zhivex-ai/deepseek",
+          "packageVersion": "0.7.0",
+          "modelId": "deepseek-v4-flash",
+          "endpoint": "deepseek:model-api"
+        },
+        {
+          "provider": "qwen",
+          "packageName": "@zhivex-ai/qwen",
+          "packageVersion": "0.21.0",
+          "modelId": "qwen3.7-plus",
+          "endpoint": "qwen:international"
+        }
+      ]
+    },
+    {
+      "scope": "durable",
+      "run": "https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50627067619",
+      "gitSha": "41cba712b4d7807276faa1cbb3e15761c2d64bc5",
+      "observedAt": "2026-12-20T12:48:26.305Z",
+      "expiresAt": "2026-12-27T12:48:26.305Z",
+      "capabilities": [
+        "durable_approval_restart_stream",
+        "durable_approval_restart"
+      ],
+      "adapters": [
+        {
+          "provider": "gemini",
+          "packageName": "@zhivex-ai/gemini",
+          "packageVersion": "0.18.0",
+          "modelId": "gemini-3.7-flash",
+          "endpoint": "gemini:generativelanguage"
+        },
+        {
+          "provider": "deepseek",
+          "packageName": "@zhivex-ai/deepseek",
+          "packageVersion": "0.7.0",
+          "modelId": "deepseek-v4-flash",
+          "endpoint": "deepseek:model-api"
+        },
+        {
+          "provider": "qwen",
+          "packageName": "@zhivex-ai/qwen",
+          "packageVersion": "0.21.0",
+          "modelId": "qwen3.7-plus",
+          "endpoint": "qwen:international"
+        }
+      ]
+    }
+  ]
+}

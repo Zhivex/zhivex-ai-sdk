@@ -2209,6 +2209,12 @@ class GeminiPredictionModel implements PredictionModel {
   }
 }
 
+// GenerateContent reports a normal stop for tool calls. Keep truncation and filtering reasons intact.
+const toolAwareFinishReason = (reason: string | undefined, hasToolCalls: boolean) => {
+  const normalized = normalizeFinishReason(reason);
+  return hasToolCalls && normalized === "stop" ? "tool-calls" as const : normalized;
+};
+
 class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
   readonly provider = "gemini";
   readonly capabilities: ModelCapabilities;
@@ -2275,7 +2281,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
           .filter((part) => part.type === "text")
           .map((part) => part.text)
           .join(""),
-        finishReason: normalizeFinishReason(candidate?.finishReason),
+        finishReason: toolAwareFinishReason(candidate?.finishReason, assistantMessage.parts.some((part) => part.type === "tool-call")),
         providerFinishReason: candidate?.finishReason,
         usage: normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata),
         ...(segments.length > 1 ? { providerRequestCount: segments.length } : {}),
@@ -2303,6 +2309,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
     let meter = createGeminiSearchUsage(modelId, randomUUID());
     return (async function* () {
       let previousUsage = "";
+      let hasToolCalls = false;
       const collectGrounding = createGroundingCollector();
       try {
         if (searchEnabled) { const data = meter(); previousUsage = JSON.stringify(data); yield { type: "provider-data", provider: "gemini", data } satisfies StreamEvent; }
@@ -2335,6 +2342,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
             }
 
             if (part.functionCall) {
+              hasToolCalls = true;
               yield {
                 type: "tool-call",
                 toolCall: {
@@ -2362,7 +2370,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
             signal.throwIfAborted();
             yield {
               type: "finish",
-              finishReason: normalizeFinishReason(candidate.finishReason),
+              finishReason: toolAwareFinishReason(candidate.finishReason, hasToolCalls),
               providerFinishReason: candidate.finishReason,
               usage: normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata),
               ...(longDecode && json.segmentCount > 1 ? { providerRequestCount: json.segmentCount } : {})
