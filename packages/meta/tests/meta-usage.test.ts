@@ -139,3 +139,27 @@ describe("Meta token usage", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("Meta Chat Completions finish", () => {
+  const usage = { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 };
+  const partial = { choices: [{ index: 0, delta: { content: "partial" }, finish_reason: null }], usage };
+  const stream = async (chunks: unknown[], done = false) => {
+    const body = chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join("") + (done ? "data: [DONE]\n\n" : "");
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(body, { headers: { "content-type": "text/event-stream" } }));
+    const model = createMeta({ apiKey: "offline-usage-fixture", fetch })("muse-spark-1.3-contributor");
+    const events: StreamEvent[] = [];
+    for await (const event of await model.stream({ messages: [], maxRetries: 0 })) events.push(event);
+    expect(String(fetch.mock.calls[0]![0])).toBe("https://api.meta.ai/v1/chat/completions");
+    return events;
+  };
+
+  it.each([false, true])("omits finish when only usage arrived (done=%s)", async done => {
+    expect(await stream([partial], done)).toEqual([{ type: "text-delta", textDelta: "partial" }]);
+    expect(await stream([{ choices: [], usage }], done)).toEqual([]);
+  });
+
+  it("keeps earlier usage once a finish reason arrives", async () => {
+    const events = await stream([partial, { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }]);
+    expect(events.at(-1)).toMatchObject({ type: "finish", finishReason: "stop", providerFinishReason: "stop", usage: { totalTokens: 7 } });
+  });
+});

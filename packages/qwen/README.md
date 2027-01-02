@@ -558,6 +558,11 @@ and emits those calls with normalized `tool-calls`, retaining the original
 provider finish reason. Truncated or invalid batches, including explicit provider errors before stream completion, never emit tool calls;
 `ProviderToolCallError` retains terminal token usage when supplied by Qwen.
 
+A Chat stream without tool calls emits `finish` only when Qwen sends a
+`finish_reason`. If the stream ends before that, even after a `usage` chunk,
+the adapter omits `finish`. Set `missingFinishMode: "error"` on `streamText()`
+or `streamObject()` to fail in that case.
+
 ## Qwen 3.8 LiveTranslate
 
 Use `qwen.realtimeModel("qwen3.8-livetranslate-flash-realtime")` for continuous speech translation over WebSocket. Standard credentials and regional workspace routing apply; availability depends on the account/region. This is not a Chat Completions model.

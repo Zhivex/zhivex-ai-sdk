@@ -2381,7 +2381,8 @@ class QwenLanguageModel implements LanguageModel<QwenLanguageModelOptions> {
           }
           for (const toolCall of materialized) yield { type: "tool-call", toolCall } satisfies StreamEvent;
         }
-        if (lastFinishReason || lastUsage) {
+        // Usage alone does not complete a response, so a cut stream stays detectable.
+        if (lastFinishReason) {
           yield {
             type: "finish",
             finishReason: materialized.length ? "tool-calls" : normalizeFinishReason(lastFinishReason),

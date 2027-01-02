@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTextMessage, streamText } from "@zhivex-ai/core";
+import { createTextMessage, streamText, type StreamEvent } from "@zhivex-ai/core";
 import { createQwen } from "../src/index.js";
 
 describe("Qwen Chat terminal usage", () => {
@@ -23,5 +23,26 @@ describe("Qwen Chat terminal usage", () => {
     expect(finishes).toHaveLength(1);
     expect(finishes[0]).toMatchObject({ finishReason: "stop", usage: { totalTokens: 3 } });
     expect(events.at(-1)?.type).toBe("finish");
+  });
+
+  const partial = (finish: string | null = null) => ({
+    choices: [{ delta: { content: "partial" }, finish_reason: finish }], usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 }
+  });
+  const collect = async (chunks: unknown[], done = false) => {
+    const body = chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join("") + (done ? "data: [DONE]\n\n" : "");
+    const provider = createQwen({ apiKey: "test", fetch: async () => new Response(body, { headers: { "content-type": "text/event-stream" } }) });
+    const events: StreamEvent[] = [];
+    for await (const event of await provider("qwen3.8-max").stream({ messages: [createTextMessage("user", "hi")], providerOptions: { apiMode: "chat" } })) events.push(event);
+    return events;
+  };
+
+  it.each([[null, false], [null, true], ["null", false]] as const)("omits finish when only usage arrived (%s, done=%s)", async (finish, done) => {
+    expect(await collect([partial(finish)], done)).toEqual([{ type: "text-delta", textDelta: "partial" }]);
+    expect(await collect([{ choices: [], usage: partial().usage }], done)).toEqual([]);
+  });
+
+  it("keeps earlier usage once a finish reason arrives", async () => {
+    const events = await collect([partial(), { choices: [{ delta: {}, finish_reason: "stop" }] }]);
+    expect(events.at(-1)).toMatchObject({ type: "finish", finishReason: "stop", providerFinishReason: "stop", usage: { totalTokens: 7 } });
   });
 });

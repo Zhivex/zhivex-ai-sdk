@@ -4,13 +4,13 @@ import {
   generateLongDecodeContent,
   mapGenerateContentMessages,
   mapGenerateContentSystemInstruction as systemInstruction,
+  normalizeGenerateContentFinish,
   parseGenerateContentMessage
 } from "./transport.js";
 import { createGeminiLanguageModel } from "./language-model.js";
 import { modelCapabilities, assertCurrentGeminiGenerateInput, generationConfig } from "./model-profiles.js";
 import { groundedCapabilities } from "./capabilities.js";
 import {
-  normalizeFinishReason,
   withRetry,
   withResponseRetry,
   withTimeoutSignal,
@@ -110,8 +110,7 @@ export class GeminiGroundedLanguageModel implements GroundedLanguageModel {
           .map((part) => part.text)
           .join(""),
         sources: segments.length ? segments.flatMap((segment) => extractGenerateContentSources(segment.candidates?.[0])) : extractGenerateContentSources(candidate),
-        finishReason: normalizeFinishReason(candidate?.finishReason),
-        providerFinishReason: candidate?.finishReason,
+        ...normalizeGenerateContentFinish(json),
         rawResponse: json
       };
     } finally {

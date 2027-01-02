@@ -60,8 +60,38 @@ export const messageText = (message: ModelMessage) => message.parts
   .map((part) => part.text)
   .join("");
 
+// Candidate finish reasons for content that a safety, recitation or policy filter withheld.
+const blockedReasons = new Set([
+  "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY",
+  "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION", "MODEL_ARMOR", "ESCALATION"
+]);
+
+export const isBlockedFinishReason = (reason: unknown): boolean => typeof reason === "string" && blockedReasons.has(reason);
+
+/** The reason a prompt was blocked. Gemini and Vertex spell the unspecified value differently. */
+export const promptBlockReason = (json: any): string | undefined => {
+  const reason = json?.promptFeedback?.blockReason;
+  return typeof reason === "string" && reason && reason !== "BLOCK_REASON_UNSPECIFIED" && reason !== "BLOCKED_REASON_UNSPECIFIED"
+    ? reason : undefined;
+};
+
 // GenerateContent reports a normal stop for tool calls. Keep truncation and filtering reasons intact.
 export const toolAwareFinishReason = (reason: string | undefined, hasToolCalls: boolean): FinishReason | undefined => {
+  if (isBlockedFinishReason(reason)) return "content-filter";
   const normalized = normalizeFinishReason(reason);
   return hasToolCalls && normalized === "stop" ? "tool-calls" as const : normalized;
+};
+
+/**
+ * Normalizes the outcome of one GenerateContent response. A blocked prompt
+ * (`promptFeedback.blockReason`) and filtered candidates map to `"content-filter"`.
+ */
+export const normalizeGenerateContentFinish = (
+  json: any,
+  options: { hasToolCalls?: boolean } = {}
+): { finishReason: FinishReason | undefined; providerFinishReason: string | undefined } => {
+  const blocked = promptBlockReason(json);
+  if (blocked) return { finishReason: "content-filter", providerFinishReason: blocked };
+  const reason = json?.candidates?.[0]?.finishReason;
+  return { finishReason: toolAwareFinishReason(reason, options.hasToolCalls ?? false), providerFinishReason: reason };
 };

@@ -255,6 +255,12 @@ These summaries are for display. The adapter omits them, including masked copies
 
 Intermediate thought images are always dropped. Grounded generation, image and music generation, speech, and transcription drop every thought part. Live sessions report text thoughts as `realtime-provider-data` with `data: { thought }` and drop thought media.
 
+## Blocked prompts and filtered responses
+
+`generateContent` reports blocked content as `finishReason: "content-filter"` in `generate()`, `stream()` and grounded generation. This covers a blocked prompt, which arrives as `promptFeedback.blockReason` without candidates, and candidates that end with `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, `IMAGE_SAFETY`, `IMAGE_PROHIBITED_CONTENT`, `IMAGE_RECITATION`, `MODEL_ARMOR` and `ESCALATION`. `providerFinishReason` keeps the original value.
+
+A blocked prompt ends a stream with one `finish` event that carries the reported usage. `streamText()` with `missingFinishMode: "error"` therefore returns this result and does not treat it as truncated. A stream that ends with neither a finish reason nor a block reason still emits no `finish`.
+
 ## September model update
 
 `gemini-3.8-flash` follows the current provider-managed sampling rules: temperature, top-p/top-k, candidate count, and penalties are rejected locally, as is assistant prefill. Reasoning supports `low`, `medium`, and `high`; `minimal` is rejected. The SDK catalog includes `lyria-3.5`, usable through `musicGenerationModel("lyria-3.5")` and `generateMusic()` with the existing text/image-to-audio contract.
@@ -369,7 +375,7 @@ Import Google hosted-tool helpers from this package for new code; Core/SDK impor
 
 Hosts that serve Gemini models can reuse this adapter's protocol through two Beta entrypoints. Applications should keep using `createGemini()`.
 
-- `@zhivex-ai/gemini/transport` exports `createGenerateContentModel({ provider, modelId, capabilities, send, policy })`. The host's `send({ action, body, signal })` owns the endpoint, authentication, retries and HTTP errors. `policy.responsePolicy` selects `"immediate"` (default), which emits tool calls as they arrive, or `"validated"`, which holds them until a valid `STOP` and fails on truncated responses. The entrypoint also exports the individual mappers, the long decode helpers and the Google hosted-tool helpers.
+- `@zhivex-ai/gemini/transport` exports `createGenerateContentModel({ provider, modelId, capabilities, send, policy })`. The host's `send({ action, body, signal })` owns the endpoint, authentication, retries and HTTP errors. `policy.responsePolicy` selects `"immediate"` (default), which emits tool calls as they arrive, or `"validated"`, which holds them until a valid `STOP` and fails on truncated responses. Both policies report blocked prompts and filtered candidates as `"content-filter"`. The entrypoint also exports the individual mappers, including `normalizeGenerateContentFinish()`, the long decode helpers and the Google hosted-tool helpers.
 - `@zhivex-ai/gemini/profiles` exports model facts shared across hosts, such as `usesGeminiLongDecode`, `usesGeminiThinkingLevel` and `geminiImageGenerationConfig`.
 
 `@zhivex-ai/gemini/neon` and the root `usesGeminiThinkingLevel` and `geminiImageGenerationConfig` exports are deprecated aliases.

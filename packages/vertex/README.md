@@ -979,6 +979,12 @@ IDs and thought signatures are preserved, and duplicate IDs are rejected before
 any tool in the response is exposed. Pending calls are bounded to avoid unbounded
 buffering. Early stream termination releases the response body.
 
+A blocked prompt (`promptFeedback.blockReason`) and candidates that end with
+`SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, `IMAGE_SAFETY`, `IMAGE_PROHIBITED_CONTENT`, `IMAGE_RECITATION`, `MODEL_ARMOR` and `ESCALATION` report `finishReason: "content-filter"`. Grounded generation uses the
+same mapping. For a block reason outside that list, such as `OTHER` or
+`JAILBREAK`, the language adapter sets `providerFinishReason` to `SAFETY` and
+grounded generation keeps the original value.
+
 ## Context caching
 
 Cache creation and deletion honor explicit `maxRetries`, with backoff bounded by

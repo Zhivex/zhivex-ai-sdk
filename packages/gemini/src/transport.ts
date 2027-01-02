@@ -14,7 +14,7 @@ export {
 export type { GenerateContentMessage, GenerateContentToolOptions } from "./transport/messages.js";
 export { mapGenerateContentThinking } from "./transport/reasoning.js";
 export type { GenerateContentThinkingOptions } from "./transport/reasoning.js";
-export { extractGenerateContentSources, parseGenerateContentMessage } from "./transport/response.js";
+export { extractGenerateContentSources, normalizeGenerateContentFinish, parseGenerateContentMessage } from "./transport/response.js";
 export type { GenerateContentResponseOptions } from "./transport/response.js";
 export { normalizeGenerateContentUsage } from "./transport/usage.js";
 export {

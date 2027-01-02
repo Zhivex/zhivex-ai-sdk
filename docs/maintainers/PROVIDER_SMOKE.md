@@ -88,6 +88,8 @@ Repeat the affected scope on a new commit, model, deployment or endpoint, after 
 
 Each route uses a fixed model and endpoint from the [suite manifest](../../scripts/ci/adapter-contract/manifest.ts), so environment overrides for live tests do not change offline evidence. A new integration route needs an entry there.
 
+[`scripts/ci/adapter-finish.test.ts`](../../scripts/ci/adapter-finish.test.ts) reuses the same adapters with `missingFinishMode: "error"`. It checks that Chat Completions routes reject a stream cut after early usage and that Gemini and Vertex report a blocked prompt as `"content-filter"`.
+
 ## Transport characterization suite
 
 [`scripts/ci/transport-characterization-responses.test.ts`](../../scripts/ci/transport-characterization-responses.test.ts) and [`scripts/ci/transport-characterization-gemini.test.ts`](../../scripts/ci/transport-characterization-gemini.test.ts) pin the current behavior of the Responses adapters (OpenAI, xAI, Vertex, Azure OpenAI), xAI Chat and the GenerateContent adapters (Gemini, Vertex). They call each adapter directly over a simulated transport and compare request bodies, results, stream events, continuation and errors with the recordings in `scripts/ci/transport-characterization/fixtures/`. Both run as part of `bun run test`.

@@ -221,15 +221,15 @@
       {"type":"finish","finishReason":"length","providerFinishReason":"MAX_TOKENS","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
     ]
   },
-  "safety": {"requestCount":1,"result":{"messages":[{"role":"assistant","parts":[]}],"text":"","finishReason":"unknown","providerFinishReason":"SAFETY","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}},
-  "safety (stream)": {"requestCount":1,"events":[{"type":"finish","finishReason":"unknown","providerFinishReason":"SAFETY","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
+  "safety": {"requestCount":1,"result":{"messages":[{"role":"assistant","parts":[]}],"text":"","finishReason":"content-filter","providerFinishReason":"SAFETY","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}},
+  "safety (stream)": {"requestCount":1,"events":[{"type":"finish","finishReason":"content-filter","providerFinishReason":"SAFETY","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
   "malformed function call": {
     "requestCount": 1,
     "result": {"messages":[{"role":"assistant","parts":[]}],"text":"","finishReason":"unknown","providerFinishReason":"MALFORMED_FUNCTION_CALL","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}
   },
   "malformed function call (stream)": {"requestCount":1,"events":[{"type":"finish","finishReason":"unknown","providerFinishReason":"MALFORMED_FUNCTION_CALL","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
-  "blocked prompt": {"requestCount":1,"result":{"messages":[{"role":"assistant","parts":[]}],"text":"","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}},
-  "blocked prompt (stream)": {"requestCount":1,"events":[]},
+  "blocked prompt": {"requestCount":1,"result":{"messages":[{"role":"assistant","parts":[]}],"text":"","finishReason":"content-filter","providerFinishReason":"SAFETY","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}},
+  "blocked prompt (stream)": {"requestCount":1,"events":[{"type":"finish","finishReason":"content-filter","providerFinishReason":"SAFETY","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
   "missing finish reason": {"requestCount":1,"result":{"messages":[{"role":"assistant","parts":[{"type":"text","text":"Sunny."}]}],"text":"Sunny.","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}},
   "missing finish reason (stream)": {"requestCount":1,"events":[{"type":"text-delta","textDelta":"Sunny."}]},
   "grounded search": {
