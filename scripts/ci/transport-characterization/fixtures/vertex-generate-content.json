@@ -1,0 +1,676 @@
+{
+  "text": {
+    "requests": [
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{}}
+      }
+    ],
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"text","text":"Sunny."}]}],
+      "text": "Sunny.",
+      "finishReason": "stop",
+      "providerFinishReason": "STOP",
+      "usage": {"inputTokens":20,"cachedInputTokens":4,"outputTokens":9,"reasoningTokens":3,"totalTokens":32},
+      "rawResponse": "present"
+    }
+  },
+  "text (stream)": {
+    "requests": [
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:streamGenerateContent?alt=sse (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{}}
+      }
+    ],
+    "events": [
+      {"type":"text-delta","textDelta":"Sun"},
+      {"type":"text-delta","textDelta":"ny."},
+      {"type":"finish","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":20,"cachedInputTokens":4,"outputTokens":9,"reasoningTokens":3,"totalTokens":32}}
+    ]
+  },
+  "usage after finish (stream)": {"requestCount":1,"events":[{"type":"text-delta","textDelta":"Sunny."},{"type":"finish","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
+  "snake case usage": {
+    "requestCount": 1,
+    "result": {"messages":[{"role":"assistant","parts":[{"type":"text","text":"Sunny."}]}],"text":"Sunny.","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":5,"outputTokens":2,"totalTokens":7},"rawResponse":"present"}
+  },
+  "signed tool calls": {
+    "requestCount": 1,
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"},"providerMetadata":{"geminiThoughtSignature":"sig-call"}}},
+            {"type":"tool-call","toolCall":{"id":"call_2","name":"lookup","input":{"city":"Madrid"}}}
+          ]
+        }
+      ],
+      "text": "",
+      "finishReason": "tool-calls",
+      "providerFinishReason": "STOP",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "signed tool calls (stream)": {
+    "requestCount": 1,
+    "events": [
+      {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"},"providerMetadata":{"geminiThoughtSignature":"sig-call"}}},
+      {"type":"tool-call","toolCall":{"id":"call_2","name":"lookup","input":{"city":"Madrid"}}},
+      {"type":"finish","finishReason":"tool-calls","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "tool calls without id": {
+    "requestCount": 1,
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [{"type":"text","text":"Checking."},{"type":"tool-call","toolCall":{"id":"vertex-call-0","name":"lookup","input":{"city":"Madrid"}}},{"type":"tool-call","toolCall":{"id":"vertex-call-1","name":"lookup","input":{"city":"Madrid"}}}]
+        }
+      ],
+      "text": "Checking.",
+      "finishReason": "tool-calls",
+      "providerFinishReason": "STOP",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "tool calls without id (stream)": {
+    "requestCount": 1,
+    "events": [
+      {"type":"text-delta","textDelta":"Checking."},
+      {"type":"tool-call","toolCall":{"id":"vertex-call-0","name":"lookup","input":{"city":"Madrid"}}},
+      {"type":"tool-call","toolCall":{"id":"vertex-call-1","name":"lookup","input":{"city":"Madrid"}}},
+      {"type":"finish","finishReason":"tool-calls","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "tool call in earlier chunk (stream)": {
+    "requestCount": 1,
+    "events": [
+      {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"},"providerMetadata":{"geminiThoughtSignature":"sig-call"}}},
+      {"type":"finish","finishReason":"tool-calls","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "duplicate tool call id": {
+    "requestCount": 1,
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_CALL_INVALID","reason":"inconsistent_metadata","retryable":false,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "duplicate tool call id (stream)": {
+    "requestCount": 1,
+    "events": [],
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_CALL_INVALID","reason":"inconsistent_metadata","retryable":false,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "invalid tool arguments": {
+    "requestCount": 1,
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_CALL_INVALID","reason":"inconsistent_metadata","retryable":false,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "invalid tool arguments (stream)": {
+    "requestCount": 1,
+    "events": [],
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_CALL_INVALID","reason":"inconsistent_metadata","retryable":false,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "content after finish (stream)": {
+    "requestCount": 1,
+    "events": [{"type":"text-delta","textDelta":"Sun"}],
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_RESPONSE_FAILED","reason":"response_failed","retryable":false,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "hidden thoughts": {
+    "requestCount": 1,
+    "result": {"messages":[{"role":"assistant","parts":[{"type":"text","text":"Sunny."}]}],"text":"Sunny.","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}
+  },
+  "hidden thoughts (stream)": {"requestCount":1,"events":[{"type":"text-delta","textDelta":"Sunny."},{"type":"finish","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
+  "requested thoughts": {
+    "requests": [
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"low","includeThoughts":true}}}
+      }
+    ],
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"provider-data","provider":"vertex","data":{"type":"reasoning_summary","reasoningContent":"Thinking."}},{"type":"text","text":"Sunny."}]}],
+      "text": "Sunny.",
+      "finishReason": "stop",
+      "providerFinishReason": "STOP",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "requested thoughts (stream)": {
+    "requests": [
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:streamGenerateContent?alt=sse (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"low","includeThoughts":true}}}
+      }
+    ],
+    "events": [
+      {"type":"provider-data","provider":"vertex","data":{"type":"reasoning_summary","reasoningContent":"Thinking."}},
+      {"type":"text-delta","textDelta":"Sunny."},
+      {"type":"finish","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "thoughts via raw config": {
+    "requests": [
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"generation_config":{"thinking_config":{"include_thoughts":true}},"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{}}
+      }
+    ],
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"provider-data","provider":"vertex","data":{"type":"reasoning_summary","reasoningContent":"Thinking."}},{"type":"text","text":"Sunny."}]}],
+      "text": "Sunny.",
+      "finishReason": "stop",
+      "providerFinishReason": "STOP",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "image and other parts": {
+    "requestCount": 1,
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"image","image":"AQI=","mediaType":"image/png"},{"type":"text","text":"{\"executableCode\":{\"language\":\"PYTHON\",\"code\":\"print(1)\"}}"}]}],
+      "text": "{\"executableCode\":{\"language\":\"PYTHON\",\"code\":\"print(1)\"}}",
+      "finishReason": "stop",
+      "providerFinishReason": "STOP",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "image and other parts (stream)": {"requestCount":1,"events":[{"type":"finish","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
+  "max tokens": {
+    "requestCount": 1,
+    "result": {"messages":[{"role":"assistant","parts":[{"type":"text","text":"Su"}]}],"text":"Su","finishReason":"length","providerFinishReason":"MAX_TOKENS","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}
+  },
+  "max tokens (stream)": {"requestCount":1,"events":[{"type":"text-delta","textDelta":"Su"},{"type":"finish","finishReason":"length","providerFinishReason":"MAX_TOKENS","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
+  "max tokens with tool call": {
+    "requestCount": 1,
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_RESPONSE_INCOMPLETE","reason":"response_incomplete","retryable":false,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "max tokens with tool call (stream)": {
+    "requestCount": 1,
+    "events": [],
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_RESPONSE_INCOMPLETE","reason":"response_incomplete","retryable":false,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "safety": {"requestCount":1,"result":{"messages":[{"role":"assistant","parts":[]}],"text":"","finishReason":"content-filter","providerFinishReason":"SAFETY","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}},
+  "safety (stream)": {"requestCount":1,"events":[{"type":"finish","finishReason":"content-filter","providerFinishReason":"SAFETY","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
+  "malformed function call": {
+    "requestCount": 1,
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_RESPONSE_FAILED","reason":"response_failed","retryable":false,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "malformed function call (stream)": {
+    "requestCount": 1,
+    "events": [],
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_RESPONSE_FAILED","reason":"response_failed","retryable":false,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "blocked prompt": {"requestCount":1,"result":{"messages":[{"role":"assistant","parts":[]}],"text":"","finishReason":"content-filter","providerFinishReason":"SAFETY","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}},
+  "blocked prompt (stream)": {"requestCount":1,"events":[{"type":"finish","finishReason":"content-filter","providerFinishReason":"SAFETY","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
+  "missing finish reason": {
+    "requestCount": 1,
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_TRUNCATED","reason":"stream_truncated","retryable":false,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "missing finish reason (stream)": {
+    "requestCount": 1,
+    "events": [{"type":"text-delta","textDelta":"Sunny."}],
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_TRUNCATED","reason":"stream_truncated","retryable":false,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+  },
+  "grounded search": {
+    "requestCount": 1,
+    "result": {"messages":[{"role":"assistant","parts":[{"type":"text","text":"Sunny."}]}],"text":"Sunny.","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}
+  },
+  "grounded search (stream)": {"requestCount":1,"events":[{"type":"text-delta","textDelta":"Sunny."},{"type":"finish","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
+  "stream error chunk": {"requestCount":1,"events":[],"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_RESPONSE_FAILED","reason":"response_failed","retryable":false,"effectsPossible":false,"usageComplete":false}},
+  "stream invalid json": {"requestCount":1,"events":[],"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"generate-content","diagnosticCode":"VERTEX_STREAM_TOOL_RESPONSE_FAILED","reason":"response_failed","retryable":false,"effectsPossible":false,"usageComplete":false}},
+  "stream done marker": {"requestCount":1,"events":[{"type":"text-delta","textDelta":"Sunny."},{"type":"finish","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
+  "http 400": {"requestCount":1,"error":{"name":"ProviderHTTPError","message":"Vertex request failed with status 400.","status":400,"responseBody":"{\"error\":{\"message\":\"synthetic failure\"}}"}},
+  "http 429 with retry-after": {"requestCount":1,"error":{"name":"ProviderHTTPError","message":"Vertex request failed with status 429.","status":429,"retryAfterMs":7000,"responseBody":"{\"error\":{\"message\":\"synthetic failure\"}}"}},
+  "http 503 (stream)": {"requestCount":1,"events":[],"error":{"name":"ProviderHTTPError","message":"Vertex request failed with status 503.","status":503,"responseBody":"{\"error\":{\"message\":\"synthetic failure\"}}"}},
+  "retries http 503": {
+    "requestCount": 2,
+    "result": {"messages":[{"role":"assistant","parts":[{"type":"text","text":"Sunny."}]}],"text":"Sunny.","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"rawResponse":"present"}
+  },
+  "retries http 503 (stream)": {"requestCount":2,"events":[{"type":"text-delta","textDelta":"Sunny."},{"type":"finish","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]},
+  "conversation": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [{"role":"user","parts":[{"text":"Hi"}]},{"role":"model","parts":[{"text":"Hello"}]},{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],
+        "systemInstruction": {"parts":[{"text":"Be brief."}]},
+        "generationConfig": {"maxOutputTokens":64}
+      }
+    }
+  ],
+  "media input": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [{"role":"user","parts":[{"text":"Look"},{"inlineData":{"mimeType":"image/png","data":"AQI="}},{"inlineData":{"mimeType":"audio/wav","data":"AQI="}},{"fileData":{"mimeType":"application/pdf","fileUri":"gs://bucket/a.pdf"}}]}],
+        "generationConfig": {}
+      }
+    }
+  ],
+  "tool history": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [
+          {"role":"user","parts":[{"text":"Weather in Madrid?"}]},
+          {"role":"model","parts":[{"text":"Checking."},{"functionCall":{"id":"call_1","name":"lookup","args":{"city":"Madrid"}}},{"functionCall":{"id":"call_2","name":"lookup","args":{"city":"Madrid"}}}]},
+          {
+            "role": "user",
+            "parts": [
+              {"functionResponse":{"id":"call_1","name":"lookup","response":{"name":"lookup","content":{"forecast":"sunny"}}}},
+              {"functionResponse":{"id":"call_2","name":"lookup","response":{"name":"lookup","content":{"message":"lookup failed"}}}}
+            ]
+          }
+        ],
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}],
+        "generationConfig": {}
+      }
+    }
+  ],
+  "signed tool history": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [
+          {"role":"user","parts":[{"text":"Weather in Madrid?"}]},
+          {"role":"model","parts":[{"functionCall":{"id":"call_1","name":"lookup","args":{"city":"Madrid"}},"thoughtSignature":"sig-call"}]},
+          {"role":"user","parts":[{"functionResponse":{"id":"call_1","name":"lookup","response":{"name":"lookup","content":{"forecast":"sunny"}}}}]}
+        ],
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}],
+        "generationConfig": {}
+      }
+    }
+  ],
+  "tool choice required": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}],
+        "toolConfig": {"functionCallingConfig":{"mode":"ANY"}},
+        "generationConfig": {}
+      }
+    }
+  ],
+  "tool choice none": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}],
+        "toolConfig": {"functionCallingConfig":{"mode":"NONE"}},
+        "generationConfig": {}
+      }
+    }
+  ],
+  "tool choice named": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}],
+        "toolConfig": {"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["lookup"]}},
+        "generationConfig": {}
+      }
+    }
+  ],
+  "tool choice hosted": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Provider \"vertex\" does not support selecting a hosted tool by name."}},
+  "hosted tools": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]},{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}],
+        "generationConfig": {}
+      }
+    }
+  ],
+  "google maps": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],
+        "tools": [{"googleMaps":{"enableWidget":true}}],
+        "toolConfig": {"retrievalConfig":{"latLng":{"latitude":40.4,"longitude":-3.7}},"functionCallingConfig":{"mode":"NONE"}},
+        "generationConfig": {}
+      }
+    }
+  ],
+  "foreign hosted tool": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Provider \"vertex\" does not support hosted tools declared for provider \"openai\"."}},
+  "structured output": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{"responseMimeType":"application/json","responseSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}}
+    }
+  ],
+  "prompted structured output": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{}}
+    }
+  ],
+  "reasoning effort": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"high"}}}
+    }
+  ],
+  "reasoning budget": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Provider \"vertex\" uses \"reasoning.effort\" for Gemini 3 models and does not support \"reasoning.budgetTokens\"."}},
+  "budget and sampling on an older model": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-2.5-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{"temperature":0.5,"thinkingConfig":{"thinkingBudget":100}}}
+    }
+  ],
+  "sampling": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Provider \"vertex\" does not support generation control \"temperature\" for model \"gemini-3.7-flash\". Remove temperature, topP/top_p, topK/top_k, candidateCount/candidate_count, and frequency/presence penalties; these models use provider-managed sampling."}},
+  "assistant prefill": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Provider \"vertex\" does not support assistant prefill for model \"gemini-3.7-flash\"."}},
+  "passthrough options": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"labels":{"team":"a"},"cachedContent":"cachedContents/c1","contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{}}
+    }
+  ],
+  "store option": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"store":true,"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{}}
+    }
+  ],
+  "drops thought history": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"contents":[{"role":"user","parts":[{"text":"Hi"}]},{"role":"model","parts":[{"text":"Hello"}]},{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{}}
+    }
+  ],
+  "foreign provider data": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [
+          {"role":"user","parts":[{"text":"Hi"}]},
+          {"role":"model","parts":[{"text":"{\"type\":\"provider-data\",\"provider\":\"openai\",\"data\":{\"responseId\":\"resp_0\"}}"},{"text":"Hello"}]},
+          {"role":"user","parts":[{"text":"Weather in Madrid?"}]}
+        ],
+        "generationConfig": {}
+      }
+    }
+  ],
+  "long decode signed parts": {
+    "requestCount": 1,
+    "result": {
+      "messages": [
+        {
+          "role": "assistant",
+          "parts": [
+            {"type":"text","text":"Checking.","providerMetadata":{"geminiThoughtSignature":"sig-text"}},
+            {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"},"providerMetadata":{"geminiThoughtSignature":"sig-call"}}}
+          ]
+        }
+      ],
+      "text": "Checking.",
+      "finishReason": "tool-calls",
+      "providerFinishReason": "STOP",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "long decode signed parts (stream)": {
+    "requestCount": 1,
+    "events": [
+      {"type":"text-delta","textDelta":"Checking.","providerMetadata":{"geminiThoughtSignature":"sig-text"}},
+      {"type":"tool-call","toolCall":{"id":"call_1","name":"lookup","input":{"city":"Madrid"},"providerMetadata":{"geminiThoughtSignature":"sig-call"}}},
+      {"type":"finish","finishReason":"tool-calls","providerFinishReason":"STOP","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}
+    ]
+  },
+  "long decode continuation": {
+    "requests": [
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1beta1/projects/project/locations/global/publishers/google/models/gemini-4-neon:generateContent (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{"maxOutputTokens":100000,"thinkingConfig":{"thinkingLevel":"XHIGH"}}}
+      },
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1beta1/projects/project/locations/global/publishers/google/models/gemini-4-neon:generateContent (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{"maxOutputTokens":100000,"thinkingConfig":{"thinkingLevel":"XHIGH"}},"continuationToken":"next-1"}
+      }
+    ],
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"text","text":"Part one. "},{"type":"text","text":"Part two."}]}],
+      "text": "Part one. Part two.",
+      "finishReason": "stop",
+      "providerFinishReason": "STOP",
+      "usage": {"inputTokens":40,"cachedInputTokens":4,"outputTokens":18,"reasoningTokens":3,"totalTokens":61},
+      "providerRequestCount": 2,
+      "rawResponse": "present"
+    }
+  },
+  "long decode continuation (stream)": {
+    "requests": [
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1beta1/projects/project/locations/global/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{"maxOutputTokens":100000}}
+      },
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1beta1/projects/project/locations/global/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{"maxOutputTokens":100000},"continuationToken":"next-1"}
+      }
+    ],
+    "events": [
+      {"type":"text-delta","textDelta":"Part one. "},
+      {"type":"provider-data","provider":"vertex","data":{"type":"generate-content-continuation","continuationToken":"next-1"}},
+      {"type":"text-delta","textDelta":"Part two."},
+      {"type":"finish","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":40,"cachedInputTokens":4,"outputTokens":18,"reasoningTokens":3,"totalTokens":61},"providerRequestCount":2}
+    ]
+  },
+  "long decode grounded continuation": {
+    "requests": [
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1beta1/projects/project/locations/global/publishers/google/models/gemini-4-neon:generateContent (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"tools":[{"googleSearch":{}}],"generationConfig":{}}
+      },
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1beta1/projects/project/locations/global/publishers/google/models/gemini-4-neon:generateContent (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"tools":[{"googleSearch":{}}],"generationConfig":{},"continuationToken":"next-1"}
+      }
+    ],
+    "result": {
+      "messages": [{"role":"assistant","parts":[{"type":"text","text":"Part one. "},{"type":"text","text":"Part two."}]}],
+      "text": "Part one. Part two.",
+      "finishReason": "stop",
+      "providerFinishReason": "STOP",
+      "usage": {"inputTokens":40,"cachedInputTokens":4,"outputTokens":18,"reasoningTokens":3,"totalTokens":61},
+      "providerRequestCount": 2,
+      "rawResponse": "present"
+    }
+  },
+  "long decode grounded continuation (stream)": {
+    "requests": [
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1beta1/projects/project/locations/global/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"tools":[{"googleSearch":{}}],"generationConfig":{}}
+      },
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1beta1/projects/project/locations/global/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"tools":[{"googleSearch":{}}],"generationConfig":{},"continuationToken":"next-1"}
+      }
+    ],
+    "events": [
+      {"type":"text-delta","textDelta":"Part one. "},
+      {"type":"provider-data","provider":"vertex","data":{"type":"generate-content-continuation","continuationToken":"next-1"}},
+      {"type":"text-delta","textDelta":"Part two."},
+      {"type":"finish","finishReason":"stop","providerFinishReason":"STOP","usage":{"inputTokens":40,"cachedInputTokens":4,"outputTokens":18,"reasoningTokens":3,"totalTokens":61},"providerRequestCount":2}
+    ]
+  },
+  "long decode repeated token": {"requestCount":2,"error":{"name":"ProviderHTTPError","message":"Gemini returned a missing or repeated continuation token.","status":502}},
+  "long decode truncated stream": {"requestCount":1,"events":[{"type":"text-delta","textDelta":"a"}],"error":{"name":"ProviderHTTPError","message":"Gemini stream ended without a terminal response.","status":502}},
+  "long decode history": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1beta1/projects/project/locations/global/publishers/google/models/gemini-4-neon:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [
+          {"role":"user","parts":[{"inlineData":{"mimeType":"application/pdf","data":"AQI="}}]},
+          {"role":"model","parts":[{"text":"Checking.","thoughtSignature":"sig-text"},{"functionCall":{"id":"call_1","name":"lookup","args":{"city":"Madrid"}}},{"functionCall":{"id":"call_2","name":"lookup","args":{"city":"Madrid"}}}]},
+          {
+            "role": "user",
+            "parts": [{"functionResponse":{"id":"call_1","name":"lookup","response":{"name":"lookup","content":{"forecast":"sunny"}}}},{"functionResponse":{"id":"call_2","name":"lookup","response":{"name":"lookup","content":{"forecast":"sunny"}}}}]
+          }
+        ],
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}],
+        "generationConfig": {}
+      }
+    }
+  ],
+  "long decode invalid output limit": {"requests":[],"error":{"name":"ConfigurationError","message":"Gemini max output tokens must be an integer between 1 and 1,048,576."}},
+  "long decode explicit cache": {"requests":[],"error":{"name":"UnsupportedFeatureError","message":"Model \"gemini-4-neon\" supports implicit caching only."}},
+  "grounded": {
+    "requests": [
+      {
+        "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+        "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+        "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"tools":[{"googleSearch":{}}],"generationConfig":{"maxOutputTokens":50}}
+      }
+    ],
+    "result": {
+      "text": "Sunny.",
+      "sources": [{"title":"Weather","url":"https://example.com/weather","providerMetadata":{"web":{"uri":"https://example.com/weather","title":"Weather"}}}],
+      "finishReason": "stop",
+      "providerFinishReason": "STOP",
+      "usage": {"inputTokens":20,"outputTokens":9,"totalTokens":29},
+      "rawResponse": "present"
+    }
+  },
+  "context cache": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/cachedContents (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "model": "projects/project/locations/global/publishers/google/models/gemini-3.7-flash",
+        "contents": [{"role":"user","parts":[{"text":"Hi"}]},{"role":"model","parts":[{"text":"Hello"}]},{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],
+        "systemInstruction": {"parts":[{"text":"Be brief."}]},
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}],
+        "ttl": "300s"
+      }
+    }
+  ],
+  "api key auth": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.7-flash:generateContent?key=synthetic (redirect: manual)",
+      "headers": {"content-type":"application/json"},
+      "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{}}
+    }
+  ],
+  "long decode in a multi-region": [
+    {
+      "request": "POST https://aiplatform.eu.rep.googleapis.com/v1beta1/projects/project/locations/eu/publishers/google/models/gemini-4-neon:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {"contents":[{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],"generationConfig":{}}
+    }
+  ],
+  "long decode rejects v1": {"requests":[],"error":{"name":"ConfigurationError","message":"Vertex Gemini long decodes require API version v1beta1."}},
+  "count tokens": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:countTokens (redirect: error)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [{"role":"user","parts":[{"text":"Hi"}]},{"role":"model","parts":[{"text":"Hello"}]},{"role":"user","parts":[{"text":"Weather in Madrid?"}]}],
+        "systemInstruction": {"parts":[{"text":"Be brief."}]},
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]
+      }
+    }
+  ],
+  "replays persisted generated turn (next turn)": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [
+          {"role":"user","parts":[{"text":"Weather in Madrid?"}]},
+          {"role":"model","parts":[{"functionCall":{"id":"call_1","name":"lookup","args":{"city":"Madrid"}},"thoughtSignature":"sig-call"}]},
+          {"role":"user","parts":[{"functionResponse":{"id":"call_1","name":"lookup","response":{"name":"lookup","content":{"forecast":"sunny"}}}}]},
+          {"role":"model","parts":[{"text":"Sunny."}]},
+          {"role":"user","parts":[{"text":"And tomorrow?"}]}
+        ],
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}],
+        "generationConfig": {}
+      }
+    }
+  ],
+  "replays persisted generated turn (after tool result)": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1/projects/project/locations/global/publishers/google/models/gemini-3.7-flash:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [
+          {"role":"user","parts":[{"text":"Weather in Madrid?"}]},
+          {"role":"model","parts":[{"functionCall":{"id":"call_1","name":"lookup","args":{"city":"Madrid"}},"thoughtSignature":"sig-call"}]},
+          {"role":"user","parts":[{"functionResponse":{"id":"call_1","name":"lookup","response":{"name":"lookup","content":{"forecast":"sunny"}}}}]}
+        ],
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}],
+        "generationConfig": {}
+      }
+    }
+  ],
+  "replays persisted long decode turn (next turn)": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1beta1/projects/project/locations/global/publishers/google/models/gemini-4-neon:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [
+          {"role":"user","parts":[{"text":"Weather in Madrid?"}]},
+          {"role":"model","parts":[{"text":"Checking.","thoughtSignature":"sig-text"},{"functionCall":{"id":"call_1","name":"lookup","args":{"city":"Madrid"}},"thoughtSignature":"sig-call"}]},
+          {"role":"user","parts":[{"functionResponse":{"id":"call_1","name":"lookup","response":{"name":"lookup","content":{"forecast":"sunny"}}}}]},
+          {"role":"model","parts":[{"text":"Sunny."}]},
+          {"role":"user","parts":[{"text":"And tomorrow?"}]}
+        ],
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}],
+        "generationConfig": {}
+      }
+    }
+  ],
+  "replays persisted long decode turn (after tool result)": [
+    {
+      "request": "POST https://aiplatform.googleapis.com/v1beta1/projects/project/locations/global/publishers/google/models/gemini-4-neon:generateContent (redirect: manual)",
+      "headers": {"authorization":"Bearer synthetic","content-type":"application/json"},
+      "body": {
+        "contents": [
+          {"role":"user","parts":[{"text":"Weather in Madrid?"}]},
+          {"role":"model","parts":[{"text":"Checking.","thoughtSignature":"sig-text"},{"functionCall":{"id":"call_1","name":"lookup","args":{"city":"Madrid"}},"thoughtSignature":"sig-call"}]},
+          {"role":"user","parts":[{"functionResponse":{"id":"call_1","name":"lookup","response":{"name":"lookup","content":{"forecast":"sunny"}}}}]}
+        ],
+        "tools": [{"functionDeclarations":[{"name":"lookup","description":"Looks up a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}],
+        "generationConfig": {}
+      }
+    }
+  ]
+}
