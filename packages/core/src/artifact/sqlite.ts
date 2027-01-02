@@ -1,4 +1,5 @@
-import { ConflictError, ValidationError } from "../errors.js";
+import { assertCompareAndSwap } from "../persistence-primitives.js";
+import { ValidationError } from "../errors.js";
 import type { SqliteDatabaseLike, SqliteStatementLike } from "../types.js";
 import {
   type SqliteArtifactServiceOptions,
@@ -172,9 +173,7 @@ export const createSqliteArtifactService = (options: SqliteArtifactServiceOption
         artifact.createdAt,
         artifact.updatedAt
       ]);
-      if (sqliteMutationCount(result) !== 1) {
-        throw new ConflictError("ArtifactRecord revision conflict.");
-      }
+      assertCompareAndSwap(sqliteMutationCount(result) === 1, "ArtifactRecord");
     } else if (options?.expectedRevision !== undefined && options.existing) {
       const canonicalExisting = parseArtifactJson(
         getRecordField(loadStatement.get([artifactKey(artifact)]), ["artifact_json", "artifactJson"]),
@@ -194,17 +193,13 @@ export const createSqliteArtifactService = (options: SqliteArtifactServiceOption
           artifactKey(lookupFromArtifact(artifact)),
           options.existing.updatedAt
         ]);
-        if (sqliteMutationCount(result) !== 1) {
-          throw new ConflictError("ArtifactRecord revision conflict.");
-        }
+        assertCompareAndSwap(sqliteMutationCount(result) === 1, "ArtifactRecord");
       } else {
         const legacy = parseArtifactJson(
           getRecordField(loadStatement.get([legacyArtifactKey(artifact)]), ["artifact_json", "artifactJson"]),
           limits
         );
-        if (!legacy || !matchesArtifactLookup(legacy, artifact) || legacy.updatedAt !== options.existing.updatedAt) {
-          throw new ConflictError("ArtifactRecord revision conflict.");
-        }
+        assertCompareAndSwap(legacy !== undefined && matchesArtifactLookup(legacy, artifact) && legacy.updatedAt === options.existing.updatedAt, "ArtifactRecord");
         saveStatement.run([
           artifactKey(artifact),
           artifact.appName,

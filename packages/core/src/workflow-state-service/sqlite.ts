@@ -1,4 +1,5 @@
-import { ConflictError, ValidationError } from "../errors.js";
+import { assertCompareAndSwap } from "../persistence-primitives.js";
+import { ValidationError } from "../errors.js";
 import type { SqliteDatabaseLike, SqliteStatementLike } from "../types.js";
 import { type WorkflowStateRecord, type WorkflowStateService } from "../workflow-state-contracts.js";
 import {
@@ -128,16 +129,12 @@ export const createSqliteWorkflowStateService = (options: SqliteWorkflowStateSer
           workflowStateKey(record),
           options.existing.updatedAt
         ]);
-        if (sqliteMutationCount(result) === 0) {
-          throw new ConflictError("WorkflowStateRecord revision conflict.");
-        }
+        assertCompareAndSwap(sqliteMutationCount(result) !== 0, "WorkflowStateRecord");
       } else {
         const legacy = parseWorkflowStateJson(
           getRecordField(loadStatement.get([legacyWorkflowStateKey(record)]), ["state_json", "stateJson"])
         );
-        if (!legacy || !matchesWorkflowStateLookup(legacy, record) || legacy.updatedAt !== options.existing.updatedAt) {
-          throw new ConflictError("WorkflowStateRecord revision conflict.");
-        }
+        assertCompareAndSwap(legacy !== undefined && matchesWorkflowStateLookup(legacy, record) && legacy.updatedAt === options.existing.updatedAt, "WorkflowStateRecord");
         saveStatement.run([
           workflowStateKey(record),
           record.appName,

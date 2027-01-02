@@ -1,5 +1,6 @@
+import { assertCompareAndSwap } from "../persistence-primitives.js";
 import type { SqliteDatabaseLike, SqliteStatementLike } from "../types.js";
-import { ConflictError, ValidationError } from "../errors.js";
+import { ValidationError } from "../errors.js";
 import type { AgentSession, SessionLookup, SessionSaveOptions, SessionService, SqliteSessionServiceOptions } from "./shared.js";
 import {
   appendEventToSession,
@@ -97,16 +98,12 @@ export const createSqliteSessionService = (options: SqliteSessionServiceOptions)
           sessionKey(next),
           existing.updatedAt
         ]);
-        if (sqliteMutationCount(result) === 0) {
-          throw new ConflictError("AgentSession revision conflict.");
-        }
+        assertCompareAndSwap(sqliteMutationCount(result) !== 0, "AgentSession");
       } else {
         const legacy = parseSessionJson(
           getRecordField(loadStatement.get([legacySessionKey(next)]), ["session_json", "sessionJson"])
         );
-        if (!legacy || !matchesSessionLookup(legacy, next) || legacy.updatedAt !== existing.updatedAt) {
-          throw new ConflictError("AgentSession revision conflict.");
-        }
+        assertCompareAndSwap(legacy !== undefined && matchesSessionLookup(legacy, next) && legacy.updatedAt === existing.updatedAt, "AgentSession");
         saveStatement.run([
           sessionKey(next),
           next.appName,

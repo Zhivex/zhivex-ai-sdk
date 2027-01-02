@@ -350,6 +350,9 @@ jobs:
       - name: Certify agent reconciliation fencing against Postgres
         run: ZHIVEX_WORKFLOW_POSTGRES_CERTIFICATION=1 bun run test:integration packages/core/tests/agent-reconciliation-postgres.integration.test.ts
 
+      - name: Certify incremental agent history against Postgres
+        run: ZHIVEX_WORKFLOW_POSTGRES_CERTIFICATION=1 bun run test:integration packages/core/tests/agent-postgres-history.integration.test.ts
+
       - name: Certify installed SDK package against Postgres
         run: bun run smoke:packages:workflows-postgres
 

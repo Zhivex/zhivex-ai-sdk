@@ -1,4 +1,4 @@
-import { ConflictError } from "../errors.js";
+import { assertCompareAndSwap } from "../persistence-primitives.js";
 import { assertPostgresClient } from "../postgres-client.js";
 import type { PostgresClientLike } from "../types.js";
 import type { AgentSession, PostgresSessionServiceOptions, SessionLookup, SessionSaveOptions, SessionService } from "./shared.js";
@@ -106,9 +106,7 @@ export const createPostgresSessionService = (options: PostgresSessionServiceOpti
             existing.updatedAt
           ]
         );
-        if (migrated.rows.length === 0) {
-          throw new ConflictError("AgentSession revision conflict.");
-        }
+        assertCompareAndSwap(migrated.rows.length !== 0, "AgentSession");
       }
     } else {
       await options.client.query(

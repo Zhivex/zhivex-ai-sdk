@@ -172,11 +172,13 @@ Text, object, and agent streams accept `streamBuffer: { maxHistory, maxSubscribe
 
 `textStream` exposes text only. Always await `collect()` after consuming it to detect provider failures; a normally ended text iterator alone does not establish success. `eventStream` exposes error events.
 
-### Incremental SQLite agent history
+### Incremental SQLite and PostgreSQL agent history
 
 `createSqliteAgentRunStore({ db, history: "incremental" })` keeps the active checkpoint separate from `steps`, `toolResults`, and `compactions`. History is stored in scoped per-run rows in the same CAS transaction. Repeated text larger than 16,384 characters is stored once per run in SHA-256-addressed artifact rows. Unchanged historical rows are not rewritten. Deleting a run removes its history and artifacts.
 
-`policy.maxStateBytes` limits the active checkpoint for this store. It still includes messages, pending approvals, metadata, usage and control state; model context compaction remains necessary. Other stores retain the full-state limit. The SQLite database and hydrated in-memory state can grow with history: this option bounds checkpoints, not total RAM or disk usage. Applications should retain their run-retention policy.
+`createPostgresAgentRunStore({ client, history: "incremental" })` offers the same behavior on PostgreSQL. It also stores `messages` as separate rows, writes the checkpoint and changed entries in one SQL statement, and stores repeated text longer than 1,024 characters once per run. See [incremental Postgres history](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#incremental-postgres-history).
+
+`policy.maxStateBytes` limits the active checkpoint for these stores. It still includes messages, pending approvals, metadata, usage and control state; model context compaction remains necessary. Other stores retain the full-state limit. The database and hydrated in-memory state can grow with history: this option bounds checkpoints, not total RAM or disk usage. Applications should retain their run-retention policy.
 
 `load()`, list and resume keep returning complete states for compatibility. For bounded inspection use `store.loadHistory(runId, { field: "toolResults", offset: 0, limit: 50 }, scope)` (maximum page size: 1,000). Existing inline rows are migrated on the next save. Read incremental rows with this option enabled; older SDKs cannot read that storage format. Export hydrated states for portable backups rather than copying checkpoint JSON without its history tables.
 

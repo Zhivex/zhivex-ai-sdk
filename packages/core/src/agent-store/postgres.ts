@@ -1,5 +1,9 @@
 import { normalizeAgentRunState } from "../agent-state.js";
 import { ConflictError, ValidationError } from "../errors.js";
+import {
+  assertCompareAndSwap, descendingKeysetOrderSql, descendingKeysetPredicateSql, jsonbRevisionPredicateSql,
+  leaseAcquirePredicateSql, leaseExpiry, leaseHeldPredicateSql, lookaheadLimit
+} from "../persistence-primitives.js";
 import { assertPostgresClient } from "../postgres-client.js";
 import type {
   AgentMemoryContext,
@@ -15,6 +19,8 @@ import type {
   PostgresAgentRunStoreOptions,
   PostgresClientLike
 } from "../types.js";
+import { assertSnapshotCheckpoint, historyCheckpointBytes, parseHistoryPage, type HistoryPage } from "./history.js";
+import { postgresHistory } from "./postgres-history.js";
 import {
   validateIdentifier,
   builtInStoreCapabilities,
@@ -97,7 +103,13 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
   const parentTableName = `${tableName}_parents`;
   const leaseTableName = `${tableName}_leases`;
   const journalTableName = `${tableName}_tool_journal`;
+  const history = options.history === "incremental" ? postgresHistory(options.client, tableName) : undefined;
   const dbKey = (value: string, scope?: AgentStoreScope) => scopedKey(resolveScope(options.scope, scope), value);
+  const readState = (row: unknown, state: AgentRunState): AgentRunState => {
+    if (history) return history.hydrate(row);
+    assertSnapshotCheckpoint(state);
+    return normalizeAgentRunState(state);
+  };
   const createSql = `
     CREATE TABLE IF NOT EXISTS ${tableName} (
       run_id TEXT PRIMARY KEY,
@@ -177,6 +189,7 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
     await ensurePostgresTable(options.client, leaseTableName, createLeaseSql);
     await ensurePostgresTable(options.client, journalTableName, createJournalSql);
     await ensurePostgresTable(options.client, `${tableName}:indexes`, createIndexesSql);
+    if (history) await ensurePostgresTable(options.client, `${tableName}_history`, history.createSql);
   };
 
   const physicalKey = async (runId: string, scope?: AgentStoreScope): Promise<string> => {
@@ -190,13 +203,16 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
     }
     return canonical;
   };
-  const findByIdempotencyKey = async (idempotencyKey: string, scope?: AgentStoreScope): Promise<AgentRunState | undefined> => {
+  const findByIdempotencyKey = async (idempotencyKey: string, scope?: AgentStoreScope, identityOnly = false): Promise<AgentRunState | undefined> => {
     const targetScope = resolveScope(options.scope, scope);
+    const columns = history && !identityOnly ? history.columns : "runs.state_json";
     for (const key of [dbKey(idempotencyKey, scope), legacyScopedKey(targetScope, idempotencyKey)]) {
       const result = await options.client.query<{ state_json?: AgentRunState; stateJson?: AgentRunState }>(
-        `SELECT runs.state_json FROM ${tableName} runs INNER JOIN ${idempotencyTableName} keys ON keys.run_id = runs.run_id WHERE keys.idempotency_key = $1`, [key]);
+        `SELECT ${columns} FROM ${tableName} runs INNER JOIN ${idempotencyTableName} keys ON keys.run_id = runs.run_id WHERE keys.idempotency_key = $1`, [key]);
       const state = getRecordField(result.rows[0], ["state_json", "stateJson"]) as AgentRunState | undefined;
-      if (state && state.idempotencyKey === idempotencyKey && matchesScope(state.scope, targetScope)) return normalizeAgentRunState(state);
+      if (state && state.idempotencyKey === idempotencyKey && matchesScope(state.scope, targetScope)) {
+        return history && identityOnly ? state : readState(result.rows[0], state);
+      }
       if (state && key === dbKey(idempotencyKey, scope)) throw new ConflictError("Canonical idempotency key is occupied by a different legacy identity; migrate that index before writing.");
     }
     return undefined;
@@ -216,19 +232,38 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
   // takeover or release either waits for that write or commits first, in which
   // case PostgreSQL rechecks the predicate against the new lease row.
   const leaseFenceSql = (runKeyParam: string, ownerParam: string, nowParam: string) =>
-    `EXISTS (SELECT 1 FROM ${leaseTableName} WHERE run_key = ${runKeyParam} AND owner_id = ${ownerParam} AND expires_at_ms > ${nowParam} FOR SHARE)`;
+    `EXISTS (SELECT 1 FROM ${leaseTableName} WHERE run_key = ${runKeyParam} AND ${leaseHeldPredicateSql(ownerParam, nowParam)} FOR SHARE)`;
 
   return {
-    capabilities: builtInStoreCapabilities({ durable: true, coordination: "cluster", listing: "indexed" }),
+    capabilities: builtInStoreCapabilities({ durable: true, coordination: "cluster", listing: "indexed", history: history ? "incremental" : "snapshot" }),
     reconciliationFencing: true,
+    ...(history ? {
+      checkpointBytes: historyCheckpointBytes,
+      async loadHistory(runId: string, page: HistoryPage, scope?: AgentStoreScope) {
+        const parsed = parseHistoryPage(page);
+        await ensureAllTables();
+        const targetScope = resolveScope(options.scope, scope);
+        return history.page(await physicalKey(runId, scope), parsed, (state) => matchesRun(state, runId, targetScope));
+      }
+    } : {}),
     async load(runId, scope) {
       await ensureAllTables();
+      if (history) {
+        const targetScope = resolveScope(options.scope, scope);
+        const canonical = dbKey(runId, scope);
+        for (const key of [canonical, legacyScopedKey(targetScope, runId)]) {
+          const { found, state } = await history.load(key, (candidate) => matchesRun(candidate, runId, targetScope));
+          if (state) return state;
+          if (found && key === canonical) throw new ConflictError("Canonical agent key is occupied by a different legacy identity; migrate that identity before writing.");
+        }
+        return undefined;
+      }
       const result = await options.client.query<{ state_json?: AgentRunState; stateJson?: AgentRunState }>(
         `SELECT state_json FROM ${tableName} WHERE run_id = $1`,
         [await physicalKey(runId, scope)]
       );
       const state = result.rows[0] ? ((getRecordField(result.rows[0], ["state_json", "stateJson"]) as AgentRunState | undefined) ?? undefined) : undefined;
-      return state && matchesRun(state, runId, resolveScope(options.scope, scope)) ? normalizeAgentRunState(state) : undefined;
+      return state && matchesRun(state, runId, resolveScope(options.scope, scope)) ? readState(result.rows[0], state) : undefined;
     },
     async findByIdempotencyKey(idempotencyKey, scope) {
       await ensureAllTables();
@@ -240,10 +275,10 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
       const states = new Map<string, AgentRunState>();
       for (const key of [dbKey(parentRunId, scope), legacyScopedKey(targetScope, parentRunId)]) {
         const result = await options.client.query<{ state_json?: AgentRunState; stateJson?: AgentRunState }>(
-          `SELECT runs.state_json FROM ${tableName} runs INNER JOIN ${parentTableName} parents ON parents.run_id = runs.run_id WHERE parents.parent_run_id = $1`, [key]);
+          `SELECT ${history?.columns ?? "runs.state_json"} FROM ${tableName} runs INNER JOIN ${parentTableName} parents ON parents.run_id = runs.run_id WHERE parents.parent_run_id = $1`, [key]);
         for (const row of result.rows) {
           const state = getRecordField(row, ["state_json", "stateJson"]) as AgentRunState | undefined;
-          if (state && state.parentRunId === parentRunId && matchesScope(state.scope, targetScope)) states.set(state.runId, normalizeAgentRunState(state));
+          if (state && state.parentRunId === parentRunId && matchesScope(state.scope, targetScope)) states.set(state.runId, readState(row, state));
         }
       }
       return [...states.values()];
@@ -259,6 +294,10 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
         const runKey = await physicalKey(normalized.runId, scope);
         const idempotencyKey = dbKey(state.idempotencyKey, scope);
         const parentKey = normalized.parentRunId ? dbKey(normalized.parentRunId, scope) : undefined;
+        const historyInsert = history?.insert(runKey, normalized, "inserted_run", parentKey ? "$6" : "$5");
+        const historyCtes = historyInsert?.ctes ?? "";
+        const checkpoint = historyInsert?.checkpoint ?? normalized;
+        const historyParams = historyInsert ? [historyInsert.payload] : [];
         try {
           const inserted = await options.client.query<{
             run_id?: string;
@@ -283,7 +322,7 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
                      parent_run_id = EXCLUDED.parent_run_id,
                      updated_at_ms = EXCLUDED.updated_at_ms
                    RETURNING run_id
-                 )
+                 )${historyCtes}
                  SELECT
                    (SELECT run_id FROM inserted_run) AS run_id,
                    (SELECT run_id FROM inserted_key) AS claimed_run_id,
@@ -297,13 +336,13 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
                    INSERT INTO ${idempotencyTableName} (idempotency_key, run_id, updated_at_ms)
                    SELECT $4, run_id, $3 FROM inserted_run
                    RETURNING run_id
-                 )
+                 )${historyCtes}
                  SELECT
                    (SELECT run_id FROM inserted_run) AS run_id,
                    (SELECT run_id FROM inserted_key) AS claimed_run_id`,
             parentKey
-              ? [runKey, normalized, updatedAt, idempotencyKey, parentKey]
-              : [runKey, normalized, updatedAt, idempotencyKey]
+              ? [runKey, checkpoint, updatedAt, idempotencyKey, parentKey, ...historyParams]
+              : [runKey, checkpoint, updatedAt, idempotencyKey, ...historyParams]
           );
           const insertedRunId = getRecordField(inserted.rows[0], ["run_id", "runId"]);
           const claimedRunId = getRecordField(inserted.rows[0], ["claimed_run_id", "claimedRunId"]);
@@ -313,6 +352,7 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
           if (claimedRunId !== runKey) {
             throw new ConflictError("AgentRunState idempotency claim could not be loaded with the expected identity.");
           }
+          historyInsert?.commit();
           return { claimed: true, state: normalized };
         } catch (error) {
           if (!isPostgresUniqueViolation(error)) throw error;
@@ -345,7 +385,7 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
       const updatedAt = Date.now();
       const runKey = await physicalKey(normalized.runId, scope);
       if (normalized.idempotencyKey) {
-        const existingOwner = await findByIdempotencyKey(normalized.idempotencyKey, scope);
+        const existingOwner = await findByIdempotencyKey(normalized.idempotencyKey, scope, true);
         if (existingOwner && existingOwner.runId !== normalized.runId) throw new ConflictError("AgentRunState idempotency key conflict.");
         const owner = await options.client.query<{ run_id?: string; runId?: string }>(
           `SELECT run_id FROM ${idempotencyTableName} WHERE idempotency_key = $1`,
@@ -359,10 +399,18 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
 
       const leaseOwnerId = saveOptions?.leaseOwnerId;
       const fenceNow = Date.now();
-      if (leaseOwnerId !== undefined) {
+      if (history) {
+        await history.save({
+          key: runKey, state: stored, updatedAt, expectedRevision: saveOptions?.expectedRevision,
+          ...(leaseOwnerId !== undefined ? { fence: {
+            predicate: (bind) => leaseFenceSql("$1", bind(leaseOwnerId), bind(Date.now())),
+            assertHeld: () => assertSavedLease(normalized.runId, scope, leaseOwnerId)
+          } } : {})
+        });
+      } else if (leaseOwnerId !== undefined) {
         const revisionPredicate = saveOptions?.expectedRevision === undefined
           ? ""
-          : ` AND COALESCE((${tableName}.state_json->>'revision')::bigint, 0) = $4`;
+          : ` AND ${jsonbRevisionPredicateSql(`${tableName}.state_json`, "$4")}`;
         const parameters = saveOptions?.expectedRevision === undefined
           ? [runKey, stored, updatedAt, leaseOwnerId, fenceNow]
           : [runKey, stored, updatedAt, saveOptions.expectedRevision, leaseOwnerId, fenceNow];
@@ -378,7 +426,7 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
         );
         if (getRecordField(saved.rows[0], ["run_id", "runId"]) !== runKey) {
           await assertSavedLease(normalized.runId, scope, leaseOwnerId);
-          throw new ConflictError("AgentRunState revision conflict.");
+          assertCompareAndSwap(false, "AgentRunState");
         }
       } else if (saveOptions?.expectedRevision === undefined) {
         await options.client.query(
@@ -396,13 +444,11 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
            ON CONFLICT(run_id) DO UPDATE SET
              state_json = EXCLUDED.state_json,
              updated_at_ms = EXCLUDED.updated_at_ms
-           WHERE COALESCE((${tableName}.state_json->>'revision')::bigint, 0) = $4
+           WHERE ${jsonbRevisionPredicateSql(`${tableName}.state_json`, "$4")}
            RETURNING run_id`,
           [runKey, stored, updatedAt, saveOptions.expectedRevision]
         );
-        if (getRecordField(saved.rows[0], ["run_id", "runId"]) !== runKey) {
-          throw new ConflictError("AgentRunState revision conflict.");
-        }
+        assertCompareAndSwap(getRecordField(saved.rows[0], ["run_id", "runId"]) === runKey, "AgentRunState");
       }
       if (normalized.idempotencyKey) {
         await options.client.query(
@@ -440,6 +486,7 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
          DELETE FROM ${journalTableName} WHERE run_key = $1`,
         [key]
       );
+      history?.forget(key);
     },
     async list(listOptions = {}, scope) {
       const targetScope = resolveScope(options.scope, scope);
@@ -466,29 +513,37 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
       if (listOptions.statuses?.length) predicates.push(`state_json->>'status' = ANY(${bind(listOptions.statuses)}::text[])`);
       if (listOptions.updatedAfter !== undefined) predicates.push(`${updatedTimeSql} > ${bind(listOptions.updatedAfter)}::double precision`);
       if (listOptions.updatedBefore !== undefined) predicates.push(`${updatedTimeSql} < ${bind(listOptions.updatedBefore)}::double precision`);
+      const keyset = ["sort_time", "run_id_sort", "scope_sort"];
+      const order = descendingKeysetOrderSql(keyset);
       let cursorPredicate = "";
       if (cursor) {
         const utf16RunId = Array.from({ length: cursor[1].length }, (_, index) => cursor[1].charCodeAt(index).toString(16).padStart(4, "0")).join("");
         const time = bind(cursor[0]);
         const id = bind(utf16RunId);
-        cursorPredicate = cursor[2] === undefined
-          ? `WHERE (sort_time, run_id_sort) < (${time}::double precision, ${id}::text COLLATE "C")`
-          : `WHERE (sort_time, run_id_sort, scope_sort) < (${time}::double precision, ${id}::text COLLATE "C", ${bind(cursor[2])}::text COLLATE "C")`;
+        const boundary = [`${time}::double precision`, `${id}::text COLLATE "C"`];
+        if (cursor[2] !== undefined) boundary.push(`${bind(cursor[2])}::text COLLATE "C"`);
+        cursorPredicate = `WHERE ${descendingKeysetPredicateSql(keyset.slice(0, boundary.length), boundary)}`;
       }
-      const query = `WITH candidates AS (
-        SELECT state_json, ${sortTimeSql} AS sort_time,
+      const candidates = `WITH candidates AS (
+        SELECT ${history ? "run_id, " : ""}state_json, ${sortTimeSql} AS sort_time,
           ${runIdSortSql} AS run_id_sort, ${scopedSortSql} AS scope_sort
         FROM ${tableName}
         ${predicates.length ? `WHERE ${predicates.join(" AND ")}` : ""}
-      )
-      SELECT state_json FROM candidates ${cursorPredicate}
-      ORDER BY sort_time DESC, run_id_sort DESC, scope_sort DESC
-      LIMIT ${bind(limit + 1)}::integer`;
+      )`;
+      const pageSql = `FROM candidates ${cursorPredicate}
+      ORDER BY ${order}
+      LIMIT ${bind(lookaheadLimit(limit))}::integer`;
+      // History is attached after LIMIT so only the returned page is hydrated.
+      const query = history
+        ? `${candidates}, page AS (SELECT * ${pageSql})
+      SELECT ${history.columns} FROM page runs ORDER BY ${order}`
+        : `${candidates}
+      SELECT state_json ${pageSql}`;
       await ensureAllTables();
       const result = await options.client.query<{ state_json?: AgentRunState; stateJson?: AgentRunState }>(query, parameters);
       const states = result.rows.flatMap((row) => {
         const state = getRecordField(row, ["state_json", "stateJson"]) as AgentRunState | undefined;
-        return state && (!targetScope || matchesScope(state.scope, targetScope)) ? [normalizeAgentRunState(state)] : [];
+        return state && (!targetScope || matchesScope(state.scope, targetScope)) ? [readState(row, state)] : [];
       });
       // At most limit + 1 matching states cross the connection. Shared projection
       // preserves exactly the same cursor format as memory, file and SQLite.
@@ -504,7 +559,7 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
       await ensureAllTables();
       const now = leaseOptions.now ?? Date.now();
       const key = await physicalKey(runId, scope);
-      const expiresAt = now + leaseOptions.ttlMs;
+      const expiresAt = leaseExpiry(now, leaseOptions.ttlMs);
       const result = await options.client.query<{ owner_id?: string; ownerId?: string; expires_at_ms?: number | string; expiresAtMs?: number | string }>(
         `INSERT INTO ${leaseTableName} (run_key, run_id, owner_id, expires_at_ms)
          SELECT $1, $2, $3, $4
@@ -512,7 +567,7 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
          ON CONFLICT(run_key) DO UPDATE SET
            owner_id = EXCLUDED.owner_id,
            expires_at_ms = EXCLUDED.expires_at_ms
-         WHERE ${leaseTableName}.owner_id = EXCLUDED.owner_id OR ${leaseTableName}.expires_at_ms <= $5
+         WHERE ${leaseAcquirePredicateSql(leaseTableName, "EXCLUDED.owner_id", "$5")}
          RETURNING owner_id, expires_at_ms`,
         [key, runId, leaseOptions.ownerId, expiresAt, now]
       );
@@ -523,11 +578,11 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
       validateLeaseOptions(leaseOptions);
       await ensureAllTables();
       const now = leaseOptions.now ?? Date.now();
-      const expiresAt = now + leaseOptions.ttlMs;
+      const expiresAt = leaseExpiry(now, leaseOptions.ttlMs);
       const result = await options.client.query<{ owner_id?: string; ownerId?: string }>(
         `UPDATE ${leaseTableName}
          SET expires_at_ms = $3
-         WHERE run_key = $1 AND owner_id = $2 AND expires_at_ms > $4
+         WHERE run_key = $1 AND ${leaseHeldPredicateSql("$2", "$4")}
          RETURNING owner_id`,
         [await physicalKey(runId, scope), leaseOptions.ownerId, expiresAt, now]
       );
@@ -622,7 +677,7 @@ export const createPostgresAgentRunStore = (options: PostgresAgentRunStoreOption
           );
       if (getRecordField(result.rows[0], ["revision"]) === undefined) {
         await assertSavedLease(entry.runId, scope, leaseOwnerId);
-        throw new ConflictError("Agent tool-call journal revision conflict.");
+        assertCompareAndSwap(false, "Agent tool-call journal");
       }
       return next;
     },
