@@ -131,7 +131,7 @@ Teams with [Grok 5 Beta access](./packages/xai/README.md#grok-5-beta) can use `x
 
 | Package | Purpose |
 | --- | --- |
-| [`@zhivex-ai/sdk`](./packages/sdk/README.md) | Start here. Public entry point that re-exports the high-level API from core. |
+| [`@zhivex-ai/sdk`](./packages/sdk/README.md) | Start here. Public entry point that re-exports the high-level API from core, with focused subpaths such as `@zhivex-ai/sdk/generation` and `@zhivex-ai/sdk/agents`. |
 | [`@zhivex-ai/agents`](./packages/agents/README.md) | Agent-only facade for the portable runtime, stores, and safety helpers. |
 | [`@zhivex-ai/core`](./packages/core/README.md) | Shared contracts, streams, catalog utilities, and generation primitives. Installed with every adapter. |
 | [`@zhivex-ai/react`](./packages/react/README.md) | Headless chat state, SSE transport, and accessible components. |

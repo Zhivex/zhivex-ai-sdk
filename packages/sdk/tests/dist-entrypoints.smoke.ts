@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 
 import * as sdk from "@zhivex-ai/sdk";
+import * as agents from "@zhivex-ai/sdk/agents";
 import * as beta from "@zhivex-ai/sdk/beta";
 import { defaultModelCatalog } from "@zhivex-ai/sdk/catalog";
+import * as controlPlane from "@zhivex-ai/sdk/control-plane";
 import * as experimental from "@zhivex-ai/sdk/experimental";
 import * as evals from "@zhivex-ai/sdk/evals";
+import * as generation from "@zhivex-ai/sdk/generation";
+import * as ops from "@zhivex-ai/sdk/ops";
+import * as realtime from "@zhivex-ai/sdk/realtime";
 import * as runtime from "@zhivex-ai/sdk/runtime";
 import * as ui from "@zhivex-ai/sdk/ui";
 import * as workflows from "@zhivex-ai/sdk/workflows";
@@ -23,6 +28,11 @@ assert.equal(typeof experimental.experimentalRawProviderOptions, "function");
 assert.equal(typeof experimental.runComputerUse, "function");
 assert.equal(typeof evals.runModelEvaluation, "function");
 assert.equal(typeof runtime.generateText, "function");
+assert.equal(agents.runAgent, sdk.runAgent);
+assert.equal(controlPlane.createAgentControlPlane, sdk.createAgentControlPlane);
+assert.equal(generation.generateText, sdk.generateText);
+assert.equal(ops.createInMemoryAgentRunStore, sdk.createInMemoryAgentRunStore);
+assert.equal(realtime.streamLiveAgent, sdk.streamLiveAgent);
 assert.equal(typeof ui.toUIMessage, "function");
 assert.equal(typeof workflows.createWorkflow, "function");
 assert.equal(defaultModelCatalog.metadata.contractVersion, "1");

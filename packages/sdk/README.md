@@ -36,7 +36,12 @@ Use provider-backed models from Bun, Node.js, route handlers, workers, or other 
 
 Focused entrypoints are available for smaller and more explicit imports:
 
-- `@zhivex-ai/sdk/runtime` for generation and runtime helpers
+- `@zhivex-ai/sdk/generation` for generation and runtime helpers
+- `@zhivex-ai/sdk/runtime` as a compatible alias of `@zhivex-ai/sdk/generation`
+- `@zhivex-ai/sdk/agents` for the agent runtime and safety helpers, without storage backends
+- `@zhivex-ai/sdk/ops` for agent stores, traces, and operational helpers
+- `@zhivex-ai/sdk/control-plane` for capsules, approval queues, and ledgers
+- `@zhivex-ai/sdk/realtime` for the live agent runtime
 - `@zhivex-ai/sdk/workflows` for declarative workflows and state services
 - `@zhivex-ai/sdk/ui` for UI message and SSE contracts
 - `@zhivex-ai/sdk/mcp-http` for opt-in Stable MCP HTTP transport and OAuth with host-owned token storage
@@ -45,6 +50,8 @@ Focused entrypoints are available for smaller and more explicit imports:
 - `@zhivex-ai/sdk/a2a` for the opt-in Experimental Agent2Agent 1.0 server and client. Browser bundles keep the client and throw from the server factory
 - `@zhivex-ai/sdk/evals` for agent, workflow, and Beta comparative model evaluations
 - `@zhivex-ai/agents` for the dedicated agent-first facade
+
+`@zhivex-ai/sdk/generation`, `agents`, `ops`, `control-plane`, and `realtime` expose the same symbols as the `@zhivex-ai/core` subpaths of the same name.
 
 The release-managed default model inventory is available from the SDK root or
 `@zhivex-ai/sdk/catalog`. `@zhivex-ai/core` keeps catalog contracts and the

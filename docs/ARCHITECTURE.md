@@ -29,7 +29,9 @@ Provider adapters translate external protocols into Core contracts. Core does no
 | `@zhivex-ai/sdk/catalog` | Release-managed catalog | SDK-owned provider fragments |
 | `@zhivex-ai/core` / `node` | Compatibility aggregation | Complete server surface |
 
-`@zhivex-ai/sdk/runtime` delegates to Core generation. New adapters should import runtime helpers from `core/provider` and types from `core/contracts`. Existing roots remain supported. All provider packages, including Qwen, use the focused helper or contract imports. The Agents root facade remains server-side and re-exports from `core/agents`; operational subpaths continue to expose their separate server surfaces.
+`@zhivex-ai/sdk/generation`, `@zhivex-ai/sdk/agents`, `@zhivex-ai/sdk/ops`, `@zhivex-ai/sdk/control-plane`, and `@zhivex-ai/sdk/realtime` re-export the Core subpath of the same name. `@zhivex-ai/sdk/runtime` remains a compatible alias that delegates to Core generation. New adapters should import runtime helpers from `core/provider` and types from `core/contracts`. Existing roots remain supported. All provider packages, including Qwen, use the focused helper or contract imports. The Agents root facade remains server-side and re-exports from `core/agents`; operational subpaths continue to expose their separate server surfaces.
+
+`bun run provider:check` rejects runtime imports of `@zhivex-ai/core` and `@zhivex-ai/core/node` from other workspace packages. Type-only imports are erased at build time and remain allowed. The reviewed exceptions in `scripts/ci/check-core-imports.ts` are the SDK root facade, the SDK CLI, and `@zhivex-ai/sandbox-docker`, which is server-only and needs `isPrivateNetworkHostname` from the root.
 
 ## Internal persistence modules
 
@@ -40,6 +42,8 @@ Database and memory implementations do not load filesystem modules or sibling ba
 ## Compatibility and validation
 
 Public re-exports preserve function identity. Entrypoint tests validate runtime classification and dependency boundaries; installed-package checks validate emitted exports. Backend behavior remains covered by the existing agent, workflow, artifact, concurrency, and security suites. Public type snapshots must be reviewed separately from implementation paths.
+
+Declaration snapshots cover `@zhivex-ai/core`, `@zhivex-ai/sdk`, `@zhivex-ai/agents`, `@zhivex-ai/react`, `@zhivex-ai/gateway`, `@zhivex-ai/vertex`, and `@zhivex-ai/bedrock`. Refresh them with `bun run snapshots:update:api` after an intentional change. CI also rejects new Experimental runtime exports on the Core and SDK roots; see [stability](../STABILITY.md#experimental).
 
 The legacy Core default catalog stays frozen until the documented major-version removal boundary. It must not be updated alongside SDK inventory.
 
@@ -122,5 +126,5 @@ If you are building custom adapters or lower-level integrations, use `@zhivex-ai
 
 If you are building an agent-focused service and do not want the full aggregator surface, use `@zhivex-ai/agents`. It re-exports the current agent contracts from `core`; it does not define a separate runtime.
 
-Use focused imports such as `@zhivex-ai/sdk/runtime`, `@zhivex-ai/sdk/evals`, and `@zhivex-ai/agents/realtime` to avoid the complete Core aggregation. Operational stores remain explicit in `@zhivex-ai/agents/ops`.
+Use focused imports such as `@zhivex-ai/sdk/generation`, `@zhivex-ai/sdk/evals`, and `@zhivex-ai/agents/realtime` to avoid the complete Core aggregation. Operational stores remain explicit in `@zhivex-ai/agents/ops` and `@zhivex-ai/sdk/ops`.
 

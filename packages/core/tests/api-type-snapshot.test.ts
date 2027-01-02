@@ -11,11 +11,14 @@ import coreSnapshot from "./fixtures/api-type-snapshots/core.json" with { type: 
 import sdkSnapshot from "./fixtures/api-type-snapshots/sdk.json" with { type: "json" };
 import agentsSnapshot from "./fixtures/api-type-snapshots/agents.json" with { type: "json" };
 import reactSnapshot from "./fixtures/api-type-snapshots/react.json" with { type: "json" };
+import gatewaySnapshot from "./fixtures/api-type-snapshots/gateway.json" with { type: "json" };
+import vertexSnapshot from "./fixtures/api-type-snapshots/vertex.json" with { type: "json" };
+import bedrockSnapshot from "./fixtures/api-type-snapshots/bedrock.json" with { type: "json" };
 
 const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const declarationSnapshotTimeoutMs = 30_000;
-type SnapshotPackageName = "agents" | "core" | "react" | "sdk";
+type SnapshotPackageName = "agents" | "bedrock" | "core" | "gateway" | "react" | "sdk" | "vertex";
 
 const walkDeclarationFiles = async (directory: string): Promise<string[]> => {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -36,7 +39,9 @@ const declarationHashes = async (packageName: SnapshotPackageName): Promise<Reco
   const tsc = path.join(repoRoot, "node_modules", ".bin", "tsc");
 
   if (packageName !== "core") {
-    await execFileAsync(tsc, ["-b", path.join(repoRoot, "packages", "core", "tsconfig.json"), "--force"], {
+    // Vertex also references other provider projects, so build its whole graph.
+    const dependency = packageName === "vertex" ? "vertex" : "core";
+    await execFileAsync(tsc, ["-b", path.join(repoRoot, "packages", dependency, "tsconfig.json"), "--force"], {
       cwd: repoRoot
     });
   }
@@ -77,5 +82,17 @@ describe("public API type snapshots", () => {
 
   it("keeps React declaration snapshots explicit", async () => {
     await expect(declarationHashes("react")).resolves.toEqual(reactSnapshot);
+  }, declarationSnapshotTimeoutMs);
+
+  it("keeps gateway declaration snapshots explicit", async () => {
+    await expect(declarationHashes("gateway")).resolves.toEqual(gatewaySnapshot);
+  }, declarationSnapshotTimeoutMs);
+
+  it("keeps vertex declaration snapshots explicit", async () => {
+    await expect(declarationHashes("vertex")).resolves.toEqual(vertexSnapshot);
+  }, declarationSnapshotTimeoutMs);
+
+  it("keeps bedrock declaration snapshots explicit", async () => {
+    await expect(declarationHashes("bedrock")).resolves.toEqual(bedrockSnapshot);
   }, declarationSnapshotTimeoutMs);
 });

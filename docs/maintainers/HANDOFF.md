@@ -36,6 +36,8 @@ node --version
 bun install --frozen-lockfile --ignore-scripts
 bun run lock:check
 bun run provider:check
+bun run aliases:check
+bun run lint
 bun run docs:check
 bun run vitest run scripts/release/check-release-readiness.test.ts scripts/ci/provider-certification.test.ts
 bun run build
