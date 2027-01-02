@@ -58,12 +58,24 @@ const withNextRelease = (check: (base: string) => void) => {
   }
 };
 
+const edge = ({ consumer, host }: { consumer: string; host: string }) => `${consumer} -> ${host}`;
+
+it("covers every protocol transport host and consumer", () => {
+  const hosts = packages.filter((name) => {
+    const manifest = JSON.parse(readFileSync(join(root, "packages", name, "package.json"), "utf8"));
+    // `@zhivex-ai/react/transport` is a client transport for chat UIs.
+    return name !== "react" && (manifest.exports?.["./transport"] || manifest.exports?.["./profiles"]);
+  });
+  expect(hosts.sort()).toEqual(Object.keys(lastWithoutTransport).sort());
+  expect(consumers.map(edge).sort()).toEqual([
+    "azure-openai -> openai",
+    "vertex -> gemini",
+    "vertex -> openai",
+    "xai -> openai"
+  ]);
+});
+
 it("requires a host release that ships the protocol transport subpaths", () => {
-  expect(consumers).toEqual(expect.arrayContaining([
-    { consumer: "xai", host: "openai" },
-    { consumer: "azure-openai", host: "openai" },
-    { consumer: "vertex", host: "openai" }
-  ]));
   const released = ({ consumer, host }: { consumer: string; host: string }, base = root) =>
     compareVersions(floor(base, consumer, host), lastWithoutTransport[host]!) > 0;
   const pending = consumers.filter((entry) => !released(entry));
