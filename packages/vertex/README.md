@@ -1289,3 +1289,7 @@ HTTP contracts; this is not live credentialed certification.
 ## December routes
 
 Use `vertex("gemini-4-carbon")` with low, medium or high thinking, implicit caching and provider-managed sampling. Use `vertex.imageGenerationModel!("gemini-nano-banana-3")` for image creation and edits. Check the [Google Cloud model lifecycle](https://docs.cloud.google.com/gemini/platform/models/model-versions) before migrating deployments.
+
+## Unknown models
+
+Unrecognized model IDs keep their historical capabilities by default. Pass `unknownModelCapabilities: "conservative"` to limit them to text and streaming, `modelCapabilities` to declare verified features by model ID, and `warnOnUnknownModel: true` to log unrecognized IDs. Managed partner chat models accept declared `tools`, `toolChoice`, `parallelToolCalls`, `structuredOutput`, `jsonMode` and `vision`, through `languageModel()` or `chatModel()`. Self-deployed endpoints keep using their own `capabilities` option. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).

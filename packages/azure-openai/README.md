@@ -59,6 +59,24 @@ Pass `apiKey` or a `tokenProvider` function, not both. `tokenProvider` is called
 
 Map opaque deployment names with `deployments: { "my-gpt": { model: "gpt-5" } }` or `providerOptions.baseModel`. The deployments map selects capabilities at construction. `baseModel` on a single call overrides that model for token limits and Responses versus Chat. Reasoning validation uses that per-call model when core calls `LanguageModel.resolveCapabilities`. `@zhivex-ai/core` 1.30.1 does not, so keep the base model in `deployments` for model-specific reasoning checks on that release. Reasoning chat models (`gpt-5`, `gpt-6`, `o1`, `o3`, `o4`, `codex-mini`) send `max_completion_tokens` even when `reasoning` is omitted.
 
+### Deployment capabilities
+
+Declare verified features for a deployment in `deployments[name].capabilities` or in `modelCapabilities`, keyed by deployment name or base model. When several apply, the deployment entry wins over the deployment name, which wins over the base model.
+
+```ts
+const azure = createAzureOpenAI({
+  unknownModelCapabilities: "conservative",
+  deployments: {
+    production: { model: "gpt-5", capabilities: { vision: false } }
+  },
+  modelCapabilities: {
+    "internal-finetune": { tools: true, toolChoice: true, structuredOutput: true }
+  }
+});
+```
+
+With `unknownModelCapabilities: "conservative"`, a deployment whose base model is not a recognized family supports text and streaming until you declare more. `providerOptions.baseModel` selects the profile for a single call. The default `"legacy"` policy keeps the historical capabilities, and `warnOnUnknownModel: true` logs unrecognized base models. See [Unknown models](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/PROVIDERS.md#unknown-models).
+
 Responses requests always go to `{endpoint}/openai/v1/responses` and include `model`, including when `apiVersion` selects the dated deployment path for Chat Completions. Calls that omit `maxRetries` retry twice. `retry-after-ms` and `x-ms-retry-after-ms` are honored with a small jitter. An HTTP 400 whose error code is `content_filter` is `AzureOpenAIContentFilterError` and is not retried. Usage reports cached input tokens and reasoning tokens when Azure sends them.
 
 ## GPT-6 Astra and Responses deployments

@@ -1,3 +1,4 @@
+import { type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import { randomUUID } from "node:crypto"; // Node 18 has no global Web Crypto.
 import { duplexCallbacks, duplexId } from "./duplex.js";
 import {
@@ -9,7 +10,7 @@ import { toBase64 } from "./encoding.js";
 import { normalizeInteractionUsage, normalizeGenerateContentUsage } from "./usage.js";
 import { mapResponseParts, requestsThoughts, thoughtPart } from "./thoughts.js";
 import { systemInstruction, mapMessages, mapNeonContent, toGeminiSchema, mapTools } from "./messages.js";
-import { modelCapabilities, assertCurrentGeminiGenerateInput, assertCurrentGeminiInteractionBody, generationConfig, usesGeminiThinkingLevel } from "./model-profiles.js";
+import { geminiTextProfiles, modelCapabilities, assertCurrentGeminiGenerateInput, assertCurrentGeminiInteractionBody, generationConfig, usesGeminiThinkingLevel } from "./model-profiles.js";
 import { createGeminiSearchUsage } from "./search-usage.js";
 import { createGroundingCollector } from "./grounding.js";
 import {
@@ -131,7 +132,10 @@ import {
   type VideoGenerationResult
 } from "@zhivex-ai/core/provider";
 
-export interface GeminiProviderOptions {
+/** Families whose capabilities this adapter vouches for under the conservative policy. */
+const isKnownModel = (modelId: string) => Object.hasOwn(geminiTextProfiles, modelId) || /^gemini-(?:(?:1\.5|2(?:\.[05])?|3(?:\.\d)?)-(?:pro|flash)|4-(?:neon|hydrogen|carbon|argon)|helium|robotics-er-1\.[56]|nano-banana-|(?:pro|flash|flash-lite)-latest)(?:[-@]|$)/.test(modelId);
+
+export interface GeminiProviderOptions extends ModelCapabilityPolicyOptions {
   apiKey?: string;
   baseURL?: string;
   fetch?: typeof globalThis.fetch;
@@ -3333,7 +3337,7 @@ export const createGemini = (
   return createProviderAdapter({
     name: "gemini",
     decisionModel: (modelId = "gemini-decision-1") => createGeminiDecisionModel(modelId, apiKey, baseURL, fetcher),
-    languageModel: (modelId) => new GeminiLanguageModel(modelId, apiKey, baseURL, fetcher),
+    languageModel: withModelCapabilityPolicy(options, isKnownModel, (modelId) => new GeminiLanguageModel(modelId, apiKey, baseURL, fetcher)),
     embeddingModel: (modelId) => new GeminiEmbeddingModel(modelId, apiKey, baseURL, fetcher),
     transcriptionModel: (modelId) =>
       new GeminiTranscriptionModel(

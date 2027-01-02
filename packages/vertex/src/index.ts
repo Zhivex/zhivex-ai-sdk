@@ -1,3 +1,4 @@
+import { type ModelCapabilityDeclaration, type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
 import {
   GEMINI_HELIUM, generateNeonContent, mapNeonMessages, NEON_SEGMENT_TOKENS, requiresImplicitCaching,
   streamNeonContent, usesGeminiLongDecode, validateNeonOutputLimit
@@ -26,7 +27,7 @@ import { createVertexSpecializedClients, type VertexSpecializedClients } from ".
 export type { VertexOCRClient, VertexFIMClient, VertexSpecializedClients } from "./specialized.js";
 import { VertexEmbeddingModel, VertexOpenEmbeddingModel } from "./embeddings.js";
 export type { VertexEmbeddingOptions } from "./embeddings.js";
-import { createVertexChatModel, isVertexChatModel, type VertexChatModelOptions } from "./chat.js";
+import { createVertexChatModel, isKnownVertexChatModel, isVertexChatModel, type VertexChatModelOptions } from "./chat.js";
 export type { VertexChatModelOptions } from "./chat.js";
 import { createVertexClaudeModel } from "./anthropic.js";
 import { createVertexClaudeClient, type VertexClaudeClient } from "./token-counting.js";
@@ -122,7 +123,11 @@ export interface VertexAuthClient {
   getAccessToken: () => string | null | undefined | Promise<string | null | undefined>;
 }
 
-export interface VertexProviderOptions {
+/** Families whose capabilities this adapter vouches for under the conservative policy. */
+const isKnownModel = (modelId: string) => isVertexChatModel(modelId) ? isKnownVertexChatModel(modelId) :
+  vertexGeminiProfile(modelId) !== undefined || /^claude-(?:3(?:-[57])?-(?:opus|sonnet|haiku)|(?:opus|sonnet|haiku)-[45]|(?:fable|mythos)-5)(?:[-@]|$)/.test(modelId) || /^gemini-(?:(?:1\.5|2(?:\.[05])?|3(?:\.\d)?)-(?:pro|flash)|4-(?:neon|hydrogen|carbon|argon)|helium|robotics-er-1\.[56]|nano-banana-|(?:pro|flash|flash-lite)-latest)(?:[-@]|$)/.test(modelId);
+
+export interface VertexProviderOptions extends ModelCapabilityPolicyOptions {
   accessToken?: string;
   getAccessToken?: () => string | Promise<string>;
   authClient?: VertexAuthClient;
@@ -2817,9 +2822,9 @@ export const createVertex = (
     assertModelLocation(modelId);
     return modelId;
   };
-  const chatModel = (modelId: string, chatOptions?: VertexChatModelOptions) => {
+  const chatModel = (modelId: string, chatOptions?: VertexChatModelOptions, declared?: ModelCapabilityDeclaration) => {
     if (auth.type !== "bearer") throw new ConfigurationError("Vertex partner chat requires Google Cloud bearer credentials.");
-    return createVertexChatModel(modelId, baseURL, fetcher, chatOptions);
+    return createVertexChatModel(modelId, baseURL, fetcher, chatOptions, declared);
   };
   const assertLanguageSurface = (modelId: string) => {
     if (isVertexLiveTranscribeModel(modelId) || isGeminiLiveTranslateModel(modelId)) {
@@ -2850,6 +2855,8 @@ export const createVertex = (
     assertModelLocation(modelId);
     return new VertexGroundedLanguageModel(modelId, languageBaseURL(modelId), "", fetcher);
   };
+
+  const managedChatModel = withModelCapabilityPolicy(options, isKnownModel, (modelId, declared) => chatModel(modelId, undefined, declared));
 
   return createProviderAdapter({
     name: "vertex",
@@ -2884,8 +2891,11 @@ export const createVertex = (
     ...createVertexSpecializedClients(baseURL, fetcher, () => {
       if (auth.type !== "bearer") throw new ConfigurationError("Vertex OCR and FIM require Google Cloud bearer credentials.");
     }),
-    languageModel,
-    chatModel,
+    languageModel: withModelCapabilityPolicy(options, isKnownModel, (modelId, declared) =>
+      declared && isVertexChatModel(modelId) ? chatModel(modelId, undefined, declared) : languageModel(modelId)),
+    chatModel: (modelId: string, chatOptions?: VertexChatModelOptions) => chatOptions?.endpoint || chatOptions?.capabilities
+      ? chatModel(modelId, chatOptions)
+      : managedChatModel(modelId),
     responsesModel: (modelId: string) => {
       if (auth.type !== "bearer") throw new ConfigurationError("Vertex Grok Responses requires Google Cloud bearer credentials.");
       return createVertexResponsesModel(modelId, baseURL, fetcher, options.allowUnsafeEndpoints);
