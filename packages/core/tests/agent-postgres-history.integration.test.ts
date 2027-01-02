@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { getReasoningText } from "../src/experimental-entry.js";
 import { legacyScopedKey, scopedKey } from "../src/agent-store/shared.js";
 import {
   Agent, ConflictError, createMockLanguageModel, createPostgresAgentRunStore, createTextMessage, normalizeAgentRunState, tool,
@@ -294,5 +295,29 @@ const normal = (value: AgentRunState) => normalizeAgentRunState(value);
     expect(done.status).toBe("completed");
     expect(executions).toBe(1);
     expect(await store.load(first.state.runId)).toEqual(done.state);
+  });
+
+  it.each(["hide", "redact"] as const)("keeps reasoning in history and restores it on resume (%s)", async (reasoning) => {
+    const thought = text("private-thought ");
+    const think = { type: "provider-data" as const, provider: "anthropic", data: { type: "thinking", thinking: thought, signature: "sig" } };
+    const tools = { write: tool({ name: "write", schema: z.object({ zeta: z.string(), alpha: z.number() }), requiresApproval: true, approvalMode: "interrupt", execute: () => "ok" }) };
+    const redaction = { reasoning };
+    const first = await new Agent({ store, tools, maxSteps: 4, redaction, model: createMockLanguageModel({ responses: [{ messages: [{ role: "assistant", parts: [think, { type: "tool-call", toolCall: { id: "w1", name: "write", input: { zeta: "z", alpha: 1 } } }] }], finishReason: "tool-calls" }] }) }).run({ prompt: "Write once" });
+    expect(first.status).toBe("waiting_approval");
+    expect(JSON.stringify(first)).not.toContain('"sig"');
+    const cold = open();
+    expect(getReasoningText((await cold.load(first.state.runId))!.messages)).toBe(thought);
+
+    const model = createMockLanguageModel({ responses: [{ text: "done", finishReason: "stop" }] });
+    const generate = model.generate.bind(model);
+    const seen: unknown[] = [];
+    model.generate = (input) => { seen.push(...input.messages.flatMap(message => message.parts).filter(part => part.type === "provider-data")); return generate(input); };
+    const approvals = first.state.pendingApprovals.map(a => ({ provider: a.provider, approvalRequestId: a.id, approve: true }));
+    const done = await new Agent({ store: cold, tools, maxSteps: 4, redaction, model }).resume({ state: JSON.parse(JSON.stringify(first.state)), approvals });
+    expect(done.status).toBe("completed");
+    expect(seen).toEqual([think]);
+    expect(JSON.stringify(done)).not.toContain('"sig"');
+    const saved = (await open().load(first.state.runId))!;
+    expect(saved.steps[0]!.response!.messages[0]!.parts[0]).toEqual(think);
   });
 });

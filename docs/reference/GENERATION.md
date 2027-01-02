@@ -238,6 +238,7 @@ const result = await generateText({
 - Only returned results and stream events are cleaned. The provider receives the original reasoning on every step of the tool loop. A later `generateText()` call that reuses the returned `messages` no longer has it.
 - Lifecycle hooks such as `onModelStep` and `prepareStep`, tool execution context, guardrails, compaction, and telemetry see the original reasoning.
 - Agents keep the original reasoning in their store and in Runner sessions. The returned `state`, including `state` inside `agent-run-finish`, is a cleaned copy. Resuming with that copy restores reasoning from the store when the revision and history still match. Without a store, resume continues without reasoning. Do not save the cleaned copy back to a store or session service.
+- `streamLiveAgent()` has no `redaction` option, so this channel does not apply to live agents.
 - The channel of the top-level run decides what a subagent's returned state shows. A channel set only on a subagent has no effect on the parent's output.
 
 Limits: Gemini and Vertex `generateContent` thoughts can arrive as ordinary text and cannot be told apart. Caller-supplied `providerOptions` and application metadata are left as they are. For untrusted clients, `projection: "public"` on the UI helpers removes all provider data, including reasoning; see [server-side chat](../SERVER_CHAT.md#public-projection).
