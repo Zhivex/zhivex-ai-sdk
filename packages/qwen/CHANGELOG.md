@@ -1,5 +1,25 @@
 # @zhivex-ai/qwen
 
+## 0.23.1
+
+### Patch Changes
+
+- f784cf5: Enable lease-fenced reconciliation on SQLite and PostgreSQL agent stores, split session backends out of the runner facade, share journal replay helpers between text and live agents, declare MiniMax tier-c agent capabilities, route Qwen satellite modules through `core/provider`, and make Gateway the sole retry owner for routed model calls.
+- fb72c67: Fix MCP OAuth PKCE on Node.js 18 and open WebSocket connections without custom headers, such as Gemini Live, through `ws` on Node.js 18 and 20. Multipart uploads for OpenAI, Azure OpenAI, and xAI transcription and for DeepSeek and Qwen files no longer require the global `File` constructor.
+- def3a0d: Fix ID generation on Node.js 18, where global Web Crypto is unavailable. This restores Qwen Responses streaming and search metering, Qwen Cloud speech and transcription task IDs, Qwen Audio 4 Live event IDs, Gemini streaming and search metering, default MCP HTTP server session IDs, and A2A IDs.
+- e19043d: Use the shared Core converter for tool inputs and native structured output. Providers that only convert schemas no longer declare their own Zod dependency. Gateway derives its schema type from the Core structured output contract. Applications that import Zod directly should declare it in their own dependencies.
+- Updated dependencies [f784cf5]
+- Updated dependencies [789e54b]
+- Updated dependencies [27475ee]
+- Updated dependencies [64d7ccb]
+- Updated dependencies [4146b75]
+- Updated dependencies [fb72c67]
+- Updated dependencies [def3a0d]
+- Updated dependencies [ad1962a]
+- Updated dependencies [bd3ae93]
+- Updated dependencies [dc8e9dc]
+  - @zhivex-ai/core@1.44.0
+
 ## 0.23.0
 
 ### Minor Changes

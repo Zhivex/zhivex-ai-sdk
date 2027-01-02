@@ -1,5 +1,23 @@
 # @zhivex-ai/gemini
 
+## 0.18.1
+
+### Patch Changes
+
+- def3a0d: Fix ID generation on Node.js 18, where global Web Crypto is unavailable. This restores Qwen Responses streaming and search metering, Qwen Cloud speech and transcription task IDs, Qwen Audio 4 Live event IDs, Gemini streaming and search metering, default MCP HTTP server session IDs, and A2A IDs.
+- e19043d: Use the shared Core converter for tool inputs and native structured output. Providers that only convert schemas no longer declare their own Zod dependency. Gateway derives its schema type from the Core structured output contract. Applications that import Zod directly should declare it in their own dependencies.
+- Updated dependencies [f784cf5]
+- Updated dependencies [789e54b]
+- Updated dependencies [27475ee]
+- Updated dependencies [64d7ccb]
+- Updated dependencies [4146b75]
+- Updated dependencies [fb72c67]
+- Updated dependencies [def3a0d]
+- Updated dependencies [ad1962a]
+- Updated dependencies [bd3ae93]
+- Updated dependencies [dc8e9dc]
+  - @zhivex-ai/core@1.44.0
+
 ## 0.18.0
 
 ### Minor Changes

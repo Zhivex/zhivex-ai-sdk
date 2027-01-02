@@ -1,5 +1,28 @@
 # @zhivex-ai/gateway
 
+## 1.10.0
+
+### Minor Changes
+
+- 434198e: Accept `streamBuffer`, `redaction`, `toolApprovalPolicy`, `stopWhen`, `prepareStep`, `topP` and `output` on gateway requests, and `streamBuffer` as a gateway default. Responses expose `output` and `approvalRequests`. Requests with hooks or redaction bypass the cache, and `prepareStep` cannot replace the routed model. Opt in to custom provider IDs with a type argument such as `createGateway<GatewayProviderId | "acme">(config)`; the default remains the built-in union.
+
+### Patch Changes
+
+- f784cf5: Enable lease-fenced reconciliation on SQLite and PostgreSQL agent stores, split session backends out of the runner facade, share journal replay helpers between text and live agents, declare MiniMax tier-c agent capabilities, route Qwen satellite modules through `core/provider`, and make Gateway the sole retry owner for routed model calls.
+- 27475ee: Recognize core errors raised by a different installed copy of `@zhivex-ai/core`, preserving tool-call replay restrictions, confirmed usage, non-retryable classification, and `retryAfterMs`.
+- e19043d: Use the shared Core converter for tool inputs and native structured output. Providers that only convert schemas no longer declare their own Zod dependency. Gateway derives its schema type from the Core structured output contract. Applications that import Zod directly should declare it in their own dependencies.
+- Updated dependencies [f784cf5]
+- Updated dependencies [789e54b]
+- Updated dependencies [27475ee]
+- Updated dependencies [64d7ccb]
+- Updated dependencies [4146b75]
+- Updated dependencies [fb72c67]
+- Updated dependencies [def3a0d]
+- Updated dependencies [ad1962a]
+- Updated dependencies [bd3ae93]
+- Updated dependencies [dc8e9dc]
+  - @zhivex-ai/core@1.44.0
+
 ## 1.9.0
 
 ### Minor Changes

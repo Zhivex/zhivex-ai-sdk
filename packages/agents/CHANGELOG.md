@@ -1,5 +1,27 @@
 # @zhivex-ai/agents
 
+## 1.15.0
+
+### Minor Changes
+
+- 27475ee: Recognize core errors across duplicate installed copies of `@zhivex-ai/core` with `instanceof`. Add `externalEffects` to `ToolDefinition` so interrupted side-effecting tools stop with an unknown outcome; the OpenAI computer metadata remains an alias. Leave a journaled tool execution indeterminate when saving its result fails after the tool returned, and reject `policy.leaseMode: "required"` when the store does not support leases.
+
+### Patch Changes
+
+- f784cf5: Enable lease-fenced reconciliation on SQLite and PostgreSQL agent stores, split session backends out of the runner facade, share journal replay helpers between text and live agents, declare MiniMax tier-c agent capabilities, route Qwen satellite modules through `core/provider`, and make Gateway the sole retry owner for routed model calls.
+- 64d7ccb: Stop `generateText` between steps when `abortSignal` is aborted, even if the model ignores the signal. When output redaction leaves a step's text unchanged, `streamText` now keeps the collected part order and text `providerMetadata`. Collected stream output also masks matches that only appear inside a single text part.
+- Updated dependencies [f784cf5]
+- Updated dependencies [789e54b]
+- Updated dependencies [27475ee]
+- Updated dependencies [64d7ccb]
+- Updated dependencies [4146b75]
+- Updated dependencies [fb72c67]
+- Updated dependencies [def3a0d]
+- Updated dependencies [ad1962a]
+- Updated dependencies [bd3ae93]
+- Updated dependencies [dc8e9dc]
+  - @zhivex-ai/core@1.44.0
+
 ## 1.14.0
 
 ### Minor Changes

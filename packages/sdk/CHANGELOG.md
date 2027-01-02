@@ -1,5 +1,36 @@
 # @zhivex-ai/sdk
 
+## 1.50.0
+
+### Minor Changes
+
+- 789e54b: Add the optional `modelType` field to model catalog entries and classify every entry in the SDK default catalog. Add OpenRouter capability profiles for `openai/gpt-6.1-terra`, `openai/gpt-6.1-sol`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5`, `x-ai/grok-4.7`, `meta/muse-wonder` and `google/gemini-3.8-flash`, so the adapter accepts the tools, reasoning and vision uses that the catalog recommends.
+- 27475ee: Recognize core errors across duplicate installed copies of `@zhivex-ai/core` with `instanceof`. Add `externalEffects` to `ToolDefinition` so interrupted side-effecting tools stop with an unknown outcome; the OpenAI computer metadata remains an alias. Leave a journaled tool execution indeterminate when saving its result fails after the tool returned, and reject `policy.leaseMode: "required"` when the store does not support leases.
+- 4146b75: Add `IndeterminateToolExecutionError` for tool executions whose outcome is unknown. `createMcpToolSet()` now raises it by default when an MCP call fails with `INDETERMINATE` or is interrupted after dispatch, so agent runs stop for reconciliation. `createMcpToolSet()`, `createHttpTool()`, and `createRemoteA2aAgentTool()` accept `externalEffects`, and the MCP server reports unknown outcomes with code `INDETERMINATE`. The agent journal stores `null` when a tool returns `undefined` and returns the persisted output when only the acknowledgement of a journal write was lost.
+- 871f9e2: Add the focused `@zhivex-ai/sdk/agents`, `@zhivex-ai/sdk/ops`, `@zhivex-ai/sdk/control-plane`, `@zhivex-ai/sdk/realtime`, and `@zhivex-ai/sdk/generation` entrypoints, which re-export the Core subpaths of the same name. `@zhivex-ai/sdk/runtime` remains available as a compatible alias.
+- bd3ae93: Add opt-in server-side chat APIs: `parseChatRequest()` and `validateChatRequest()` accept only user content and approval decisions, `createChatHandler()` serves chat over Runner sessions, and `projection: "public"` reduces approvals, removes provider data, and hides internal errors in UI output. `parseUIMessageRequest()` accepts `allowedRoles`, and calling it without that option is deprecated for untrusted input. Approval queue errors carry stable codes readable with `getAgentApprovalQueueErrorCode()`, and `createMcpDestinationPolicy()` blocks private MCP HTTP destinations. `core/a2a` no longer loads filesystem session backends.
+- dc8e9dc: Add an optional `capabilities` descriptor to `AgentRunStore` and declare it on every built-in store. SQLite `list()` and `deleteExpired()` now use an index instead of reading the whole table, with unchanged results and cursors. PostgreSQL fenced writes hold a `FOR SHARE` lock on the lease row until they commit. `migrateAgentRunState()` and `normalizeAgentRunState()` run an internal chain of forward-only schema migrations.
+
+### Patch Changes
+
+- f784cf5: Enable lease-fenced reconciliation on SQLite and PostgreSQL agent stores, split session backends out of the runner facade, share journal replay helpers between text and live agents, declare MiniMax tier-c agent capabilities, route Qwen satellite modules through `core/provider`, and make Gateway the sole retry owner for routed model calls.
+- 64d7ccb: Stop `generateText` between steps when `abortSignal` is aborted, even if the model ignores the signal. When output redaction leaves a step's text unchanged, `streamText` now keeps the collected part order and text `providerMetadata`. Collected stream output also masks matches that only appear inside a single text part.
+- 50a6b80: Support `grok-5-beta` for teams with enterprise beta access. The xAI adapter uses global Responses by default and accepts reasoning efforts through `max`. The SDK catalog records the combined 576,000-token context window and promotional pricing, including the higher rates at 256,000 prompt tokens.
+- fb72c67: Fix MCP OAuth PKCE on Node.js 18 and open WebSocket connections without custom headers, such as Gemini Live, through `ws` on Node.js 18 and 20. Multipart uploads for OpenAI, Azure OpenAI, and xAI transcription and for DeepSeek and Qwen files no longer require the global `File` constructor.
+- def3a0d: Fix ID generation on Node.js 18, where global Web Crypto is unavailable. This restores Qwen Responses streaming and search metering, Qwen Cloud speech and transcription task IDs, Qwen Audio 4 Live event IDs, Gemini streaming and search metering, default MCP HTTP server session IDs, and A2A IDs.
+- ad1962a: Preserve `Retry-After` as `ProviderHTTPError.retryAfterMs` in the shared Chat Completions transport and in the DeepSeek, Meta, Vertex and xAI adapters. Adapter retries and Gateway backoff now honor the server-requested delay, and existing error messages stay the same.
+- Updated dependencies [f784cf5]
+- Updated dependencies [789e54b]
+- Updated dependencies [27475ee]
+- Updated dependencies [64d7ccb]
+- Updated dependencies [4146b75]
+- Updated dependencies [fb72c67]
+- Updated dependencies [def3a0d]
+- Updated dependencies [ad1962a]
+- Updated dependencies [bd3ae93]
+- Updated dependencies [dc8e9dc]
+  - @zhivex-ai/core@1.44.0
+
 ## 1.49.0
 
 ### Minor Changes

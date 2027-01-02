@@ -1,5 +1,32 @@
 # @zhivex-ai/vertex
 
+## 2.0.0
+
+### Major Changes
+
+- e19043d: Vertex gRPC prediction streams now require an explicit installation of `@google-cloud/aiplatform@^7.10.1`. REST requests and Live WebSocket sessions work with the base installation. Starting a gRPC stream without the client raises a configuration error with installation instructions.
+
+### Patch Changes
+
+- ad1962a: Preserve `Retry-After` as `ProviderHTTPError.retryAfterMs` in the shared Chat Completions transport and in the DeepSeek, Meta, Vertex and xAI adapters. Adapter retries and Gateway backoff now honor the server-requested delay, and existing error messages stay the same.
+- e19043d: Use the shared Core converter for tool inputs and native structured output. Providers that only convert schemas no longer declare their own Zod dependency. Gateway derives its schema type from the Core structured output contract. Applications that import Zod directly should declare it in their own dependencies.
+- Updated dependencies [f784cf5]
+- Updated dependencies [789e54b]
+- Updated dependencies [27475ee]
+- Updated dependencies [64d7ccb]
+- Updated dependencies [4146b75]
+- Updated dependencies [e19043d]
+- Updated dependencies [fb72c67]
+- Updated dependencies [def3a0d]
+- Updated dependencies [ad1962a]
+- Updated dependencies [bd3ae93]
+- Updated dependencies [e19043d]
+- Updated dependencies [dc8e9dc]
+  - @zhivex-ai/core@1.44.0
+  - @zhivex-ai/anthropic@0.17.1
+  - @zhivex-ai/openai@0.21.1
+  - @zhivex-ai/gemini@0.18.1
+
 ## 1.7.0
 
 ### Minor Changes

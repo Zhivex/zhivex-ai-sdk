@@ -17,9 +17,9 @@
   },
   "dependencies": {
     "@ai-sdk/react": "4.0.217",
-    "@zhivex-ai/openai": "0.21.0",
-    "@zhivex-ai/react": "0.10.0",
-    "@zhivex-ai/sdk": "1.49.0",
+    "@zhivex-ai/openai": "0.21.1",
+    "@zhivex-ai/react": "0.10.1",
+    "@zhivex-ai/sdk": "1.50.0",
     "ai": "7.1.21",
     "next": "16.5.3",
     "react": "19.3.1",
