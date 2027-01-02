@@ -1,4 +1,3 @@
-import { withManualRedirect } from "./manual-redirect.js";
 import { createOpenAIDecisionModel } from "./decision.js";
 import { computerInputSchema, computerScreenshotSchema } from "./computer.js";
 export { openAIComputerTool, OpenAIComputerExecutionError } from "./computer.js";
@@ -54,6 +53,7 @@ import {
   streamSSE,
   streamChatCompletions,
   toolResultPayload,
+  withManualRedirect,
   withRetry,
   withResponseRetry,
   withTimeoutSignal,

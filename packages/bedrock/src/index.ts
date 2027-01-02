@@ -1,5 +1,3 @@
-import { withManualRedirect } from "./manual-redirect.js";
-
 import {
   BedrockRuntimeClient,
   ConverseCommand,
@@ -27,6 +25,7 @@ import {
   streamSSE,
   readErrorBodyWithLimit,
   readJsonWithLimit,
+  withManualRedirect,
   withRetry,
   withResponseRetry,
   withTimeoutSignal,

@@ -1,4 +1,3 @@
-import { withManualRedirect } from "./manual-redirect.js";
 import { Buffer } from "node:buffer";
 
 import {
@@ -11,6 +10,7 @@ import {
   hostedTool,
   readErrorBodyWithLimit,
   readJsonWithLimit,
+  withManualRedirect,
   withRetry,
   withTimeoutSignal,
   type GeneratedMedia,

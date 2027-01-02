@@ -1,15 +1,13 @@
-import { withManualRedirect } from "./manual-redirect.js";
 import {
   ConfigurationError,
-  ProviderHTTPError,
   ValidationError,
   assertTrustedEndpoint,
   normalizeFinishReason,
   openAICompatibleJsonHeaders,
-  readErrorBodyWithLimit,
   readJsonWithLimit,
   streamSSE,
-  withRetry,
+  withManualRedirect,
+  withResponseRetry,
   withTimeoutSignal,
   type FinishReason,
   type FileDeleteInput,
@@ -220,17 +218,6 @@ const normalizeDeepSeekFile = (json: any, fallbackMediaType?: string): UploadedF
   };
 };
 
-const assertResponseOk = async (response: Response, operation: string) => {
-  if (response.ok) {
-    return;
-  }
-
-  const responseBody = await readErrorBodyWithLimit(response);
-  throw new ProviderHTTPError(`DeepSeek ${operation} request failed with status ${response.status}.`, response.status, {
-    responseBody
-  });
-};
-
 const requestJson = async (
   fetcher: typeof globalThis.fetch,
   url: string,
@@ -238,15 +225,11 @@ const requestJson = async (
   operation: string,
   retryOptions: RetryOptions
 ) =>
-  withRetry(async () => {
-    const response = await fetcher(url, init);
-    await assertResponseOk(response, operation);
-    return readJsonWithLimit<any>(response, {
-      maxBytes: 128 * 1024 * 1024,
-      provider: "deepseek",
-      endpoint: operation
-    });
-  }, retryOptions);
+  readJsonWithLimit<any>(await withResponseRetry(() => fetcher(url, init), retryOptions, `DeepSeek ${operation}`), {
+    maxBytes: 128 * 1024 * 1024,
+    provider: "deepseek",
+    endpoint: operation
+  });
 
 class DeepSeekFilesClientImpl implements FilesClient {
   constructor(
@@ -527,16 +510,12 @@ class DeepSeekFIMClientImpl implements DeepSeekFIMClient {
     let response: Response;
 
     try {
-      response = await withRetry(async () => {
-        const result = await this.fetcher(`${this.betaBaseURL}/completions`, {
-          method: "POST",
-          headers: jsonHeaders(this.apiKey),
-          signal,
-          body: JSON.stringify(fimBody(input, true))
-        });
-        await assertResponseOk(result, "FIM");
-        return result;
-      }, input);
+      response = await withResponseRetry(() => this.fetcher(`${this.betaBaseURL}/completions`, {
+        method: "POST",
+        headers: jsonHeaders(this.apiKey),
+        signal,
+        body: JSON.stringify(fimBody(input, true))
+      }), input, "DeepSeek FIM");
     } catch (error) {
       cleanup();
       throw error;

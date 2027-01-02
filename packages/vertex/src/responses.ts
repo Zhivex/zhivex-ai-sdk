@@ -43,7 +43,7 @@ const prepare = (input: ModelGenerateInput): ModelGenerateInput => {
 };
 const rethrow = (error: unknown): never => {
   if (error instanceof ProviderHTTPError) throw new ProviderHTTPError(`Vertex Responses request failed with status ${error.status}.`, error.status, {
-    cause: error, responseBody: error.responseBody
+    cause: error, responseBody: error.responseBody, retryAfterMs: error.retryAfterMs
   });
   throw error;
 };

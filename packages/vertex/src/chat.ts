@@ -4,6 +4,7 @@ import {
 } from "@zhivex-ai/core/provider";
 
 import { vertexChatProfile } from "./chat-profiles.js";
+import { withVertexChatErrors } from "./http-retry.js";
 import { normalizeVertexInlineThinking } from "./inline-thinking.js";
 
 export interface VertexChatModelOptions {
@@ -107,7 +108,7 @@ export const createVertexChatModel = (
         // Mistral's publisher contract calls forced callable-tool choice "any".
         if (publisher === "mistralai" && request.tool_choice === "required") request.tool_choice = "any";
       }
-      return fetcher(url, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal, body: JSON.stringify(request) });
+      return withVertexChatErrors(fetcher(url, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal, body: JSON.stringify(request) }));
     }
   });
   const normalized = !options.endpoint && id === "minimaxai/minimax-m2-maas"

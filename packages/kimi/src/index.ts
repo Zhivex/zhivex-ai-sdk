@@ -1,4 +1,3 @@
-import { withManualRedirect } from "./manual-redirect.js";
 import { z } from "zod";
 
 import {
@@ -20,6 +19,7 @@ import {
   readErrorBodyWithLimit,
   readJsonWithLimit,
   tool,
+  withManualRedirect,
   withRetry,
   withResponseRetry,
   withOpenAICompatibleAttempt,

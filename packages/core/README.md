@@ -133,6 +133,8 @@ ModelGenerateInput type exports.
 
 `withResponseRetry(operation, retryOptions, providerLabel?)` validates HTTP status inside the retry boundary, honors numeric/date `Retry-After` headers, and returns successful responses with their body unread. Pass the combined timeout/caller signal as `retryOptions.abortSignal` and to the HTTP request. The helper is also exported by `@zhivex-ai/sdk`.
 
+`createChatCompletionsModel` and the `openaiCompatible` provider built on it read the same headers. They expose the delay as `ProviderHTTPError.retryAfterMs` and honor it in retry waits.
+
 Object generation forwards the same tool approval policies, tool choice, context and lifecycle hooks as text generation. A provider stream `error` event rejects `collect()` and stops pending tool execution; it cannot become a successful partial result.
 
 ### Recovering invalid tool arguments

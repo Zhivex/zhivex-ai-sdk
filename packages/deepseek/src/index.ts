@@ -1,8 +1,5 @@
-import { withManualRedirect } from "./manual-redirect.js";
-
 import {
   ConfigurationError,
-  ProviderHTTPError,
   UnsupportedFeatureError,
   ValidationError,
   assertTrustedEndpoint,
@@ -14,11 +11,11 @@ import {
   openAICompatibleJsonHeaders,
   openAICompatibleReasoningContent,
   openOpenAICompatibleStream,
-  readErrorBodyWithLimit,
   readJsonWithLimit,
   toolResultPayload,
+  withManualRedirect,
   withOpenAICompatibleAttempt,
-  withRetry,
+  withResponseRetry,
   type CallableProviderAdapter,
   type GenerateResult,
   type JsonValue,
@@ -128,17 +125,7 @@ const reasoningContentFromMessage = (message: ModelMessage) =>
 
 const jsonHeaders = openAICompatibleJsonHeaders;
 
-const assertResponseOk = async (response: Response) => {
-  if (!response.ok) {
-    const body = await readErrorBodyWithLimit(response);
-    throw new ProviderHTTPError(`DeepSeek request failed with status ${response.status}.`, response.status, {
-      responseBody: body
-    });
-  }
-};
-
 const parseJson = async (response: Response) => {
-  await assertResponseOk(response);
   return readJsonWithLimit<any>(response, {
     maxBytes: 128 * 1024 * 1024,
     provider: "deepseek",
@@ -828,9 +815,9 @@ class DeepSeekLanguageModel implements LanguageModel<DeepSeekLanguageModelOption
   async generate(input: ModelGenerateInput<DeepSeekLanguageModelOptions>): Promise<GenerateResult> {
     return withOpenAICompatibleAttempt(input, async (signal) => {
       const options = resolveRequestOptions(this.baseURL, this.betaBaseURL, input);
-      const json = await withRetry(
-        async () => {
-          const response = await this.fetcher(`${options.requestBaseURL}/chat/completions`, {
+      const response = await withResponseRetry(
+        () =>
+          this.fetcher(`${options.requestBaseURL}/chat/completions`, {
             method: "POST",
             headers: jsonHeaders(this.apiKey),
             signal,
@@ -852,11 +839,11 @@ class DeepSeekLanguageModel implements LanguageModel<DeepSeekLanguageModelOption
               ...(options.thinking ? { thinking: options.thinking } : {}),
               ...(options.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {})
             })
-          });
-          return parseJson(response);
-        },
-        { ...input, abortSignal: signal }
+          }),
+        { ...input, abortSignal: signal },
+        "DeepSeek"
       );
+      const json = await parseJson(response);
 
       const choice = json.choices?.[0];
       const message = choice?.message ?? {};
@@ -879,34 +866,30 @@ class DeepSeekLanguageModel implements LanguageModel<DeepSeekLanguageModelOption
   async stream(input: ModelGenerateInput<DeepSeekLanguageModelOptions>): Promise<AsyncIterable<StreamEvent>> {
     return openOpenAICompatibleStream(input, async (signal) => {
       const options = resolveRequestOptions(this.baseURL, this.betaBaseURL, input);
-      return withRetry(async () => {
-        const result = await this.fetcher(`${options.requestBaseURL}/chat/completions`, {
-          method: "POST",
-          headers: jsonHeaders(this.apiKey),
-          signal,
-          body: stringifyDeepSeekRequest(this.modelId, {
-            ...options.bodyOptions,
-            model: this.modelId,
-            messages: mapMessages(
-              ensureJsonOutputInstruction(input.messages, options.responseFormat, input.structuredOutput),
-              this.modelId,
-              options.prefix,
-              input.toolResultFormat
-            ),
-            tools: mapTools(input.tools, options.strictTools),
-            tool_choice: options.toolChoice,
-            response_format: options.responseFormat,
-            temperature: options.temperature,
-            max_tokens: options.maxTokens,
-            stream: true,
-            stream_options: { include_usage: true },
-            ...(options.thinking ? { thinking: options.thinking } : {}),
-            ...(options.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {})
-          })
-        });
-        await assertResponseOk(result);
-        return result;
-      }, { ...input, abortSignal: signal });
+      return withResponseRetry(() => this.fetcher(`${options.requestBaseURL}/chat/completions`, {
+        method: "POST",
+        headers: jsonHeaders(this.apiKey),
+        signal,
+        body: stringifyDeepSeekRequest(this.modelId, {
+          ...options.bodyOptions,
+          model: this.modelId,
+          messages: mapMessages(
+            ensureJsonOutputInstruction(input.messages, options.responseFormat, input.structuredOutput),
+            this.modelId,
+            options.prefix,
+            input.toolResultFormat
+          ),
+          tools: mapTools(input.tools, options.strictTools),
+          tool_choice: options.toolChoice,
+          response_format: options.responseFormat,
+          temperature: options.temperature,
+          max_tokens: options.maxTokens,
+          stream: true,
+          stream_options: { include_usage: true },
+          ...(options.thinking ? { thinking: options.thinking } : {}),
+          ...(options.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {})
+        })
+      }), { ...input, abortSignal: signal }, "DeepSeek");
     }, {
       readPayload: (data) => JSON.parse(data),
       onChunk: (json, toolBuffers, state) => {

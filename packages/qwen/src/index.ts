@@ -3,7 +3,6 @@ import { AUDIO4_LIVE, audio4LiveCallbacks } from "./audio4-live.js";
 import { parseImage35, validateImage35, validateImage35Reference, type QwenImage35Model } from "./image-35.js";
 export type { QwenImage35Model, QwenImage35Options, QwenImage35Parameters } from "./image-35.js";
 import { isQwen4, isQwen4Max, isQwen4Preview, validateQwen4, qwen4PartOptions, encryptedReasoningFromMessage } from "./qwen4.js";
-import { withManualRedirect } from "./manual-redirect.js";
 import { createPortableQwenDecisionModel } from "./portable-decision.js";
 import { qwenSearchUsage } from "./search-usage.js";
 import { createAnnotationCollector } from "./annotations.js";
@@ -69,6 +68,7 @@ import {
   streamSSE,
   toolResultPayload,
   toToolSet,
+  withManualRedirect,
   withRetry,
   withResponseRetry,
   withTimeoutSignal,

@@ -56,7 +56,7 @@ const result = await generateText({
 });
 ```
 
-Responses streaming supports text deltas, fragmented function-call arguments, and continuation through `previous_response_id`. Retryable HTTP statuses (`408`, `429`, and `5xx`) are retried when `maxRetries` is configured, before a JSON body or SSE stream is consumed.
+Responses streaming supports text deltas, fragmented function-call arguments, and continuation through `previous_response_id`. Retryable HTTP statuses (`408`, `429`, and `5xx`) are retried when `maxRetries` is configured, before a JSON body or SSE stream is consumed. HTTP errors record `Retry-After` as `ProviderHTTPError.retryAfterMs`, and retry waits honor it up to 60 seconds.
 
 Chat Completions and Responses preserve Meta's reported reasoning count in `usage.reasoningTokens`, including Responses streaming and grounded generation. Reasoning tokens are already included in `usage.outputTokens`; do not add them again to output or total tokens. A reported zero remains `0`, while an unreported reasoning count remains `undefined`.
 
