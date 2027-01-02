@@ -1,3 +1,4 @@
+import { withoutThoughtSummaries } from "./thoughts.js";
 import {
   ConfigurationError, UnsupportedFeatureError, createChatCompletionsModel,
   type LanguageModel, type ModelCapabilities, type ModelGenerateInput
@@ -85,7 +86,7 @@ export const createVertexChatModel = (
       } else throw new UnsupportedFeatureError(`Vertex model "${id}" does not support reasoning_effort; its thinking behavior is model-defined.`);
     }
     if (input.reasoning && !capabilities.reasoning) throw new UnsupportedFeatureError(`Vertex model "${id}" does not support reasoning.`);
-    return { ...input, toolChoice, reasoning: undefined, providerOptions: extra };
+    return { ...input, messages: withoutThoughtSummaries(input.messages), toolChoice, reasoning: undefined, providerOptions: extra };
   };
   const delegate = createChatCompletionsModel({
     provider: "vertex", modelId: id, capabilities, prepare,

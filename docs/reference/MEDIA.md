@@ -278,6 +278,8 @@ console.log(video.videos[0]?.uri);
 console.log(music.audio[0]?.mediaType);
 ```
 
+Gemini and Vertex media generation and transcription omit parts marked `thought: true`, including the intermediate draft images that some Gemini image models return by default.
+
 ## Google Files, Retrieval, Batch, Interactions, And Raw Prediction
 
 Gemini and Vertex expose Google-native surfaces in two layers:

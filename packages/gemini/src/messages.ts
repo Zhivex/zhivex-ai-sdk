@@ -7,6 +7,7 @@ import {
 import type { JsonValue, ModelGenerateInput, ModelMessage } from "@zhivex-ai/core/contracts";
 import { mapNeonMessages } from "./neon.js";
 import { toBase64 } from "./encoding.js";
+import { withoutThoughts } from "./thoughts.js";
 
 export const systemInstruction = (messages: ModelMessage[]) => {
   const text = messages
@@ -74,7 +75,7 @@ const mapPart = (part: ModelMessage["parts"][number]) => {
 };
 
 export const mapMessages = (messages: ModelMessage[]) =>
-  messages
+  withoutThoughts(messages)
     .filter((message) => message.role !== "system")
     .map((message) => ({
       role: message.role === "assistant" ? "model" : "user",

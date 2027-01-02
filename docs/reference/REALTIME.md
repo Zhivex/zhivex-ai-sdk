@@ -121,6 +121,10 @@ const backgroundLive = await gemini.realtimeModel!("gemini-4-live").connect({
 });
 ```
 
+Gemini Live and Vertex Live report text thoughts as `realtime-provider-data`
+events with `data: { thought }` and drop thought media. Live agents keep these
+events out of the conversation text.
+
 Gemini 4 Live Translate detects the source language automatically. Provide only
 `translation.targetLanguage`; unlike the Gemini 3.5 example above, specifying
 `translation.sourceLanguage` is rejected. This model accepts audio input and

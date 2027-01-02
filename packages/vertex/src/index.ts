@@ -2,6 +2,7 @@ import {
   GEMINI_HELIUM, generateNeonContent, mapNeonMessages, NEON_SEGMENT_TOKENS, requiresImplicitCaching,
   streamNeonContent, usesGeminiLongDecode, validateNeonOutputLimit
 } from "@zhivex-ai/gemini/neon";
+import { forwardsThoughtRequest, withoutThoughts, mapResponseParts, requestsThoughts } from "./thoughts.js";
 import { streamVertexGenerateContent, validateVertexGenerateContent } from "./generate-content-stream.js";
 import { normalizeVertexTranscriptionConfig, transcriptionRequest, transcriptionResponse, type VertexTranscriptionResult, type VertexTranscriptionModel as VertexTranscriptionModelContract } from "./transcription.js";
 export type { VertexAudioTranscriptionConfig, VertexAudioTranscription, VertexTranscriptionOptions, VertexTranscriptionResult, VertexTranscriptionModel } from "./transcription.js";
@@ -315,6 +316,8 @@ const collectInlineMedia = (
   for (const candidate of candidates) {
     const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
     for (const part of parts) {
+      // Some image models return intermediate thoughts and draft images by default.
+      if (part.thought) continue;
       if (typeof part.text === "string" && part.text) {
         text.push(part.text);
       }
@@ -598,7 +601,7 @@ const mapPart = (part: ModelMessage["parts"][number]) => {
 };
 
 const mapMessages = (messages: ModelMessage[]) =>
-  messages
+  withoutThoughts(messages)
     .filter((message) => message.role !== "system")
     .map((message) => ({
       role: message.role === "assistant" ? "model" : "user",
@@ -995,7 +998,9 @@ const parseVertexRealtimeEvent = (payload: Record<string, unknown>, transcriptio
         continue;
       }
       const typedPart = part as Record<string, unknown>;
-      if (typeof typedPart.text === "string" && typedPart.text) {
+      if (typedPart.thought === true && typeof typedPart.text === "string") {
+        events.push({ type: "realtime-provider-data" as const, provider: "vertex", data: { thought: typedPart.text } as JsonValue });
+      } else if (typeof typedPart.text === "string" && typedPart.text) {
         events.push({
           type: "realtime-text-delta" as const,
           textDelta: typedPart.text,
@@ -1008,7 +1013,7 @@ const parseVertexRealtimeEvent = (payload: Record<string, unknown>, transcriptio
           : typeof typedPart.inline_data === "object" && typedPart.inline_data
             ? (typedPart.inline_data as Record<string, unknown>)
             : undefined;
-      if (inline && typeof inline.data === "string" && inline.data) {
+      if (inline && typeof inline.data === "string" && inline.data && typedPart.thought !== true) {
         events.push({
           type: "realtime-audio-output" as const,
           audio: decodeMedia(inline.data, "realtime"),
@@ -1373,7 +1378,9 @@ const generationConfig = (modelId: string, input: ModelGenerateInput) => ({
   maxOutputTokens: input.maxTokens,
   ...(input.reasoning
     ? {
-        thinkingConfig: mapReasoning(modelId, input)
+        thinkingConfig: input.reasoning.includeThoughts === true && forwardsThoughtRequest(modelId, usesGeminiThinkingLevel(modelId))
+          ? { ...mapReasoning(modelId, input), includeThoughts: true }
+          : mapReasoning(modelId, input)
       }
     : {}),
   ...(input.structuredOutput?.mode === "native"
@@ -1384,10 +1391,10 @@ const generationConfig = (modelId: string, input: ModelGenerateInput) => ({
     : {})
 });
 
-const parseAssistantMessage = (candidate: any, longDecode = false): ModelMessage => ({
+const parseAssistantMessage = (candidate: any, longDecode = false, keepThoughts = false): ModelMessage => ({
   role: "assistant",
   parts:
-    candidate?.content?.parts?.filter((part: any) => !longDecode || (!part.thought && part.text !== ""))?.map((part: any, index: number) => {
+    mapResponseParts(candidate?.content?.parts, { provider: "vertex", longDecode, keepThoughts }, (part: any, index: number): ModelMessage["parts"][number] => {
       if (part.text) {
         return { type: "text", text: part.text,
           ...(longDecode && typeof part.thoughtSignature === "string"
@@ -1411,7 +1418,7 @@ const parseAssistantMessage = (candidate: any, longDecode = false): ModelMessage
         return { type: "image", image: part.inlineData.data, mediaType: part.inlineData.mimeType } as const;
       }
       return { type: "text", text: JSON.stringify(part) } as const;
-    }) ?? []
+    })
 });
 
 const extractGroundingSources = (candidate: any): GroundedGenerateResult["sources"] =>
@@ -1875,7 +1882,7 @@ class VertexLanguageModel implements LanguageModel<VertexLanguageModelOptions> {
       const validated = validateVertexGenerateContent(candidate, input.messages, usage, json.promptFeedback?.blockReason);
       // Replace only function-call parts; retain text, images and other existing message mapping.
       let nextCall = 0;
-      const assistantMessage = parseAssistantMessage(candidate, usesGeminiLongDecode(this.modelId));
+      const assistantMessage = parseAssistantMessage(candidate, usesGeminiLongDecode(this.modelId), requestsThoughts(input));
       assistantMessage.parts = assistantMessage.parts.map((part) => part.type === "tool-call"
         ? { type: "tool-call", toolCall: validated.calls[nextCall++]! }
         : part);
@@ -1906,10 +1913,11 @@ class VertexLanguageModel implements LanguageModel<VertexLanguageModelOptions> {
     );
     const response = await send().catch((error) => { cleanup(); throw error; });
     const chunks = usesGeminiLongDecode(this.modelId) ? streamNeonContent(response, send, signal) : undefined;
+    const keepThoughts = requestsThoughts(input);
 
     return (async function* () {
       try {
-        yield* streamVertexGenerateContent(response, input.messages, normalizeGenerateContentUsage, signal, chunks);
+        yield* streamVertexGenerateContent(response, input.messages, normalizeGenerateContentUsage, signal, chunks, keepThoughts);
       } finally {
         cleanup();
       }
@@ -2026,7 +2034,7 @@ class VertexSpeechModel implements SpeechModel {
           }),
         { ...input, abortSignal: signal }
       );
-      const audioPart = json.candidates?.[0]?.content?.parts?.find((part: any) => part.inlineData?.data);
+      const audioPart = json.candidates?.[0]?.content?.parts?.find((part: any) => part.inlineData?.data && !part.thought);
       return {
         audio: decodeMedia(audioPart?.inlineData?.data ?? "", "models.generateContent"),
         mediaType: audioPart?.inlineData?.mimeType ?? "audio/wav",
@@ -2081,7 +2089,7 @@ class VertexSpeechModel implements SpeechModel {
           const json = JSON.parse(event.data);
           const parts = json.candidates?.[0]?.content?.parts ?? [];
           for (const part of parts) {
-            if (typeof part.inlineData?.data !== "string") {
+            if (typeof part.inlineData?.data !== "string" || part.thought) {
               continue;
             }
             yield {
@@ -2533,7 +2541,8 @@ class VertexGroundedLanguageModel implements GroundedLanguageModel {
                 messages: input.messages,
                 temperature: input.temperature,
                 maxTokens: input.maxTokens,
-                reasoning: input.reasoning
+                // Grounded results have no place for separate reasoning.
+                reasoning: input.reasoning?.includeThoughts ? { ...input.reasoning, includeThoughts: undefined } : input.reasoning
               } as ModelGenerateInput)
             })
           }),

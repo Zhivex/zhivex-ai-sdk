@@ -1,3 +1,4 @@
+import { withoutThoughtSummaries } from "./thoughts.js";
 import { createAnthropicMessagesModel, type AnthropicLanguageModelOptions } from "@zhivex-ai/anthropic";
 import {
   ConfigurationError,
@@ -142,7 +143,7 @@ export const createVertexClaudeModel = (modelId: string, endpoint: string, fetch
       throw new UnsupportedFeatureError(`Claude on Vertex model "${modelId}" does not support native structured output.`);
     }
   };
-  const prepare = (input: ModelGenerateInput): ModelGenerateInput => ({ ...input,
+  const prepare = (input: ModelGenerateInput): ModelGenerateInput => ({ ...input, messages: withoutThoughtSummaries(input.messages),
     ...(input.tools ? { tools: Object.fromEntries(Object.entries(input.tools).map(([key, tool]) => [key,
       !isCallableToolDefinition(tool) && tool.provider === "vertex" ? { ...tool, provider: "anthropic" } : tool])) } : {})
   });

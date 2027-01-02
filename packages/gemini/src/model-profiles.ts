@@ -1,3 +1,4 @@
+import { forwardsThoughtRequest } from "./thoughts.js";
 import { UnsupportedFeatureError, isHostedToolDefinition, toolInputJsonSchema } from "@zhivex-ai/core/provider";
 import type { ModelCapabilities, ModelGenerateInput, ModelMessage } from "@zhivex-ai/core/contracts";
 import {
@@ -273,7 +274,9 @@ export const generationConfig = (modelId: string, input: ModelGenerateInput) => 
   maxOutputTokens: input.maxTokens,
   ...(input.reasoning
     ? {
-        thinkingConfig: mapReasoning(modelId, input)
+        thinkingConfig: input.reasoning.includeThoughts === true && forwardsThoughtRequest(modelId, usesGeminiThinkingLevel(modelId))
+          ? { ...mapReasoning(modelId, input), includeThoughts: true }
+          : mapReasoning(modelId, input)
       }
     : {}),
   ...(input.structuredOutput?.mode === "native"

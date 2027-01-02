@@ -1,3 +1,4 @@
+import { thoughtPart } from "./thoughts.js";
 import {
   ProviderHTTPError,
   ProviderToolCallError,
@@ -138,7 +139,8 @@ export async function* streamVertexGenerateContent(
   messages: ModelMessage[],
   normalizeUsage: (value: unknown) => TokenUsage | undefined,
   signal: AbortSignal,
-  chunks?: AsyncIterable<unknown>
+  chunks?: AsyncIterable<unknown>,
+  keepThoughts = false
 ): AsyncGenerator<StreamEvent> {
   const buffer = new VertexToolBuffer();
   let terminalReason: string | undefined;
@@ -182,7 +184,9 @@ export async function* streamVertexGenerateContent(
           throw toolError("VERTEX_STREAM_TOOL_CALL_INVALID", "inconsistent_metadata", usage);
         }
         buffer.add(part, usage);
-        if (typeof part.text === "string" && part.text && (!chunks || !part.thought)) {
+        if (part.thought) {
+          if (keepThoughts && typeof part.text === "string" && part.text) yield thoughtPart("vertex", part.text);
+        } else if (typeof part.text === "string" && part.text) {
           yield { type: "text-delta", textDelta: part.text,
             ...(chunks && typeof part.thoughtSignature === "string"
               ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } } : {})
