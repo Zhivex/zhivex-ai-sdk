@@ -210,6 +210,13 @@ Google hosted-tool helpers may also be imported from `@zhivex-ai/gemini` and
 `@zhivex-ai/vertex`. Their existing Experimental classification and host/model
 limitations still apply. Core and SDK exports remain compatibility aliases.
 
+`@zhivex-ai/gemini/transport` and `@zhivex-ai/gemini/profiles` are Beta
+entrypoints for hosts that serve Gemini models over GenerateContent. They are
+not re-exported from package roots or the SDK. The Google hosted-tool helpers
+re-exported by `gemini/transport` stay Experimental. `@zhivex-ai/gemini/neon`
+and the root `usesGeminiThinkingLevel` and `geminiImageGenerationConfig`
+exports are deprecated aliases.
+
 ## Experimental portable Decisions
 
 The DecisionModel contract and associated Decision* types, provider

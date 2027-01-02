@@ -1,10 +1,11 @@
 import { type ModelCapabilityDeclaration, type ModelCapabilityPolicyOptions, withModelCapabilityPolicy } from "./model-capability-policy.js";
+import { geminiImageGenerationConfig, requiresImplicitCaching, usesGeminiLongDecode } from "@zhivex-ai/gemini/profiles";
 import {
-  GEMINI_HELIUM, generateNeonContent, mapNeonMessages, NEON_SEGMENT_TOKENS, requiresImplicitCaching,
-  streamNeonContent, usesGeminiLongDecode, validateNeonOutputLimit
-} from "@zhivex-ai/gemini/neon";
-import { forwardsThoughtRequest, withoutThoughts, mapResponseParts, requestsThoughts } from "./thoughts.js";
-import { streamVertexGenerateContent, validateVertexGenerateContent } from "./generate-content-stream.js";
+  LONG_DECODE_SEGMENT_TOKENS, extractGenerateContentSources, generateLongDecodeContent,
+  mapGenerateContentSystemInstruction as systemInstruction, normalizeGenerateContentUsage,
+  parseGenerateContentMessage, validateLongDecodeOutputLimit
+} from "@zhivex-ai/gemini/transport";
+import { createVertexGenerateContentModel, mapMessages, mapTools, vertexGenerationConfig } from "./generate-content.js";
 import { normalizeVertexTranscriptionConfig, transcriptionRequest, transcriptionResponse, type VertexTranscriptionResult, type VertexTranscriptionModel as VertexTranscriptionModelContract } from "./transcription.js";
 export type { VertexAudioTranscriptionConfig, VertexAudioTranscription, VertexTranscriptionOptions, VertexTranscriptionResult, VertexTranscriptionModel } from "./transcription.js";
 import { createVertexVirtualTryOnClient, type VertexVirtualTryOnClient } from "./virtual-try-on.js";
@@ -32,7 +33,6 @@ export type { VertexChatModelOptions } from "./chat.js";
 import { createVertexClaudeModel } from "./anthropic.js";
 import { createVertexClaudeClient, type VertexClaudeClient } from "./token-counting.js";
 export type { VertexClaudeClient, VertexClaudeTokenCountInput, VertexClaudeTokenCountResult } from "./token-counting.js";
-import { geminiImageGenerationConfig, usesGeminiThinkingLevel } from "@zhivex-ai/gemini";
 import { GoogleAuth } from "google-auth-library";
 import {
   capabilities,
@@ -58,9 +58,6 @@ import {
   decodeBase64WithLimit,
   encodeAudioFrame,
   encodeMediaFrame,
-  isCallableToolDefinition,
-  toolInputJsonSchema,
-  isHostedToolDefinition,
   normalizeFinishReason,
   openWebSocketConnection,
   readJsonWithLimit,
@@ -87,7 +84,6 @@ import {
   type ContextCacheGetInput,
   type ContextCacheListInput,
   type ContextCachesClient,
-  type GenerateResult,
   type GeneratedMedia,
   type GroundedGenerateResult,
   type GroundedLanguageModel,
@@ -114,7 +110,6 @@ import {
   type RetryOptions,
   type SpeechModel,
   type SpeechResult,
-  type StreamEvent,
   type VideoGenerationModel,
   type VideoGenerationResult
 } from "@zhivex-ai/core/provider";
@@ -402,24 +397,6 @@ const normalizeBatchJob = (json: any): BatchJob => ({
   providerMetadata: json
 });
 
-const definedNumber = (value: unknown) => (typeof value === "number" ? value : undefined);
-
-const normalizeGenerateContentUsage = (usage: any): GenerateResult["usage"] => {
-  if (!usage || typeof usage !== "object") {
-    return undefined;
-  }
-
-  const normalized = {
-    inputTokens: definedNumber(usage.promptTokenCount ?? usage.prompt_token_count),
-    cachedInputTokens: definedNumber(usage.cachedContentTokenCount ?? usage.cached_content_token_count),
-    outputTokens: definedNumber(usage.candidatesTokenCount ?? usage.candidates_token_count),
-    reasoningTokens: definedNumber(usage.thoughtsTokenCount ?? usage.thoughts_token_count),
-    totalTokens: definedNumber(usage.totalTokenCount ?? usage.total_token_count)
-  };
-
-  return Object.values(normalized).some((value) => value !== undefined) ? normalized : undefined;
-};
-
 const normalizeOperation = (json: any): PredictionOperation => ({
   name: json.name ?? "",
   done: json.done,
@@ -541,208 +518,6 @@ const createVertexAuthenticatedFetch = (fetcher: typeof globalThis.fetch, auth: 
       headers
     });
   }) as typeof globalThis.fetch;
-
-const systemInstruction = (messages: ModelMessage[]) => {
-  const text = messages
-    .filter((message) => message.role === "system")
-    .flatMap((message) => message.parts)
-    .filter((part): part is Extract<ModelMessage["parts"][number], { type: "text" }> => part.type === "text")
-    .map((part) => part.text)
-    .join("\n");
-
-  return text ? { parts: [{ text }] } : undefined;
-};
-
-const mapPart = (part: ModelMessage["parts"][number]) => {
-  switch (part.type) {
-    case "text":
-      return { text: part.text };
-    case "image":
-      return {
-        inlineData: {
-          mimeType: part.mediaType ?? "image/jpeg",
-          data: part.image
-        }
-      };
-    case "audio":
-      return {
-        inlineData: {
-          mimeType: part.mediaType,
-          data: toBase64(part.data)
-        }
-      };
-    case "file":
-      return {
-        fileData: {
-          mimeType: part.mediaType,
-          fileUri: part.data
-        }
-      };
-    case "tool-call":
-      return {
-        functionCall: {
-          id: part.toolCall.id,
-          name: part.toolCall.name,
-          args: part.toolCall.input
-        },
-        ...(typeof part.toolCall.providerMetadata?.geminiThoughtSignature === "string"
-          ? { thoughtSignature: part.toolCall.providerMetadata.geminiThoughtSignature }
-          : {})
-      };
-    case "tool-result":
-      return {
-        functionResponse: {
-          id: part.toolResult.toolCallId,
-          name: part.toolResult.toolName,
-          response: {
-            name: part.toolResult.toolName,
-            content: part.toolResult.isError ? part.toolResult.error : part.toolResult.output
-          }
-        }
-      };
-    default:
-      return { text: JSON.stringify(part) };
-  }
-};
-
-const mapMessages = (messages: ModelMessage[]) =>
-  withoutThoughts(messages)
-    .filter((message) => message.role !== "system")
-    .map((message) => ({
-      role: message.role === "assistant" ? "model" : "user",
-      parts: message.parts.map(mapPart)
-    }));
-
-const toVertexSchema = (schema: unknown): JsonValue => {
-  if (Array.isArray(schema)) {
-    return schema.map(toVertexSchema) as JsonValue;
-  }
-
-  if (!schema || typeof schema !== "object") {
-    return schema as JsonValue;
-  }
-
-  const mapped: Record<string, JsonValue> = {};
-  for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
-    if (key.startsWith("$") || key === "additionalProperties" || value === undefined) {
-      continue;
-    }
-    mapped[key] = toVertexSchema(value);
-  }
-  return mapped;
-};
-
-const mapTools = (tools: ModelGenerateInput["tools"]) =>
-  tools
-    ? (() => {
-        const mappedTools: Array<Record<string, unknown>> = [];
-        const functionDeclarations = Object.values(tools)
-          .filter(isCallableToolDefinition)
-          .map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            parameters: toVertexSchema(toolInputJsonSchema(tool.schema))
-          }));
-
-        if (functionDeclarations.length) {
-          mappedTools.push({ functionDeclarations });
-        }
-
-        for (const tool of Object.values(tools).filter(isHostedToolDefinition)) {
-          if (tool.provider && tool.provider !== "vertex") {
-            throw new UnsupportedFeatureError(
-              `Provider "vertex" does not support hosted tools declared for provider "${tool.provider}".`
-            );
-          }
-
-          if (tool.type === "googleMaps") {
-            const config =
-              tool.config && typeof tool.config === "object" && !Array.isArray(tool.config)
-                ? { ...(tool.config as Record<string, JsonValue>) }
-                : {};
-            if (config.enableWidget !== undefined && typeof config.enableWidget !== "boolean") {
-              throw new ConfigurationError("Vertex Google Maps enableWidget must be boolean.");
-            }
-            delete config.latitude;
-            delete config.longitude;
-            mappedTools.push({ googleMaps: config });
-            continue;
-          }
-
-          mappedTools.push({
-            [tool.type]: tool.config && typeof tool.config === "object" ? tool.config : {}
-          });
-        }
-
-        return mappedTools.length ? mappedTools : undefined;
-      })()
-    : undefined;
-
-const mapGoogleMapsRetrievalConfig = (tools: ModelGenerateInput["tools"]) => {
-  const mapsTool = Object.values(tools ?? {})
-    .filter(isHostedToolDefinition)
-    .find((tool) => tool.type === "googleMaps");
-  if (!mapsTool || !mapsTool.config || typeof mapsTool.config !== "object" || Array.isArray(mapsTool.config)) {
-    return undefined;
-  }
-
-  const config = mapsTool.config as Record<string, JsonValue>;
-  const latitude = config.latitude;
-  const longitude = config.longitude;
-  if (latitude === undefined && longitude === undefined) {
-    return undefined;
-  }
-  if (typeof latitude !== "number" || typeof longitude !== "number" || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
-    throw new ConfigurationError('Provider "vertex" Google Maps grounding requires finite latitude in [-90, 90] and longitude in [-180, 180].');
-  }
-
-  return {
-    latLng: {
-      latitude,
-      longitude
-    }
-  };
-};
-
-const mapToolConfig = (toolChoice: ModelGenerateInput["toolChoice"], tools: ModelGenerateInput["tools"], messages: ModelMessage[]) => {
-  const retrievalConfig = mapGoogleMapsRetrievalConfig(tools);
-  // A forced initial call must not prevent answering after its result arrives.
-  if (messages.at(-1)?.role === "tool" && toolChoice !== "none") return retrievalConfig ? { retrievalConfig } : undefined;
-  if (!toolChoice || toolChoice === "auto") {
-    return retrievalConfig ? { retrievalConfig } : undefined;
-  }
-
-  if (toolChoice === "none") {
-    return {
-      ...(retrievalConfig ? { retrievalConfig } : {}),
-      functionCallingConfig: {
-        mode: "NONE"
-      }
-    };
-  }
-
-  if (toolChoice === "required") {
-    return {
-      ...(retrievalConfig ? { retrievalConfig } : {}),
-      functionCallingConfig: {
-        mode: "ANY"
-      }
-    };
-  }
-
-  const selectedTool = tools?.[toolChoice.toolName];
-  if (selectedTool && isHostedToolDefinition(selectedTool)) {
-    throw new UnsupportedFeatureError('Provider "vertex" does not support selecting a hosted tool by name.');
-  }
-
-  return {
-    ...(retrievalConfig ? { retrievalConfig } : {}),
-    functionCallingConfig: {
-      mode: "ANY",
-      allowedFunctionNames: [toolChoice.toolName]
-    }
-  };
-};
 
 const mapRealtimeProviderOptions = (providerOptions: Record<string, unknown> | undefined) =>
   providerOptions
@@ -1194,8 +969,6 @@ const createVertexRealtimeEventParser = (transcriptionOnly = false) => {
   };
 };
 
-const isGemini3ProModel = (modelId: string) => /^gemini-3([.-].*)?pro([.-]|$)/.test(modelId);
-
 const usesCurrentGeminiRequestRules = (modelId: string) =>
   vertexGeminiProfile(modelId) !== undefined ||
   modelId === "gemini-4-carbon" || modelId === "gemini-4-argon" ||
@@ -1278,7 +1051,7 @@ const assertCurrentGeminiGenerateInput = (
   modelId: string,
   input: ModelGenerateInput
 ) => {
-  if (usesGeminiLongDecode(modelId)) validateNeonOutputLimit(input.maxTokens);
+  if (usesGeminiLongDecode(modelId)) validateLongDecodeOutputLimit(input.maxTokens);
   if (requiresImplicitCaching(modelId) &&
       (input.providerOptions?.cachedContent !== undefined || input.providerOptions?.cached_content !== undefined)) {
     throw new UnsupportedFeatureError(`Model "${modelId}" supports implicit caching only.`);
@@ -1325,116 +1098,8 @@ const assertCurrentGeminiGenerateInput = (
   }
 };
 
-const mapReasoning = (modelId: string, input: ModelGenerateInput) => {
-  if (!input.reasoning) {
-    return undefined;
-  }
-
-  if (usesGeminiThinkingLevel(modelId)) {
-    const family = modelId === GEMINI_HELIUM ? "Gemini Helium" : /^gemini-4([.-]|$)/.test(modelId) ? "Gemini 4" : "Gemini 3";
-    if (input.reasoning.budgetTokens !== undefined) {
-      throw new UnsupportedFeatureError(
-        `Provider "vertex" uses "reasoning.effort" for ${family} models and does not support "reasoning.budgetTokens".`
-      );
-    }
-
-    if (input.reasoning.effort === "none") {
-      throw new UnsupportedFeatureError(`Provider "vertex" does not support "reasoning.effort=none" for ${family} models.`);
-    }
-
-    if (input.reasoning.effort === "xhigh" && !reasoningEffortsForModel(modelId).includes("xhigh")) {
-      throw new UnsupportedFeatureError('Provider "vertex" does not support "reasoning.effort=xhigh".');
-    }
-
-    if (input.reasoning.effort === "minimal" && ["gemini-3.8-flash", "gemini-3.7-flash"].includes(modelId)) {
-      throw new UnsupportedFeatureError(
-        'Provider "vertex" does not support "reasoning.effort=minimal" for Gemini 3.7 Flash.'
-      );
-    }
-
-    if (input.reasoning.effort === "minimal" && isGemini3ProModel(modelId)) {
-      throw new UnsupportedFeatureError(
-        'Provider "vertex" does not support "reasoning.effort=minimal" for Gemini 3 Pro models.'
-      );
-    }
-
-    return input.reasoning.effort !== undefined
-      ? {
-          thinkingLevel: usesGeminiLongDecode(modelId) ? input.reasoning.effort.toUpperCase() : input.reasoning.effort
-        }
-      : undefined;
-  }
-
-  if (input.reasoning.effort !== undefined) {
-    throw new UnsupportedFeatureError(
-      'Provider "vertex" does not support "reasoning.effort" for models earlier than Gemini 3.'
-    );
-  }
-
-  return input.reasoning.budgetTokens !== undefined
-    ? {
-        thinkingBudget: input.reasoning.budgetTokens
-      }
-    : undefined;
-};
-
-const generationConfig = (modelId: string, input: ModelGenerateInput) => ({
-  temperature: input.temperature,
-  maxOutputTokens: input.maxTokens,
-  ...(input.reasoning
-    ? {
-        thinkingConfig: input.reasoning.includeThoughts === true && forwardsThoughtRequest(modelId, usesGeminiThinkingLevel(modelId))
-          ? { ...mapReasoning(modelId, input), includeThoughts: true }
-          : mapReasoning(modelId, input)
-      }
-    : {}),
-  ...(input.structuredOutput?.mode === "native"
-    ? {
-        responseMimeType: "application/json",
-        responseSchema: toVertexSchema(toolInputJsonSchema(input.structuredOutput.schema))
-      }
-    : {})
-});
-
-const parseAssistantMessage = (candidate: any, longDecode = false, keepThoughts = false): ModelMessage => ({
-  role: "assistant",
-  parts:
-    mapResponseParts(candidate?.content?.parts, { provider: "vertex", longDecode, keepThoughts }, (part: any, index: number): ModelMessage["parts"][number] => {
-      if (part.text) {
-        return { type: "text", text: part.text,
-          ...(longDecode && typeof part.thoughtSignature === "string"
-            ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } } : {})
-        } as const;
-      }
-      if (part.functionCall) {
-        return {
-          type: "tool-call" as const,
-          toolCall: {
-            id: part.functionCall.id ?? `${part.functionCall.name}-${index}`,
-            name: part.functionCall.name,
-            input: part.functionCall.args ?? {},
-            ...(typeof part.thoughtSignature === "string"
-              ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } }
-              : {})
-          }
-        };
-      }
-      if (part.inlineData?.data && String(part.inlineData.mimeType ?? "").startsWith("image/")) {
-        return { type: "image", image: part.inlineData.data, mediaType: part.inlineData.mimeType } as const;
-      }
-      return { type: "text", text: JSON.stringify(part) } as const;
-    })
-});
-
-const extractGroundingSources = (candidate: any): GroundedGenerateResult["sources"] =>
-  (candidate?.groundingMetadata?.groundingChunks ?? [])
-    .map((chunk: any) => ({
-      title: chunk.web?.title,
-      url: chunk.web?.uri,
-      snippet: chunk.web?.snippet,
-      providerMetadata: chunk
-    }))
-    .filter((source: GroundedGenerateResult["sources"][number]) => typeof source.url === "string");
+const generationConfig = (modelId: string, input: ModelGenerateInput) =>
+  vertexGenerationConfig(modelId, input, input.reasoning?.effort === "xhigh" && reasoningEffortsForModel(modelId).includes("xhigh"));
 
 class VertexContextCachesClient implements ContextCachesClient {
   constructor(
@@ -1825,110 +1490,31 @@ class VertexPredictionModel implements PredictionModel {
 
 const assertLongDecodeEndpoint = (modelId: string, baseURL: string, maxTokens?: number, continuationToken?: unknown) => {
   if (usesGeminiLongDecode(modelId) && /^\/v1(?:\/|$)/.test(new URL(baseURL).pathname) &&
-      ((maxTokens ?? 0) > NEON_SEGMENT_TOKENS || continuationToken !== undefined)) {
+      ((maxTokens ?? 0) > LONG_DECODE_SEGMENT_TOKENS || continuationToken !== undefined)) {
     throw new ConfigurationError("Vertex Gemini long decodes require API version v1beta1.");
   }
 };
 
-class VertexLanguageModel implements LanguageModel<VertexLanguageModelOptions> {
-  readonly provider = "vertex";
-  readonly capabilities: ModelCapabilities;
-
-  constructor(
-    readonly modelId: string,
-    private readonly baseURL: string,
-    private readonly accessToken: string,
-    private readonly fetcher: typeof globalThis.fetch
-  ) {
-    this.capabilities = modelCapabilities(modelId);
-  }
-
-  private url(action: string) {
-    return `${this.baseURL}/publishers/google/models/${encodeVertexPathSegment(this.modelId, "Vertex model ID")}:${action}`;
-  }
-
-  private headers() {
-    return {
-      "content-type": "application/json"
-    };
-  }
-
-  private request(input: ModelGenerateInput<VertexLanguageModelOptions>, action: string, signal: AbortSignal, continuationToken?: string) {
-    assertLongDecodeEndpoint(this.modelId, this.baseURL, input.maxTokens, continuationToken ?? input.providerOptions?.continuationToken);
-    return this.fetcher(this.url(action), {
-      method: "POST",
-      headers: this.headers(),
-      signal,
-      body: JSON.stringify({
-        ...input.providerOptions,
-        contents: usesGeminiLongDecode(this.modelId) ? mapNeonMessages(input.messages, mapPart) : mapMessages(input.messages),
-        systemInstruction: systemInstruction(input.messages),
-        tools: mapTools(input.tools),
-        toolConfig: mapToolConfig(input.toolChoice, input.tools, input.messages),
-        generationConfig: generationConfig(this.modelId, input),
-        ...(continuationToken !== undefined ? { continuationToken } : {})
-      })
-    });
-  }
-
-  async generate(input: ModelGenerateInput<VertexLanguageModelOptions>): Promise<GenerateResult> {
-    assertCurrentGeminiGenerateInput("vertex", this.modelId, input);
-    const { signal, cleanup } = withTimeoutSignal(input);
-
-    try {
-      const send = (token?: string) => fetchJsonWithRetry(
-        () => this.request(input, "generateContent", signal, token),
-        { ...input, abortSignal: signal }
-      );
-      const { json, segments } = usesGeminiLongDecode(this.modelId)
-        ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
-      const candidate = json.candidates?.[0];
-      const usage = normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata);
-      const validated = validateVertexGenerateContent(candidate, input.messages, usage, json.promptFeedback?.blockReason);
-      // Replace only function-call parts; retain text, images and other existing message mapping.
-      let nextCall = 0;
-      const assistantMessage = parseAssistantMessage(candidate, usesGeminiLongDecode(this.modelId), requestsThoughts(input));
-      assistantMessage.parts = assistantMessage.parts.map((part) => part.type === "tool-call"
-        ? { type: "tool-call", toolCall: validated.calls[nextCall++]! }
-        : part);
-
-      return {
-        messages: [assistantMessage],
-        text: assistantMessage.parts
-          .filter((part) => part.type === "text")
-          .map((part) => part.text)
-          .join(""),
-        finishReason: validated.finishReason,
-        providerFinishReason: validated.providerFinishReason,
-        usage,
-        ...(segments.length > 1 ? { providerRequestCount: segments.length } : {}),
-        rawResponse: json
-      };
-    } finally {
-      cleanup();
-    }
-  }
-
-  async stream(input: ModelGenerateInput<VertexLanguageModelOptions>): Promise<AsyncIterable<StreamEvent>> {
-    assertCurrentGeminiGenerateInput("vertex", this.modelId, input);
-    const { signal, cleanup } = withTimeoutSignal(input);
-    const send = (token?: string) => fetchWithRetry(
-      () => this.request(input, "streamGenerateContent?alt=sse", signal, token),
-      { ...input, abortSignal: signal }
-    );
-    const response = await send().catch((error) => { cleanup(); throw error; });
-    const chunks = usesGeminiLongDecode(this.modelId) ? streamNeonContent(response, send, signal) : undefined;
-    const keepThoughts = requestsThoughts(input);
-
-    return (async function* () {
-      try {
-        yield* streamVertexGenerateContent(response, input.messages, normalizeGenerateContentUsage, signal, chunks, keepThoughts);
-      } finally {
-        cleanup();
-      }
-    })();
-  }
-}
+const vertexLanguageModel = (modelId: string, baseURL: string, fetcher: typeof globalThis.fetch) =>
+  createVertexGenerateContentModel<VertexLanguageModelOptions>({
+    modelId,
+    capabilities: modelCapabilities(modelId),
+    validate: (input) => assertCurrentGeminiGenerateInput("vertex", modelId, input),
+    generationConfig: (input) => generationConfig(modelId, input),
+    send: (request) => fetchWithRetry(
+      () => {
+        const { input, continuationToken, signal } = request;
+        assertLongDecodeEndpoint(modelId, baseURL, input.maxTokens, continuationToken ?? input.providerOptions?.continuationToken);
+        return fetcher(`${baseURL}/publishers/google/models/${encodeVertexPathSegment(modelId, "Vertex model ID")}:${request.action}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          signal,
+          body: JSON.stringify(request.body)
+        });
+      },
+      { ...request.input, abortSignal: request.signal }
+    )
+  });
 
 class VertexTranscriptionModel implements VertexTranscriptionModelContract {
   readonly provider = "vertex";
@@ -2538,7 +2124,7 @@ class VertexGroundedLanguageModel implements GroundedLanguageModel {
             signal,
             body: JSON.stringify({
               ...input.providerOptions,
-              contents: usesGeminiLongDecode(this.modelId) ? mapNeonMessages(input.messages, mapPart) : mapMessages(input.messages),
+              contents: mapMessages(input.messages, usesGeminiLongDecode(this.modelId)),
               systemInstruction: systemInstruction(input.messages),
               tools: [{ googleSearch: {} }],
               ...(continuationToken !== undefined ? { continuationToken } : {}),
@@ -2555,15 +2141,15 @@ class VertexGroundedLanguageModel implements GroundedLanguageModel {
       );
 
       const { json, segments } = usesGeminiLongDecode(this.modelId)
-        ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
+        ? await generateLongDecodeContent(send, signal) : { json: await send(), segments: [] };
       const candidate = json.candidates?.[0];
-      const assistantMessage = parseAssistantMessage(candidate, usesGeminiLongDecode(this.modelId));
+      const assistantMessage = parseGenerateContentMessage(candidate, { provider: "vertex", longDecode: usesGeminiLongDecode(this.modelId) });
       return {
         text: assistantMessage.parts
           .filter((part) => part.type === "text")
           .map((part) => part.text)
           .join(""),
-        sources: segments.length ? segments.flatMap((segment) => extractGroundingSources(segment.candidates?.[0])) : extractGroundingSources(candidate),
+        sources: segments.length ? segments.flatMap((segment) => extractGenerateContentSources(segment.candidates?.[0])) : extractGenerateContentSources(candidate),
         finishReason: normalizeFinishReason(candidate?.finishReason),
         providerFinishReason: candidate?.finishReason,
         usage: normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata),
@@ -2845,7 +2431,7 @@ export const createVertex = (
       return createVertexClaudeModel(modelId, `${baseURL}/publishers/anthropic/models/${encodedId}`, fetcher);
     }
     assertModelLocation(modelId);
-    return new VertexLanguageModel(modelId, languageBaseURL(modelId), "", fetcher);
+    return vertexLanguageModel(modelId, languageBaseURL(modelId), fetcher);
   };
   const groundedLanguageModel = (modelId: string) => {
     assertLanguageSurface(modelId);
@@ -2988,4 +2574,4 @@ export {
   googleMapsTool,
   googleSearchTool,
   googleUrlContextTool
-} from "@zhivex-ai/core/provider-google";
+} from "@zhivex-ai/gemini/transport";

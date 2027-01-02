@@ -1,19 +1,11 @@
-import { forwardsThoughtRequest } from "./thoughts.js";
 import { UnsupportedFeatureError, isHostedToolDefinition, toolInputJsonSchema } from "@zhivex-ai/core/provider";
 import type { ModelCapabilities, ModelGenerateInput, ModelMessage } from "@zhivex-ai/core/contracts";
 import {
-  GEMINI_4_NEON, GEMINI_HELIUM, heliumThinkingLevels, neonThinkingLevels,
-  requiresImplicitCaching, usesGeminiLongDecode, validateNeonOutputLimit
-} from "./neon.js";
+  GEMINI_4_NEON, GEMINI_HELIUM, gemini4NeonThinkingLevels, geminiHeliumThinkingLevels,
+  requiresImplicitCaching, usesGeminiLongDecode
+} from "./profiles.js";
 import { capabilities } from "./capabilities.js";
-import { toGeminiSchema } from "./messages.js";
-
-/** Gemini 3, Gemini 4 and Helium select reasoning with thinkingLevel, not thinkingBudget. */
-export const usesGeminiThinkingLevel = (modelId: string) => modelId === GEMINI_HELIUM || /^gemini-[34]([.-]|$)/.test(modelId);
-
-const isGemini3ProModel = (modelId: string) => /^gemini-3([.-].*)?pro([.-]|$)/.test(modelId);
-
-const thinkingLevelFamily = (modelId: string) => modelId === GEMINI_HELIUM ? "Gemini Helium" : /^gemini-4([.-]|$)/.test(modelId) ? "Gemini 4" : "Gemini 3";
+import { mapGenerateContentThinking, toGenerateContentSchema, validateLongDecodeOutputLimit } from "./transport.js";
 
 interface GeminiTextProfile {
   readonly reasoningEfforts: readonly NonNullable<ModelCapabilities["reasoningEfforts"]>[number][];
@@ -33,8 +25,8 @@ const profile = (efforts: GeminiTextProfile["reasoningEfforts"]): GeminiTextProf
 
 export const geminiTextProfiles: Readonly<Record<string, GeminiTextProfile>> = Object.freeze({
   // Helium, Neon and Hydrogen default to high; leave omitted thinking levels to the provider.
-  [GEMINI_HELIUM]: profile(heliumThinkingLevels),
-  [GEMINI_4_NEON]: profile(neonThinkingLevels),
+  [GEMINI_HELIUM]: profile(geminiHeliumThinkingLevels),
+  [GEMINI_4_NEON]: profile(gemini4NeonThinkingLevels),
   "gemini-4-hydrogen": profile(["low", "medium", "high", "xhigh"]),
   // Provider default thinking level is medium when the request omits thinkingLevel.
   "gemini-4-carbon": profile(["low", "medium", "high"]),
@@ -111,7 +103,7 @@ export const assertCurrentGeminiGenerateInput = (
       (input.providerOptions?.cachedContent !== undefined || input.providerOptions?.cached_content !== undefined)) {
     throw new UnsupportedFeatureError(`Model "${modelId}" supports implicit caching only.`);
   }
-  if (usesGeminiLongDecode(modelId)) validateNeonOutputLimit(input.maxTokens);
+  if (usesGeminiLongDecode(modelId)) validateLongDecodeOutputLimit(input.maxTokens);
   const currentProfile = textProfile(modelId);
   if (!currentProfile) {
     return;
@@ -222,67 +214,20 @@ export const assertCurrentGeminiInteractionBody = (body: Record<string, unknown>
   }
 };
 
-const mapReasoning = (modelId: string, input: ModelGenerateInput) => {
-  if (!input.reasoning) {
-    return undefined;
-  }
-
-  if (usesGeminiThinkingLevel(modelId)) {
-    const family = thinkingLevelFamily(modelId);
-    if (input.reasoning.budgetTokens !== undefined) {
-      throw new UnsupportedFeatureError(
-        `Provider "gemini" uses "reasoning.effort" for ${family} models and does not support "reasoning.budgetTokens".`
-      );
-    }
-
-    if (input.reasoning.effort === "none") {
-      throw new UnsupportedFeatureError(`Provider "gemini" does not support "reasoning.effort=none" for ${family} models.`);
-    }
-
-    if (input.reasoning.effort === "xhigh" && !textProfile(modelId)?.reasoningEfforts.includes("xhigh")) {
-      throw new UnsupportedFeatureError('Provider "gemini" does not support "reasoning.effort=xhigh".');
-    }
-
-    if (input.reasoning.effort === "minimal" && isGemini3ProModel(modelId)) {
-      throw new UnsupportedFeatureError(
-        'Provider "gemini" does not support "reasoning.effort=minimal" for Gemini 3 Pro models.'
-      );
-    }
-
-    return input.reasoning.effort !== undefined
-      ? {
-          thinkingLevel: usesGeminiLongDecode(modelId) ? input.reasoning.effort.toUpperCase() : input.reasoning.effort
-        }
-      : undefined;
-  }
-
-  if (input.reasoning.effort !== undefined) {
-    throw new UnsupportedFeatureError(
-      'Provider "gemini" does not support "reasoning.effort" for models earlier than Gemini 3.'
-    );
-  }
-
-  return input.reasoning.budgetTokens !== undefined
-    ? {
-        thinkingBudget: input.reasoning.budgetTokens
-      }
-    : undefined;
-};
-
 export const generationConfig = (modelId: string, input: ModelGenerateInput) => ({
   temperature: input.temperature,
   maxOutputTokens: input.maxTokens,
   ...(input.reasoning
     ? {
-        thinkingConfig: input.reasoning.includeThoughts === true && forwardsThoughtRequest(modelId, usesGeminiThinkingLevel(modelId))
-          ? { ...mapReasoning(modelId, input), includeThoughts: true }
-          : mapReasoning(modelId, input)
+        thinkingConfig: mapGenerateContentThinking(modelId, input.reasoning, {
+          provider: "gemini", supportsXhigh: textProfile(modelId)?.reasoningEfforts.includes("xhigh")
+        })
       }
     : {}),
   ...(input.structuredOutput?.mode === "native"
     ? {
         responseMimeType: "application/json",
-        responseSchema: toGeminiSchema(toolInputJsonSchema(input.structuredOutput.schema))
+        responseSchema: toGenerateContentSchema(toolInputJsonSchema(input.structuredOutput.schema))
       }
     : {})
 });

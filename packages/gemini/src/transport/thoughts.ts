@@ -24,16 +24,16 @@ export const thoughtPart = (provider: string, text: string): ReasoningPart => ({
 });
 
 /** Thought summaries, including masked copies, are display-only and are never replayed. */
-export const isThoughtPart = (part: Part): boolean => {
-  if (part.type !== "provider-data" || (part.provider !== "gemini" && part.provider !== "vertex")) return false;
+export const isThoughtPart = (part: Part, host?: string): boolean => {
+  if (part.type !== "provider-data" || (part.provider !== "gemini" && part.provider !== "vertex" && part.provider !== host)) return false;
   const type = record(part.data).type;
   return type === "reasoning_summary" || type === "reasoning_content";
 };
 
 /** Removes thoughts from replayed history, along with assistant turns left empty. */
-export const withoutThoughts = (messages: ModelMessage[]): ModelMessage[] =>
+export const withoutThoughts = (messages: ModelMessage[], host?: string): ModelMessage[] =>
   messages.flatMap((message) => {
-    const parts = message.parts.filter((part) => !isThoughtPart(part));
+    const parts = message.parts.filter((part) => !isThoughtPart(part, host));
     // Hiding reasoning can leave a thought-only turn with no parts at all.
     if (!parts.length && (message.parts.length || message.role === "assistant")) return [];
     return [parts.length === message.parts.length ? message : { ...message, parts }];
