@@ -13,11 +13,12 @@ export const ollamaCatalogFragment = defineModelCatalogFragment({
     "https://research.meta.ai/blog/muse-spark-open",
     "catalog-release:2026-08-16"],
   entries: [
-    { provider: "ollama", modelId: "qwen4", aliases: ["qwen4:35b-a3b"], recommendedFor: ["chat", "tools", "reasoning", "vision"] },
-    { provider: "ollama", modelId: "deepseek-v4.1-flash:cloud", aliases: ["deepseek-v4.1-flash:1214-cloud"], recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "ollama", modelId: "qwen4", modelType: "text", aliases: ["qwen4:35b-a3b"], recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "ollama", modelId: "deepseek-v4.1-flash:cloud", modelType: "text", aliases: ["deepseek-v4.1-flash:1214-cloud"], recommendedFor: ["chat", "tools", "reasoning", "vision"] },
     {
       "provider": "ollama",
       "modelId": "qwen3.8",
+      "modelType": "text",
       "recommendedFor": [
         "chat",
         "reasoning",
@@ -28,6 +29,7 @@ export const ollamaCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "ollama",
       "modelId": "gemma4",
+      "modelType": "text",
       "costPer1kTokens": 0,
       "recommendedFor": [
         "chat",
@@ -39,6 +41,7 @@ export const ollamaCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "ollama",
       "modelId": "qwen3.5",
+      "modelType": "text",
       "costPer1kTokens": 0,
       "recommendedFor": [
         "chat",
@@ -50,6 +53,7 @@ export const ollamaCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "ollama",
       "modelId": "qwen3",
+      "modelType": "text",
       "costPer1kTokens": 0,
       "recommendedFor": [
         "chat",
@@ -60,6 +64,7 @@ export const ollamaCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "ollama",
       "modelId": "gpt-oss",
+      "modelType": "text",
       "costPer1kTokens": 0,
       "recommendedFor": [
         "chat",
@@ -70,6 +75,7 @@ export const ollamaCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "ollama",
       "modelId": "muse-glimmer:30b",
+      "modelType": "text",
       "costPer1kTokens": 0,
       "recommendedFor": [
         "chat",
@@ -81,6 +87,7 @@ export const ollamaCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "ollama",
       "modelId": "muse-glimmer:30b-mlx",
+      "modelType": "text",
       "costPer1kTokens": 0,
       "recommendedFor": [
         "chat",
@@ -92,6 +99,7 @@ export const ollamaCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "ollama",
       "modelId": "muse-spark-open",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.00125,
       "cachedInputCostPer1kTokens": 0.00015,
       "outputCostPer1kTokens": 0.00425,
@@ -106,11 +114,13 @@ export const ollamaCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "ollama",
       "modelId": "embeddinggemma",
+      "modelType": "embedding",
       "costPer1kTokens": 0
     },
     {
       "provider": "ollama",
       "modelId": "llama3.2",
+      "modelType": "text",
       "costPer1kTokens": 0,
       "recommendedFor": [
         "chat",

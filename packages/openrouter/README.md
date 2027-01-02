@@ -89,3 +89,21 @@ models API does not list `parallel_tool_calls` for this id, so that request flag
 Use `openai/gpt-6.3-astra`, `deepseek/deepseek-v4.1-flash-1214`, `meta/muse-ember-1.1`, `qwen/qwen4-35b-a3b` or `qwen/qwen3.8-flash-next` for image input, tools and native schemas. Flash Next accepts reasoning budgets. The other four use model-specific effort levels. `minimax/minimax-m4` supports tools and JSON mode. Use prompted schemas on that route.
 
 For images use `imageGenerationModel("google/gemini-nano-banana-3")` with a prompt and optional reference images. For text-to-music use `musicGenerationModel("google/lyria-4")` and `generateMusic`. The adapter assembles audio from the stream. See the [route inventory](https://openrouter.ai/api/v1/models).
+
+## Additional catalog routes
+
+These routes support image input, tools, tool choice and native JSON schemas. Their profiles were verified on January 1, 2027 against the [OpenRouter models API](https://openrouter.ai/api/v1/models) and each route's endpoint list.
+
+| Route | Reasoning efforts |
+| --- | --- |
+| `openai/gpt-6.1-terra` | none, low, medium, high, xhigh, max |
+| `openai/gpt-6.1-sol` | low, medium, high, xhigh, max |
+| `anthropic/claude-sonnet-5.5` | low, medium, high, xhigh, max |
+| `anthropic/claude-haiku-5.5` | none, low, medium, high, xhigh, max |
+| `x-ai/grok-4.7` | low, medium, high, xhigh |
+| `meta/muse-wonder` | minimal, low, medium, high, xhigh, max |
+| `google/gemini-3.8-flash` | low, medium, high |
+
+Some AWS endpoints for GPT-6.1 Sol and Claude 5.5 omit structured outputs. By default, OpenRouter [sends those requests to endpoints that support them](https://openrouter.ai/docs/guides/routing/provider-selection#default-parameter-preferences). If you restrict providers yourself, keep one that supports structured outputs. `parallel_tool_calls` stays off because most endpoints do not list it.
+
+Claude 5.5 uses adaptive reasoning, so the adapter rejects `reasoning.budgetTokens` on both routes. Claude Sonnet 5.5 accepts only `auto` or `none` for tool choice. See the [Claude 5.5 migration guide](https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5).

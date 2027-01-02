@@ -49,6 +49,7 @@ export const kimiCatalogFragment = defineModelCatalogFragment({
     {
       provider: "kimi",
       modelId: "kimi-k3.1-pro",
+      modelType: "text",
       ...k31Limits,
       inputCostPer1kTokens: 0.002,
       cachedInputCostPer1kTokens: 0.0002,
@@ -60,6 +61,7 @@ export const kimiCatalogFragment = defineModelCatalogFragment({
     {
       provider: "kimi",
       modelId: "kimi-k3.1-pro-highspeed",
+      modelType: "text",
       ...k31Limits,
       inputCostPer1kTokens: 0.004,
       cachedInputCostPer1kTokens: 0.0002,
@@ -71,6 +73,7 @@ export const kimiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "kimi",
       "modelId": "kimi-k3",
+      "modelType": "text",
       "inputCostPer1kTokens": 0.003,
       "cachedInputCostPer1kTokens": 0.0003,
       "outputCostPer1kTokens": 0.015,
@@ -85,6 +88,7 @@ export const kimiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "kimi",
       "modelId": "kimi-k2.7-code",
+      "modelType": "text",
       "aliases": [
         "kimi-k2.7-code-highspeed"
       ],
@@ -99,6 +103,7 @@ export const kimiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "kimi",
       "modelId": "kimi-k2.6",
+      "modelType": "text",
       "costPer1kTokens": 0.002,
       "recommendedFor": [
         "chat",

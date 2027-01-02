@@ -82,7 +82,7 @@ Provider compatibility for the common `reasoning` option:
 
 - OpenAI: supports `effort`; GPT-5.6 adds `effort: "max"` and the Responses-only `mode` / `context` controls
 - Azure OpenAI: supports `effort`
-- OpenRouter: supports `effort` and `budgetTokens`
+- OpenRouter: supports `effort` and `budgetTokens`; Claude 5.5 and 5.6 routes accept only `effort`
 - Anthropic:
   - Claude Opus 5 supports `low`, `medium`, `high`, `xhigh`, and `max` effort, adaptive thinking by default, native structured output, files, a 1M-token context window, and up to 128K output tokens
   - omit `thinking` to use Opus 5's default adaptive thinking; `thinking.disabled` is valid only with `low`, `medium`, or `high`, and manual `thinking.enabled + budget_tokens` is rejected

@@ -2,6 +2,16 @@
 
 Dated notes on catalog and adapter changes. Package READMEs hold the full setup for each provider. Release notes for every version are on [GitHub Releases](https://github.com/Zhivex/zhivex-ai-sdk/releases).
 
+## January 1, 2027 · Catalog model types and OpenRouter profiles
+
+Every SDK catalog entry now has a [`modelType`](./MODEL_CATALOG.md#model-type), such as
+`text`, `embedding` or `image`. Token rates are unchanged.
+
+[OpenRouter](../packages/openrouter/README.md#additional-catalog-routes) adds capability
+profiles for GPT-6.1 Terra and Sol, Claude Sonnet 5.5 and Haiku 5.5, Grok 4.7,
+Muse Wonder and Gemini 3.8 Flash. These routes now accept the tools, reasoning and
+image input that the catalog recommends.
+
 ## January 1, 2027 · Grok 5 Beta
 
 Teams with [Grok 5 Beta access](../packages/xai/README.md#grok-5-beta) can use

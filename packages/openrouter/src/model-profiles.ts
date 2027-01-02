@@ -52,7 +52,18 @@ const currentRoutes: Readonly<Partial<Record<string, RoutedProfile>>> = {
   "qwen/qwen3.8-flash-next": { reasoningEfforts: [], toolChoice: true, structuredOutput: true, jsonMode: true },
   "z-ai/glm-5.4": { reasoningEfforts: ["low", "high", "max"], toolChoice: true, structuredOutput: false, jsonMode: false },
   "stepfun/step-5": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: false, structuredOutput: true, jsonMode: true },
-  "openai/gpt-6.2-sol": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: false, jsonMode: false }
+  "openai/gpt-6.2-sol": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: false, jsonMode: false },
+  // Verified on 2027-01-01 against https://openrouter.ai/api/v1/models and each route's /endpoints.
+  // Every endpoint accepts tools, tool choice and reasoning. Some AWS endpoints omit structured
+  // outputs, but OpenRouter routes response_format requests to the endpoints that support it:
+  // https://openrouter.ai/docs/guides/routing/provider-selection#default-parameter-preferences
+  "openai/gpt-6.1-terra": { reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },
+  "openai/gpt-6.1-sol": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },
+  "anthropic/claude-sonnet-5.5": { reasoningEfforts: ["low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },
+  "anthropic/claude-haiku-5.5": { reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },
+  "x-ai/grok-4.7": { reasoningEfforts: ["low", "medium", "high", "xhigh"], toolChoice: true, structuredOutput: true, jsonMode: true },
+  "meta/muse-wonder": { reasoningEfforts: ["minimal", "low", "medium", "high", "xhigh", "max"], toolChoice: true, structuredOutput: true, jsonMode: true },
+  "google/gemini-3.8-flash": { reasoningEfforts: ["low", "medium", "high"], toolChoice: true, structuredOutput: true, jsonMode: true }
 };
 
 // Host support is model-specific. Add only profiles backed by adapter tests.

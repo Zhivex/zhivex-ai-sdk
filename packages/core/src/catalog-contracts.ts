@@ -7,6 +7,13 @@ export const MODEL_CATALOG_CONTRACT_VERSION = "1" as const;
 
 export type ModelCatalogRecommendation = "chat" | "reasoning" | "speed" | "vision" | "tools" | "compaction";
 
+/**
+ * Primary purpose of a catalog model. `text` covers models served through `languageModel`,
+ * including multimodal input. `other` covers specialized models outside the remaining kinds.
+ */
+export type ModelCatalogModelType = "text" | "embedding" | "rerank" | "image" | "video" | "speech"
+  | "transcription" | "music" | "realtime" | "decision" | "other";
+
 export interface ModelCatalogPolicy {
   /** Whether the data is permanently pinned or can change when a new immutable snapshot is created. */
   data: "pinned" | "rolling";
@@ -60,6 +67,8 @@ export interface ModelCatalogEntry {
   provider: CatalogProviderId;
   modelId: string;
   aliases?: string[];
+  /** Missing means unclassified. Descriptive metadata only; it grants no adapter capability. */
+  modelType?: ModelCatalogModelType;
   /** Missing limits mean unknown, never an unlimited window. */
   contextWindowTokens?: number;
   contextWindowType?: ModelCatalogContextWindowType;
@@ -108,6 +117,10 @@ const recommendations = new Set<ModelCatalogRecommendation>([
   "compaction"
 ]);
 
+const modelTypes = new Set<ModelCatalogModelType>([
+  "text", "embedding", "rerank", "image", "video", "speech", "transcription", "music", "realtime", "decision", "other"
+]);
+
 const costFields = [
   "inputCostPer1kTokens",
   "cachedInputCostPer1kTokens",
@@ -120,6 +133,7 @@ const entryFields = new Set<keyof ModelCatalogEntry>([
   "provider",
   "modelId",
   "aliases",
+  "modelType",
   ...costFields,
   "longContextPricing",
   "pricingTerms",
@@ -176,6 +190,7 @@ function assertSource(value: unknown, path: string): void {
 const cloneEntry = (entry: ModelCatalogEntry): ModelCatalogEntry => ({
   provider: entry.provider,
   modelId: entry.modelId,
+  ...(entry.modelType === undefined ? {} : { modelType: entry.modelType }),
   ...Object.fromEntries(["contextWindowTokens", "contextWindowType", "maxInputTokens", "maxOutputTokens"].filter(key => entry[key as keyof ModelCatalogEntry] !== undefined).map(key => [key, entry[key as keyof ModelCatalogEntry]])),
   ...(entry.evidence === undefined ? {} : { evidence: structuredClone(entry.evidence) }),
   ...(entry.compaction === undefined ? {} : { compaction: structuredClone(entry.compaction) }),
@@ -292,6 +307,7 @@ const validateEntry = (entry: ModelCatalogEntry, index: number): void => {
   }
   assertNonEmptyString(entry.provider, `${path}.provider`);
   assertNonEmptyString(entry.modelId, `${path}.modelId`);
+  if (entry.modelType !== undefined && !modelTypes.has(entry.modelType)) throw new TypeError(`${path}.modelType is not supported`);
   if (entry.lifecycle !== undefined) {
     const lifecycle = entry.lifecycle;
     if (!lifecycle || typeof lifecycle !== "object" || Array.isArray(lifecycle)) throw new TypeError(`${path}.lifecycle must be an object`);

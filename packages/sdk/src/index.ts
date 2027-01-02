@@ -633,6 +633,7 @@ export type {
   AuxiliaryModelRecommendationResult,
   ModelCatalogPolicy,
   ModelCatalogPricingSnapshotMetadata,
+  ModelCatalogModelType,
   ModelCatalogRecommendation,
   ModelCatalogSnapshotMetadata,
   ModelMessage,

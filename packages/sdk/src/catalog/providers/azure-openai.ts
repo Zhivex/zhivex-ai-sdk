@@ -11,10 +11,11 @@ export const azureOpenaiCatalogFragment = defineModelCatalogFragment({
     "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule",
     "catalog-release:2026-08-16"],
   entries: [
-    { provider: "azure-openai", modelId: "gpt-6.2-astra", recommendedFor: ["chat", "tools", "reasoning", "vision"] },
+    { provider: "azure-openai", modelId: "gpt-6.2-astra", modelType: "text", recommendedFor: ["chat", "tools", "reasoning", "vision"] },
     {
       "provider": "azure-openai",
       "modelId": "gpt-6.1-terra",
+      "modelType": "text",
       "contextWindowTokens": 1050000,
       "contextWindowType": "combined",
       "maxInputTokens": 922000,
@@ -35,6 +36,7 @@ export const azureOpenaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "azure-openai",
       "modelId": "gpt-6.1-sol",
+      "modelType": "text",
       "recommendedFor": [
         "chat",
         "reasoning",
@@ -45,6 +47,7 @@ export const azureOpenaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "azure-openai",
       "modelId": "gpt-6-sol",
+      "modelType": "text",
       "recommendedFor": [
         "chat",
         "reasoning",
@@ -55,6 +58,7 @@ export const azureOpenaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "azure-openai",
       "modelId": "gpt-6-luna",
+      "modelType": "text",
       "recommendedFor": [
         "chat",
         "reasoning",
@@ -65,6 +69,7 @@ export const azureOpenaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "azure-openai",
       "modelId": "gpt-6-astra",
+      "modelType": "text",
       "recommendedFor": [
         "chat",
         "reasoning",
@@ -75,57 +80,69 @@ export const azureOpenaiCatalogFragment = defineModelCatalogFragment({
     {
       "provider": "azure-openai",
       "modelId": "gpt-5.4",
+      "modelType": "text",
       "recommendedFor": ["chat", "reasoning", "tools", "vision"]
     },
     {
       "provider": "azure-openai",
       "modelId": "gpt-5.4-pro",
+      "modelType": "text",
       "recommendedFor": ["chat", "reasoning", "tools", "vision"]
     },
     {
       "provider": "azure-openai",
       "modelId": "gpt-5.4-mini",
+      "modelType": "text",
       "recommendedFor": ["chat", "reasoning", "tools", "vision"]
     },
     {
       "provider": "azure-openai",
       "modelId": "gpt-5.4-nano",
+      "modelType": "text",
       "recommendedFor": ["chat", "reasoning", "speed", "tools", "vision"]
     },
     {
       "provider": "azure-openai",
       "modelId": "gpt-5",
+      "modelType": "text",
       "recommendedFor": ["chat", "reasoning", "tools", "vision"]
     },
     {
       "provider": "azure-openai",
       "modelId": "gpt-5-mini",
+      "modelType": "text",
       "recommendedFor": ["chat", "reasoning", "speed", "tools", "vision"]
     },
     {
       "provider": "azure-openai",
       "modelId": "gpt-5-nano",
+      "modelType": "text",
       "recommendedFor": ["chat", "reasoning", "speed", "tools", "vision"]
     },
     {
       "provider": "azure-openai",
-      "modelId": "text-embedding-3-small"
+      "modelId": "text-embedding-3-small",
+      "modelType": "embedding"
     },
     {
       "provider": "azure-openai",
-      "modelId": "text-embedding-3-large"
+      "modelId": "text-embedding-3-large",
+      "modelType": "embedding"
     },
     {
       "provider": "azure-openai",
-      "modelId": "gpt-4o-mini-tts"
+      "modelId": "gpt-4o-mini-tts",
+      "modelType": "speech"
     },
     {
       "provider": "azure-openai",
-      "modelId": "gpt-4o-mini-transcribe"
+      "modelId": "gpt-4o-mini-transcribe",
+      "modelType": "transcription"
     },
     {
       "provider": "azure-openai",
       "modelId": "gpt-4o-mini",
+      "modelType": "text",
       "costPer1kTokens": 0.0006,
       "lifecycle": {
         "deprecatedAt": "2026-10-14",

@@ -38,4 +38,4 @@ export const defaultModelCatalog = createModelCatalog(
 );
 
 export { recommendAuxiliaryModel } from "@zhivex-ai/core/catalog";
-export type { AuxiliaryModelRoute, RecommendAuxiliaryModelOptions, AuxiliaryModelRecommendationCandidate, AuxiliaryModelRecommendationResult, ModelCatalogDatumEvidence, ModelCatalogContextWindowType, ModelCatalogEvidenceField, ModelCatalogCompactionEvidence } from "@zhivex-ai/core/catalog";
+export type { AuxiliaryModelRoute, RecommendAuxiliaryModelOptions, AuxiliaryModelRecommendationCandidate, AuxiliaryModelRecommendationResult, ModelCatalogDatumEvidence, ModelCatalogContextWindowType, ModelCatalogModelType, ModelCatalogEvidenceField, ModelCatalogCompactionEvidence } from "@zhivex-ai/core/catalog";
