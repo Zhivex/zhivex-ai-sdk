@@ -269,6 +269,20 @@ describe.each(copies)("%s policy copy", async name => {
     expect(widened("m").capabilities.vision).toBe(true);
   });
 
+  it("drops sampling options that a declaration disables", async () => {
+    const seen: ModelGenerateInput[] = [];
+    const model = withModelCapabilityPolicy({ modelCapabilities: { m: { sampling: { seed: false, stopSequences: false } } } }, () => true, id => ({
+      ...fake(id),
+      generate: async (input: ModelGenerateInput) => { seen.push(input); return { messages: [], text: "ok" }; },
+      stream: async (input: ModelGenerateInput) => { seen.push(input); return fake(id).stream!(input); }
+    }))("m");
+    const input = { messages, topP: 0.5, seed: 7, stopSequences: ["x"] };
+    await model.generate(input);
+    await model.stream!(input);
+    expect(seen).toEqual([{ messages, topP: 0.5 }, { messages, topP: 0.5 }]);
+    expect(input.seed).toBe(7);
+  });
+
   it("warns and follows per-call routes", async () => {
     const warn = spyWarn();
     const factory = withModelCapabilityPolicy({ ...conservative, warnOnUnknownModel: true }, id => id === "known", id => ({

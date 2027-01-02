@@ -169,7 +169,7 @@ const model = ollama("my-model:14b");
 
 The conservative profile turns off tools, native structured output, JSON mode, media input, reasoning, hosted tools and agent features, and reports agent Tier C. It keeps the adapter's sampling support. `generateObject()` in `auto` mode falls back to prompted output. Requests that use a disabled feature fail with `UnsupportedFeatureError` before reaching the provider, including direct `model.generate()` and `model.stream()` calls. The check covers the shared request fields and the native `tool_choice`, `parallel_tool_calls`, `response_format`, `text.format`, `output_config.format` and Ollama `format` options. Other `providerOptions` fields pass through to the adapter.
 
-A declaration can restore features that the adapter implements for that model, or turn features off. Nested `agentCapabilities` and `sampling` merge with the profile, and declared reasoning lists narrow the accepted values. Enabling a feature the adapter does not implement for that model fails with `ConfigurationError` when the model is created. Some adapters also accept features whose mapping is generic:
+A declaration can restore features that the adapter implements for that model, or turn features off. Nested `agentCapabilities` and `sampling` merge with the profile, declared reasoning lists narrow the accepted values, and shared sampling options declared `false` are not sent. Enabling a feature the adapter does not implement for that model fails with `ConfigurationError` when the model is created. Some adapters also accept features whose mapping is generic:
 
 | Adapter | Additional declarable features |
 | --- | --- |

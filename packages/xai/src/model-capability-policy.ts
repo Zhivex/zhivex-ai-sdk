@@ -151,6 +151,16 @@ const assertSupported = (label: string, { capabilities, blocked, declared }: Res
   }
 };
 
+/** Core warns that unsupported sampling options are ignored but still forwards them. */
+const withoutDisabledSampling = <I extends ModelGenerateInput>({ declared }: Resolved, input: I): I => {
+  const disabled = (["topP", "seed", "stopSequences"] as const)
+    .filter(key => declared?.sampling?.[key] === false && input[key] !== undefined);
+  if (!disabled.length) return input;
+  const next = { ...input };
+  for (const key of disabled) delete next[key];
+  return next;
+};
+
 /**
  * Wraps a language model factory with the shared unknown-model policy. The adapter
  * instance keeps its own profile; the wrapper advertises and enforces the resolved one.
@@ -201,10 +211,14 @@ export const withModelCapabilityPolicy = <T extends ProviderOptions>(
     const perCall = (input: Pick<ModelGenerateInput<T>, "providerOptions">) => hooks.route && model.resolveCapabilities
       ? resolveFor(routeFor(input.providerOptions), model.resolveCapabilities(input))
       : fixed;
-    const check = (input: ModelGenerateInput<T>) => {
+    const prepare = (input: ModelGenerateInput<T>, stream = false) => {
       const resolved = perCall(input);
-      if (resolved) assertSupported(label, resolved, input);
-      return resolved;
+      if (!resolved) return input;
+      assertSupported(label, resolved, input);
+      if (stream && resolved.blocked("streaming")) {
+        throw new UnsupportedFeatureError(`Model "${label}" has no declared "streaming" support.`);
+      }
+      return withoutDisabledSampling(resolved, input);
     };
 
     return {
@@ -215,17 +229,9 @@ export const withModelCapabilityPolicy = <T extends ProviderOptions>(
         ? { resolveCapabilities: (input: Pick<ModelGenerateInput<T>, "providerOptions">) =>
             perCall(input)?.capabilities ?? model.resolveCapabilities!(input) }
         : {}),
-      generate: async input => {
-        check(input);
-        return model.generate(input);
-      },
+      generate: async input => model.generate(prepare(input)),
       ...(model.stream
-        ? { stream: async (input: ModelGenerateInput<T>) => {
-            if (check(input)?.blocked("streaming")) {
-              throw new UnsupportedFeatureError(`Model "${label}" has no declared "streaming" support.`);
-            }
-            return model.stream!(input);
-          } }
+        ? { stream: async (input: ModelGenerateInput<T>) => model.stream!(prepare(input, true)) }
         : {})
     };
   };
