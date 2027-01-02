@@ -70,6 +70,8 @@ Pass the policy as `redaction`. User and system text, assistant text, tool-call 
 
 The current tool execution still receives the original model arguments. The provider request, the stream, and the returned transcript use the redacted copy. Streamed output keeps a tail long enough for the longest bounded match, and withholds the whole answer until the stream ends when a pattern is unbounded, so a later match cannot reveal a prefix. A resumed approval that must replay the original tool arguments should set `toolInputs: false`.
 
+`generateText` redacts each text part in place and keeps its order and `providerMetadata`. `streamText` evaluates the joined text of each step. If the policy changes neither that text nor any individual text part, the collected messages keep the same order and `providerMetadata` as an unredacted stream. Otherwise, including when a match appears only inside one part, the step's text is stored as one leading block without `providerMetadata`, which can invalidate signed history. Live stream events still hold back text, so read signed history from `collect()`.
+
 ```ts
 import { generateText } from "@zhivex-ai/sdk";
 

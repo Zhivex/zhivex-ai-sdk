@@ -346,6 +346,28 @@ export const createHeldTextRedactor = (
   };
 };
 
+/**
+ * Chooses the text and parts stored for a step collected with output redaction.
+ * The original order and text metadata survive only when the policy leaves both
+ * the joined text and every individual text part unchanged.
+ */
+export const selectRedactedStreamOutput = (
+  parts: ModelMessage["parts"],
+  rawText: string,
+  redactedText: string,
+  redactText: (text: string) => string
+): { text: string; parts: ModelMessage["parts"] } => {
+  let text = redactedText;
+  if (text === rawText) {
+    // Anchors and word boundaries can match inside one part but not across the join.
+    text = parts.map((part) => part.type === "text" ? redactText(part.text) : "").join("");
+    if (text === rawText) return { text, parts };
+  }
+  // Redaction can span deltas and change their lengths. Only store the final masked value.
+  const otherParts = parts.filter((part) => part.type !== "text");
+  return { text, parts: text ? [{ type: "text", text }, ...otherParts] : otherParts };
+};
+
 export const sealModelMessages = (
   messages: ModelMessage[],
   active: ActiveGenerationRedaction | undefined
