@@ -1,5 +1,6 @@
 import type { BoundedReplayBroadcastOptions } from "../bounded-broadcast.js";
 import type { EgressDeclaration, EgressPolicy } from "../egress-types.js";
+import type { InferStandardSchemaOutput, StandardSchemaV1 } from "./schema.js";
 import type {
   z,
   ZodTypeAny
@@ -106,7 +107,10 @@ export interface StopConditionContext {
 export type StopCondition = (context: StopConditionContext) => boolean | Promise<boolean>;
 
 export interface PrepareStepInfo {
-  /** Zero-based index of the model call about to start. */
+  /**
+   * Zero-based index of the model call about to start.
+   * @deprecated Use the one-based `step`, shared with the other lifecycle hooks. Without `stepOffset`, `stepNumber` equals `step - 1`.
+   */
   readonly stepNumber: number;
   /** One-based index shared with onBeforeModelStep. */
   readonly step: number;
@@ -132,6 +136,14 @@ export interface GenerateOutputOption {
   readonly description?: string;
   readonly mode?: StructuredOutputMode;
 }
+
+/** Value inferred for `result.output`. Stays `unknown` when the option is absent or not statically known. */
+export type InferGenerateOutput<TOption> =
+  0 extends 1 & TOption ? unknown
+  : TOption extends { readonly type: "text" } ? string
+  : TOption extends { readonly type: "object"; readonly schema: infer TSchema }
+    ? TSchema extends ZodTypeAny ? z.infer<TSchema> : unknown
+  : unknown;
 
 export type GenerateTextOptions<
   TModel extends LanguageModel = LanguageModel,
@@ -162,6 +174,7 @@ export type GenerateTextOptions<
     /**
      * Application context forwarded to `tool.execute` as `context.context`
      * when `toolContext.context` is omitted.
+     * @deprecated Use `toolContext: { context }` instead.
      */
     toolsContext?: TContext;
     onToolApprovalDecision?: ToolApprovalObserver;
@@ -230,7 +243,7 @@ export interface GenerateTextStep {
   response: GenerateResult;
 }
 
-export interface GenerateTextOutput {
+export interface GenerateTextOutput<TOutput = unknown> {
   text: string;
   finishReason?: FinishReason;
   providerFinishReason?: string;
@@ -241,7 +254,7 @@ export interface GenerateTextOutput {
   /** Local resumable approval requests produced before any tool in the batch executes. */
   approvalRequests?: AgentApprovalRequest[];
   /** Present when `output` is set and the call produced a terminal result. */
-  output?: unknown;
+  output?: TOutput;
 }
 
 export type GenerateGroundedTextOptions<TModel extends GroundedLanguageModel = GroundedLanguageModel> = RetryOptions &
@@ -286,11 +299,28 @@ export interface StreamObjectResult<TSchema extends ZodTypeAny> {
   collect: () => Promise<GenerateObjectOutput<TSchema>>;
 }
 
-export interface StreamTextResult {
+/** Zod schema that core creates around a Standard Schema. */
+export type AdaptedStandardSchema<TSchema> = z.ZodType<InferStandardSchemaOutput<TSchema>>;
+
+/** `generateObject` and `streamObject` options for a Standard Schema. */
+export type StandardGenerateObjectOptions<
+  TSchema extends StandardSchemaV1<any, any>,
+  TModel extends LanguageModel = LanguageModel
+> = GenerateTextOptions<TModel> & {
+  schema: TSchema;
+  mode?: StructuredOutputMode;
+  schemaName?: string;
+  schemaDescription?: string;
+  snapshotIntervalChars?: number;
+  /** JSON Schema sent to the model. Required when the schema does not implement Standard JSON Schema. */
+  jsonSchema?: Record<string, unknown>;
+};
+
+export interface StreamTextResult<TOutput = unknown> {
   /** Cooperatively abort generation. Custom result implementations may omit this hook. */
   cancel?: (reason?: unknown) => void;
   eventStream: AsyncIterable<StreamEvent>;
   /** Text only. Provider errors are reported by eventStream and collect(); await collect() to verify success. */
   textStream: AsyncIterable<string>;
-  collect: () => Promise<GenerateTextOutput>;
+  collect: () => Promise<GenerateTextOutput<TOutput>>;
 }

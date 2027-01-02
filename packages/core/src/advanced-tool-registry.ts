@@ -1,3 +1,4 @@
+import { isPendingParse, parseSchema } from "./standard-schema.js";
 import { z } from "zod";
 
 import { ValidationError } from "./errors.js";
@@ -433,7 +434,8 @@ export const testToolDefinition = async (
     };
   }
 
-  const parsed = definition.schema.safeParse(input);
+  const parsing = parseSchema(definition.schema, input);
+  const parsed = isPendingParse(parsing) ? await parsing : parsing;
   if (!parsed.success) {
     return {
       ok: false,

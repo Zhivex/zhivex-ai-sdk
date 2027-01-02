@@ -111,6 +111,8 @@ These APIs are the supported public contract for application code and production
 
 The stable surface is intentionally narrower than the total number of exported symbols. Stable means Zhivex should avoid unnecessary breaking changes and should document meaningful behavior changes in release notes and changesets.
 
+The generation aliases `toolsContext`, `PrepareStepInfo.stepNumber`, and `inputSchema` on `tool()` are deprecated. They keep working in 1.x; see [deprecated generation aliases](docs/reference/GENERATION.md#deprecated-generation-aliases).
+
 ## Beta
 
 The opt-in `recommendAuxiliaryModel` and `createAgentBudgetCoordinator` helpers and `createMcpToolRegistry` are Beta. Catalog context limits and per-datum evidence are additive; a documented compaction candidate is not a quality certification.

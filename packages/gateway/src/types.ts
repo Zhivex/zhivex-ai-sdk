@@ -1,4 +1,5 @@
 import type {
+  AdaptedStandardSchema,
   AgentApprovalResponse,
   AgentDefinition,
   EgressPolicy,
@@ -16,14 +17,17 @@ import type {
   AgentSupportTier,
   AgentTelemetryObserver,
   GenerateObjectOutput,
+  GenerateOutputOption,
   GenerateTextOptions,
   GenerateTextOutput,
+  InferGenerateOutput,
   JsonValue,
   LanguageModel,
   ModelCatalog,
   ModelCostValuation,
   ModelMessage,
   ProviderAdapter,
+  StandardSchemaV1,
   StreamObjectResult,
   StreamTextResult,
   StructuredOutputConfig,
@@ -221,7 +225,7 @@ export interface GatewayAttempt<TProvider extends string = GatewayProviderId> {
   cost?: ModelCostValuation;
 }
 
-export interface GatewayResponse<TProvider extends string = GatewayProviderId> {
+export interface GatewayResponse<TProvider extends string = GatewayProviderId, TOutput = unknown> {
   text: string;
   finishReason?: GenerateTextOutput["finishReason"];
   providerFinishReason?: GenerateTextOutput["providerFinishReason"];
@@ -247,7 +251,7 @@ export interface GatewayResponse<TProvider extends string = GatewayProviderId> {
   /** Pending local approvals. Resume durable approvals through `runAgent()` or `streamAgent()`. */
   approvalRequests?: GenerateTextOutput["approvalRequests"];
   /** Present when the request set `output` and the call produced a terminal result. */
-  output?: GenerateTextOutput["output"];
+  output?: TOutput;
 }
 
 export type GatewayObjectSchema = StructuredOutputConfig["schema"];
@@ -266,8 +270,8 @@ export interface GatewayObjectResponse<TSchema extends GatewayObjectSchema, TPro
   usage: GatewayResponse["usage"];
 }
 
-export interface GatewayStreamTextResult<TProvider extends string = GatewayProviderId> extends Omit<StreamTextResult, "collect"> {
-  collect: () => Promise<GatewayResponse<TProvider>>;
+export interface GatewayStreamTextResult<TProvider extends string = GatewayProviderId, TOutput = unknown> extends Omit<StreamTextResult, "collect"> {
+  collect: () => Promise<GatewayResponse<TProvider, TOutput>>;
 }
 
 export interface GatewayAgentResponse<TProvider extends string = GatewayProviderId> extends Omit<AgentRunOutput, "state"> {
@@ -287,6 +291,37 @@ export interface GatewayAgentStreamResult<TProvider extends string = GatewayProv
 
 export interface GatewayStreamObjectResult<TSchema extends GatewayObjectSchema, TProvider extends string = GatewayProviderId> extends Omit<StreamObjectResult<TSchema>, "collect"> {
   collect: () => Promise<GatewayObjectResponse<TSchema, TProvider>>;
+}
+
+/** `generateObject()` and `streamObject()` request for a Standard Schema. */
+export interface GatewayStandardObjectRequest<TSchema extends StandardSchemaV1<any, any>, TProvider extends string = GatewayProviderId>
+  extends Omit<GatewayGenerateObjectRequest<GatewayObjectSchema, TProvider>, "schema"> {
+  schema: TSchema;
+  /** JSON Schema sent to the model. Required when the schema does not implement Standard JSON Schema. */
+  jsonSchema?: Record<string, unknown>;
+}
+
+type GatewayTypedRequest<TProvider extends string, TOutput extends GenerateOutputOption | undefined> =
+  GatewayRequest<TProvider> & { output?: TOutput };
+
+/** @internal Generation methods that infer output types. The Zod overloads stay last for `Parameters` and `ReturnType`. */
+export interface GatewayGenerationMethods<TProvider extends string> {
+  generate: <TOutput extends GenerateOutputOption | undefined = GenerateOutputOption>(
+    request: GatewayTypedRequest<TProvider, TOutput>
+  ) => Promise<GatewayResponse<TProvider, InferGenerateOutput<TOutput>>>;
+  streamText: <TOutput extends GenerateOutputOption | undefined = GenerateOutputOption>(
+    request: GatewayTypedRequest<TProvider, TOutput>
+  ) => GatewayStreamTextResult<TProvider, InferGenerateOutput<TOutput>>;
+  generateObject: {
+    <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema, TProvider>): Promise<GatewayObjectResponse<TSchema, TProvider>>;
+    <TSchema extends StandardSchemaV1<any, any>>(request: GatewayStandardObjectRequest<TSchema, TProvider>): Promise<GatewayObjectResponse<AdaptedStandardSchema<TSchema>, TProvider>>;
+    <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema, TProvider>): Promise<GatewayObjectResponse<TSchema, TProvider>>;
+  };
+  streamObject: {
+    <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema, TProvider>): GatewayStreamObjectResult<TSchema, TProvider>;
+    <TSchema extends StandardSchemaV1<any, any>>(request: GatewayStandardObjectRequest<TSchema, TProvider>): GatewayStreamObjectResult<AdaptedStandardSchema<TSchema>, TProvider>;
+    <TSchema extends GatewayObjectSchema>(request: GatewayGenerateObjectRequest<TSchema, TProvider>): GatewayStreamObjectResult<TSchema, TProvider>;
+  };
 }
 
 export interface GatewayRoutingScoreContext<TProvider extends string = GatewayProviderId> {

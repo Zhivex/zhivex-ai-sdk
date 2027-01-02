@@ -14,3 +14,4 @@ export type * from "./types/persistence.js";
 export type * from "./types/resource-options.js";
 export type * from "./types/middleware.js";
 export type * from "./types/ui.js";
+export type { InferStandardSchemaOutput, StandardSchemaV1 } from "./types/schema.js";

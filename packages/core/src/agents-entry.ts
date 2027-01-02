@@ -134,9 +134,11 @@ export {
   type AgentSubAgentDefinition,
   type CreateSubAgentToolOptions,
   type PrepareSubagentsForAgentOptions,
+  type StandardAgentDefinition,
   type SubAgentToolInput,
   type SubAgentToolOutput
 } from "./types/agents.js";
+export type { StandardSchemaV1 } from "./types/schema.js";
 export {
   type AgentApprovalRequest,
   type AgentApprovalResolution,

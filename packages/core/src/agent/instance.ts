@@ -10,7 +10,8 @@ import type {
   AgentRunStore,
   AgentStreamResult,
   JsonValue,
-  LanguageModel
+  LanguageModel,
+  StandardAgentDefinition
 } from "../types.js";
 import {
   resumeAgent,
@@ -62,6 +63,9 @@ export class Agent<
   onTelemetryEvent?: AgentDefinition<TModel>["onTelemetryEvent"];
   hookFailurePolicy?: AgentDefinition<TModel>["hookFailurePolicy"];
 
+  constructor(definition: AgentDefinition<TModel, TContext, TOutput, TContextInput>);
+  constructor(definition: StandardAgentDefinition<TModel, TContext, TOutput, TContextInput>);
+  constructor(definition: AgentDefinition<TModel, TContext, TOutput, TContextInput>);
   constructor(definition: AgentDefinition<TModel, TContext, TOutput, TContextInput>) {
     Object.assign(this, createAgent(definition));
     this.model = definition.model;
