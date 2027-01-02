@@ -1,3 +1,4 @@
+import { canAcquireLease, grantLease } from "./persistence-primitives.js";
 import type {
   AgentSession,
   Runner,
@@ -12,7 +13,6 @@ import {
   normalizeWorkflowRunState,
   WORKFLOW_RUN_STATE_SCHEMA_VERSION,
   type PersistedWorkflowRunState,
-  type WorkflowExecutionClaim,
   type WorkflowRunState,
   type WorkflowRunStateMigrationTarget,
   type WorkflowStateService,
@@ -523,9 +523,6 @@ const resolveInitialState = async (
   return createBaseState(workflow, input);
 };
 
-const claimIsActive = (claim: WorkflowExecutionClaim | undefined, now: number) =>
-  Boolean(claim && claim.expiresAt > now);
-
 const claimWorkflowExecution = async (
   workflow: WorkflowDefinition,
   state: WorkflowRunState,
@@ -539,7 +536,7 @@ const claimWorkflowExecution = async (
     userId: state.userId,
     sessionId: state.sessionId
   });
-  if (claimIsActive(loaded?.executionClaim, now) && loaded?.executionClaim?.ownerId !== ownerId) {
+  if (!canAcquireLease(loaded?.executionClaim, ownerId, now)) {
     throw new ConflictError("Workflow execution is already claimed.");
   }
   const cursor: WorkflowPersistenceCursor = {};
@@ -558,7 +555,7 @@ const claimWorkflowExecution = async (
     sessionId: state.sessionId
   });
   if (session) cursor.sessionRevision = session.revision;
-  state.executionClaim = { ownerId, expiresAt: now + WORKFLOW_EXECUTION_CLAIM_TTL_MS };
+  state.executionClaim = grantLease(ownerId, now, WORKFLOW_EXECUTION_CLAIM_TTL_MS);
   state.updatedAt = now;
   return (await persistWorkflowState(definition, state, cursor)).cursor;
 };
@@ -576,7 +573,6 @@ const renewWorkflowExecutionClaim = async (
   const persistence = definition.persistence;
   if (!persistence || stopped()) return cursor;
   const now = Date.now();
-  const expiresAt = now + WORKFLOW_EXECUTION_CLAIM_TTL_MS;
   const lookup = {
     appName: persistence.appName,
     userId: state.userId,
@@ -584,7 +580,7 @@ const renewWorkflowExecutionClaim = async (
   };
   const rememberClaim = () => {
     if (state.executionClaim?.ownerId === ownerId) {
-      state.executionClaim = { ownerId, expiresAt };
+      state.executionClaim = grantLease(ownerId, now, WORKFLOW_EXECUTION_CLAIM_TTL_MS);
     }
   };
 
@@ -597,7 +593,7 @@ const renewWorkflowExecutionClaim = async (
       if (!record || record.state.executionClaim?.ownerId !== ownerId) throw claimLostError();
       const nextState = normalizeWorkflowRunState({
         ...record.state,
-        executionClaim: { ownerId, expiresAt },
+        executionClaim: grantLease(ownerId, now, WORKFLOW_EXECUTION_CLAIM_TTL_MS),
         updatedAt: now
       });
       if (stopped()) return cursor;
@@ -634,7 +630,7 @@ const renewWorkflowExecutionClaim = async (
       ...workflowRuns,
       [persistenceKey]: {
         ...toPersistedWorkflowState(loaded),
-        executionClaim: { ownerId, expiresAt },
+        executionClaim: grantLease(ownerId, now, WORKFLOW_EXECUTION_CLAIM_TTL_MS),
         updatedAt: now
       } as unknown as JsonValue
     };

@@ -24,7 +24,7 @@
   "cli.d.ts": "fc31d996538a1b3071e3a17c47daadfec60f6aaaca49b15425a87f807064b6e1",
   "control-plane.d.ts": "e79c29b61801f3686bc5a45ea5cb87af234a55f81b16f3e522abf6e48b9a5ef3",
   "evals.d.ts": "d388a91aef516e1d13a1dbb7707e08596b6af0f010b217a073ab7d886266e499",
-  "experimental.d.ts": "8f129ff399a46f5555e0e4a3a41315cf334deb686a0403ad1b5be7b898a1f111",
+  "experimental.d.ts": "f28b6feb48757d15dfd063737766c6c6d2f69950cc5474d92015fef6f0fb86f7",
   "generation.d.ts": "4ad2ae137cb0852807d86e9ab46bd4dcf3b5a6ea6d613e1dd60145228199b846",
   "index.d.ts": "dda108d06a48351d1a4770b5e7440dc9ffbcfc75cf97afdba3841e23c309595d",
   "mcp-http.d.ts": "1fc87fdf9a0f8d938b8a1447b9af01f391cace4b520662b0c9beb83e99a2d20d",

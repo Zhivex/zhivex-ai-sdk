@@ -145,6 +145,41 @@ export interface AgUiTokenUsage {
   };
 }
 
+export interface AgUiReasoningStartEvent extends AgUiBaseEvent {
+  type: "REASONING_START";
+  messageId: string;
+}
+
+export interface AgUiReasoningMessageStartEvent extends AgUiBaseEvent {
+  type: "REASONING_MESSAGE_START";
+  messageId: string;
+  role: "reasoning";
+}
+
+export interface AgUiReasoningMessageContentEvent extends AgUiBaseEvent {
+  type: "REASONING_MESSAGE_CONTENT";
+  messageId: string;
+  delta: string;
+}
+
+export interface AgUiReasoningMessageEndEvent extends AgUiBaseEvent {
+  type: "REASONING_MESSAGE_END";
+  messageId: string;
+}
+
+export interface AgUiReasoningEndEvent extends AgUiBaseEvent {
+  type: "REASONING_END";
+  messageId: string;
+}
+
+/** Emitted only with `includeReasoning: true`. */
+export type AgUiReasoningEvent =
+  | AgUiReasoningStartEvent
+  | AgUiReasoningMessageStartEvent
+  | AgUiReasoningMessageContentEvent
+  | AgUiReasoningMessageEndEvent
+  | AgUiReasoningEndEvent;
+
 export type AgUiEvent =
   | AgUiRunStartedEvent
   | AgUiTextMessageStartEvent

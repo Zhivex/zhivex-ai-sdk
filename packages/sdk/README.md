@@ -108,10 +108,18 @@ const result = await stream.collect(); // Rejects on provider failure.
 
 Import `streamText` from `@zhivex-ai/sdk`; `model` is your provider-backed model. Active consumers receive ordered events; late subscribers receive only the retained tail. The default `replayOverflow: "error"` preserves full replay and fails beyond 4,096 retained events. `collect()` returns the complete result in either mode. The same `streamBuffer` options apply to object generation and agents. `maxSteps` must be a positive safe integer and defaults to one.
 
+## Reading and hiding reasoning
+
+`getReasoningText()`, `getReasoning()`, and `createReasoningReader()` from `@zhivex-ai/sdk/experimental` read reasoning across providers. `redactReasoning()` hides or masks it in results and streams, and `redaction: { reasoning: "hide" }` does the same during generation. See [reading and hiding reasoning](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/GENERATION.md#reading-and-hiding-reasoning).
+
 ## Tools with external effects
 
-Set `externalEffects: true` in `tool()` for operations such as payments. A timeout or cancellation after execution starts then stops the run with an unknown outcome (`effectsPossible: true`, `retryable: false`). The error is an `IndeterminateToolExecutionError`, which tools can also throw themselves. `createMcpToolSet()` raises it by default for indeterminate MCP calls, and `createMcpToolSet()` and `createHttpTool()` accept `externalEffects`. For agents, `policy: { leaseMode: "required" }` rejects runs whose store cannot hold worker leases. See [tools with external effects](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/TOOLS.md#tools-with-external-effects).
+Set `externalEffects: true` in `tool()` for operations such as payments. A timeout or cancellation after execution starts then stops the run with an unknown outcome (`effectsPossible: true`, `retryable: false`). The error is an `IndeterminateToolExecutionError`, which tools can also throw themselves. `createMcpToolSet()` raises it by default for indeterminate MCP calls, and `createMcpToolSet()` and `createHttpTool()` accept `externalEffects`. `streamLiveAgent()` enforces per-tool `isEnabled`, guardrails, and `onError`, and records a cancellation of such a call in `state.error` and `state.taskOutcome`. For agents, `policy: { leaseMode: "required" }` rejects runs whose store cannot hold worker leases. See [tools with external effects](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/TOOLS.md#tools-with-external-effects).
 
 ## Run store capabilities
 
 Built-in run stores describe their guarantees in `store.capabilities` (`AgentRunStoreCapabilities`), including durability, worker coordination, leases, reconciliation, and listing strategy. See [run store capabilities](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#run-store-capabilities).
+
+## Incremental Postgres history
+
+`createPostgresAgentRunStore({ client, history: "incremental" })` writes only the history entries that changed, in the same SQL statement as the checkpoint. See [incremental Postgres history](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#incremental-postgres-history).

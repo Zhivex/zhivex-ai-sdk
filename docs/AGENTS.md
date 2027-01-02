@@ -125,20 +125,38 @@ Use `compaction` to bound active model context without rewriting prior completed
 
 ### Run store capabilities
 
-Every built-in run store exposes a read-only `store.capabilities` descriptor (`AgentRunStoreCapabilities`). Use it to inspect a store before deploying it, for example to require `store.capabilities?.durable` in production.
+Every built-in run store exposes a read-only `store.capabilities` descriptor (`AgentRunStoreCapabilities`, also exported from `@zhivex-ai/agents/ops`). Use it to inspect a store before deploying it, for example to require `store.capabilities?.durable` in production.
 
 | Store | `durable` | `coordination` | `listing` | `history` |
 | --- | --- | --- | --- | --- |
 | In-memory | `false` | `"process"` | `"scan"` | `"snapshot"` |
 | File | `true` | `"process"` | `"scan"` | `"snapshot"` |
 | SQLite | `true` | `"host"` | `"indexed"` | `"snapshot"`, or `"incremental"` with `history: "incremental"` |
-| Postgres | `true` | `"cluster"` | `"indexed"` | `"snapshot"` |
+| Postgres | `true` | `"cluster"` | `"indexed"` | `"snapshot"`, or `"incremental"` with `history: "incremental"` |
 
 All four built-in stores also report `compareAndSwap`, `idempotency`, `leases`, `toolJournal`, `reconciliation`, and `retention` as `true`. `coordination` names the widest set of workers the store is intended to coordinate. The file store reports `"process"` because its leases are meant for local development.
 
 The descriptor is optional and informational. The runtime still decides from the methods a store implements, so custom stores without `capabilities` behave as before. A wrapper that removes methods from a built-in store should update or omit the descriptor it copies.
 
 SQLite `list()` and `deleteExpired()` filter, order, and page inside the database and read at most one row more than the page size. Results and cursors are unchanged. The store keeps a derived `<tableName>_list_index` table beside the run table; see [SQLite listing and retention](./maintainers/AGENT_STORE_MIGRATION.md#sqlite-listing-and-retention) for upgrade details.
+
+## Incremental Postgres History
+
+By default `createPostgresAgentRunStore()` rewrites the complete run state on every checkpoint. Pass `history: "incremental"` to keep `messages`, `steps`, `toolResults`, and `compactions` as separate rows in a `<tableName>_history` table:
+
+```ts
+const store = createPostgresAgentRunStore({ client: postgresClient, history: "incremental" });
+const results = await store.loadHistory!(runId, { field: "toolResults", offset: 0, limit: 50 });
+```
+
+- One SQL statement writes the checkpoint and only the entries that changed, together with the revision check and lease fence. It works with any `PostgresClientLike` and needs no transaction support.
+- Text longer than 1,024 characters is stored once per run, so a tool output repeated in messages, steps, and tool results is written once. Text that no entry references is removed in the same statement.
+- `load()`, `list()`, and resume return complete states. `loadHistory()` reads up to 1,000 entries of `steps`, `toolResults`, or `compactions`.
+- `policy.maxStateBytes` measures the same projection as the incremental SQLite store. Messages still count toward the limit, so long conversations still need compaction.
+- Each store instance keeps a bounded in-memory copy of recently used history, up to 64 runs and about 16 million characters. Every read still checks the database and fetches only newer entries. `list()` and the first read in a new process fetch the full history.
+- Deleting a run deletes its history. The tool journal is stored as before.
+
+See [measured savings](./PERFORMANCE.md#incremental-postgres-checkpoints) and [rollout notes](./maintainers/AGENT_STORE_MIGRATION.md#incremental-postgresql-history).
 
 ## Tools And Safety
 
@@ -217,7 +235,7 @@ Context is ephemeral and must be supplied again on resume. Use `contextSchema` t
 
 For app-facing queues, import `createAgentApprovalQueue()` from `@zhivex-ai/agents/control-plane` to turn pending requests into redacted items with cryptographically random approval tokens, fingerprints, expiration, and resume URLs. Persist the queue item and token server-side, authorize the caller in the application, then call `controlPlane.resumeApproval()`; it validates the token, expiry, request fingerprint, and durable pending state before using store CAS to consume the approval exactly once. The SDK does not provide an HTTP authorization boundary.
 
-Rejections from the approval queue remain `ValidationError` instances with their existing messages and also carry a stable `code`. Read it with `getAgentApprovalQueueErrorCode(error)` from `@zhivex-ai/sdk`, `@zhivex-ai/core`, or `@zhivex-ai/core/control-plane`:
+Rejections from the approval queue remain `ValidationError` instances with their existing messages and also carry a stable `code`. Read it with `getAgentApprovalQueueErrorCode(error)` from `@zhivex-ai/sdk`, `@zhivex-ai/core`, `@zhivex-ai/core/control-plane`, or `@zhivex-ai/agents/control-plane`:
 
 | Code | Meaning |
 | --- | --- |
@@ -307,7 +325,7 @@ reconciliation even when the technical status is completed.
 
 If a journaled tool returns and its output cannot be serialized or saved, the run fails with `INDETERMINATE_TOOL_EXECUTION` and the journal entry stays `running` for reconciliation. This applies to every tool. A tool that returns `undefined` is journaled with `null` as its output. When the store confirms that the completion was saved and only its acknowledgement was lost, the run continues with the persisted output, as a replay would. A tool with `externalEffects` that was interrupted during that write still fails as indeterminate.
 
-Declare `externalEffects: true` on [tools with external effects](./reference/TOOLS.md#tools-with-external-effects) so that a timeout or cancellation after execution starts has the same result. Agents without a journal record the same diagnostic and refuse an automatic resume. Tools from `createMcpToolSet()` report an indeterminate MCP call the same way by default.
+Declare `externalEffects: true` on [tools with external effects](./reference/TOOLS.md#tools-with-external-effects) so that a timeout or cancellation after execution starts has the same result. Agents without a journal record the same diagnostic and refuse an automatic resume. Tools from `createMcpToolSet()` report an indeterminate MCP call the same way by default. `streamLiveAgent()` shares these rules and records cancellations in run state; see [live tool execution](./reference/REALTIME.md#tool-execution-and-checkpoints).
 
 Use `reconcileAgentToolExecution` from `@zhivex-ai/sdk` or
 `@zhivex-ai/agents/beta` with FileAgentRunStore, InMemoryAgentRunStore, SqliteAgentRunStore, or PostgresAgentRunStore:

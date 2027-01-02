@@ -1,17 +1,13 @@
 import { callModel } from "../call-capabilities.js";
-import { isUnknownToolExecution } from "../tool-execution-outcome.js";
 import { jsonEquivalent } from "../json-equivalent.js";
 import {
   getAgentApprovalRequests
 } from "../agent-approval.js";
 import {
-  normalizeAgentRunState
-} from "../agent-state.js";
-import {
   ProviderToolCallError,
-  ToolNotRegisteredError,
   UnsupportedFeatureError
 } from "../errors.js";
+import { toAgentRunError } from "./shared.js";
 import {
   getGenerateTextStepTiming,
   aggregateTokenUsage
@@ -25,7 +21,6 @@ import {
 import type {
   AgentApprovalRequest,
   AgentDefinition,
-  AgentRunError,
   AgentRunOutput,
   AgentRunState,
   AgentStep,
@@ -33,19 +28,15 @@ import type {
   AgentStepResponse,
   AgentStatus,
   GenerateTextStep,
-  JsonValue,
   ModelGenerateInput,
   ModelMessage,
   ProviderOptions,
   ToolExecutionResult
 } from "../types.js";
 
-export const randomId = createSecureId;
+export { cloneMetadata, cloneState, joinInstructions } from "./shared.js";
 
-export const joinInstructions = (...parts: Array<string | undefined>): string | undefined => {
-  const content = parts.map((part) => part?.trim()).filter((part): part is string => Boolean(part));
-  return content.length ? content.join("\n\n") : undefined;
-};
+export const randomId = createSecureId;
 
 export const resolveAgentOutputMode = (
   agent: AgentDefinition,
@@ -154,11 +145,6 @@ export const mapSteps = (steps: GenerateTextStep[], offset: number, toolResults:
   });
 };
 
-export const cloneMetadata = (...values: Array<Record<string, JsonValue> | undefined>) => {
-  const merged = Object.assign({}, ...values.filter(Boolean));
-  return Object.keys(merged).length ? merged : undefined;
-};
-
 export const toOutput = <TOutput = unknown>(state: AgentRunState): AgentRunOutput<TOutput> => ({
   status: state.status,
   taskOutcome: state.taskOutcome,
@@ -180,10 +166,6 @@ export const toOutput = <TOutput = unknown>(state: AgentRunState): AgentRunOutpu
 export const normalizeApprovalStatus = (status: AgentStatus): AgentStatus =>
   status === "suspended" ? "waiting_approval" : status;
 
-// normalizeAgentRunState validates and returns a fresh JSON-compatible deep
-// copy, so a second JSON round trip would only repeat the same work.
-export const cloneState = (state: AgentRunState): AgentRunState => normalizeAgentRunState(state);
-
 export const countToolCallsInSteps = (steps: AgentStep[]): number =>
   steps.reduce((total, step) => total + countToolCalls(step.response?.messages ?? []), 0);
 
@@ -191,34 +173,6 @@ export const countToolErrors = (toolResults: ToolExecutionResult[]): number =>
   toolResults.filter((result) => result.isError).length;
 
 export const approvalsFromEvents = (messages: ModelMessage[]): AgentApprovalRequest[] => getAgentApprovalRequests(messages);
-
-const toAgentRunError = (error: unknown): AgentRunError => {
-  if (isUnknownToolExecution(error)) {
-    return { message: error.message, effectsPossible: true, retryable: false, diagnosticCode: "INDETERMINATE_TOOL_EXECUTION" };
-  }
-  if (error instanceof ToolNotRegisteredError) {
-    return { message: error.message, diagnosticCode: error.code };
-  }
-  if (error instanceof ProviderToolCallError) {
-    return {
-      message: error.message,
-      diagnosticCode: error.diagnosticCode,
-      category: error.category,
-      provider: error.provider,
-      ...(error.transport ? { transport: error.transport } : {}),
-      reason: error.reason,
-      retryable: error.retryable,
-      effectsPossible: error.effectsPossible,
-      ...(error.confirmedUsage ? { confirmedUsage: { ...error.confirmedUsage } } : {}),
-      usageComplete: error.usageComplete,
-      ...(error.providerRequestCount !== undefined ? { providerRequestCount: error.providerRequestCount } : {})
-    };
-  }
-
-  return {
-    message: error instanceof Error ? error.message : String(error)
-  };
-};
 
 export const createFailedState = (state: AgentRunState, error: unknown): AgentRunState => ({
   ...state,

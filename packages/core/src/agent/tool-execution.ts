@@ -1,4 +1,3 @@
-import { hasExternalEffects, isUnknownToolExecution, unknownToolExecution } from "../tool-execution-outcome.js";
 import {
   createHash
 } from "node:crypto";
@@ -14,36 +13,21 @@ import {
   serializeJsonValue
 } from "../messages.js";
 import {
-  completeJournalExecution,
-  interpretJournalClaim,
-  journalIndeterminateError,
-  loadCompletedJournalExecution
+  canonicalJson,
+  executeAgentTool,
+  hasToolJournal
 } from "./journal.js";
 import type {
   AgentDefinition,
   AgentExecutionEnvironment,
   AgentExecutionEnvironmentSession,
   AgentRunState,
-  AgentToolCallJournalEntry,
   JsonValue,
   LanguageModel,
   ToolDefinition,
   ToolExecutionContext,
   ToolInputGuardrail
 } from "../types.js";
-
-const canonicalJson = (value: JsonValue): string => {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(canonicalJson).join(",")}]`;
-  }
-  return `{${Object.keys(value)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key]!)}`)
-    .join(",")}}`;
-};
 
 export const durableToolCallId = (
   runId: string,
@@ -126,7 +110,7 @@ export const wrapToolWithJournal = <TModel extends LanguageModel>(
   tool: ToolDefinition
 ): ToolDefinition => {
   const store = agent.store;
-  if (!store?.claimToolExecution || !store.loadToolExecution || !store.completeToolExecution) {
+  if (!hasToolJournal(store)) {
     return tool;
   }
 
@@ -142,69 +126,27 @@ export const wrapToolWithJournal = <TModel extends LanguageModel>(
       const step = context.step;
       const toolCallId = durableToolCallId(state.runId, step, context.toolCall.id, tool.name, serializedInput);
       const idempotencyKey = `${state.runId}:${toolCallId}`;
-      const now = Date.now();
-      const candidate = {
-        runId: state.runId,
-        scope: state.scope,
-        toolCallId,
-        providerToolCallId: context.toolCall.id,
-        toolName: tool.name,
-        status: "pending",
-        idempotencyKey,
-        revision: 0,
-        input: serializedInput,
-        updatedAt: now
-      } satisfies AgentToolCallJournalEntry;
-      const decision = interpretJournalClaim(await store.claimToolExecution!(candidate));
-
-      if (decision.kind === "completed") {
-        return decision.entry.output ?? null;
-      }
-      if (decision.kind === "failed") {
-        throw new Error(decision.entry.error?.message ?? `Tool "${tool.name}" previously failed.`);
-      }
-      if (decision.kind === "indeterminate") {
-        throw journalIndeterminateError(tool.name, decision.entry.idempotencyKey);
-      }
-      const claim = { claimed: true as const, entry: decision.entry };
-
-      const externalEffects = hasExternalEffects(tool);
-      let returned = false;
-      let committing = false;
-      try {
-        const rawOutput = await tool.execute(input, {
+      return executeAgentTool({
+        tool,
+        abortSignal: context.abortSignal,
+        journal: {
+          store,
+          entry: {
+            runId: state.runId,
+            scope: state.scope,
+            toolCallId,
+            providerToolCallId: context.toolCall.id,
+            toolName: tool.name,
+            idempotencyKey,
+            input: serializedInput
+          }
+        },
+        execute: () => tool.execute(input, {
           ...context,
           runId: state.runId,
           idempotencyKey
-        });
-        returned = true;
-        // Tools without a result persist `null`, the same value a replay returns.
-        const output = rawOutput === undefined ? null : serializeJsonValue(rawOutput);
-        if (externalEffects && context.abortSignal?.aborted) {
-          throw unknownToolExecution(context.abortSignal.reason);
-        }
-        committing = true;
-        await completeJournalExecution(store, claim.entry, { status: "completed", output });
-        return output;
-      } catch (error) {
-        // Keep the claimed row running; only authenticated reconciliation can resolve it.
-        if (isUnknownToolExecution(error)) throw error;
-        // The tool already ran, so its effect must not be recorded as a failure.
-        if (returned) {
-          const persisted = committing ? await loadCompletedJournalExecution(store, claim.entry) : undefined;
-          // Only the acknowledgement was lost; answer as a replay of this entry would.
-          if (persisted && !(externalEffects && context.abortSignal?.aborted)) return persisted.output ?? null;
-          throw unknownToolExecution(error);
-        }
-        if (externalEffects && context.abortSignal?.aborted) throw unknownToolExecution(error);
-        const normalizedError = error instanceof Error ? error : new Error(String(error));
-        try {
-          await completeJournalExecution(store, claim.entry, { status: "failed", error: { message: normalizedError.message } });
-        } catch {
-          // The original error is more useful; a running journal row blocks unsafe replay.
-        }
-        throw normalizedError;
-      }
+        })
+      });
     }
   };
 };

@@ -232,6 +232,10 @@ export interface PostgresClientLike {
 }
 
 export interface PostgresAgentRunStoreOptions {
+  /** Store history incrementally in a `<tableName>_history` table, written atomically
+   * with the checkpoint in one statement. load() still returns a complete state.
+   * checkpointBytes measures the same projection as the SQLite store, including messages. */
+  history?: "incremental";
   client: PostgresClientLike;
   tableName?: string;
   scope?: AgentStoreScope;

@@ -103,11 +103,11 @@ Compatibility notes:
 | Bedrock | 2.2.0 | Passed | Passed | Not run | Not run | Not run |
 | Ollama | 0.7.0 | Passed | Passed | Not run | Not run | Not run |
 
-- [Node 24 conformance report](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630356111/artifacts/17367697210) from [CI](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630356111) covers offline `generateText` checks and local package imports. Both Bedrock routes passed. The 15 route rows cover 14 packages. MiniMax has [separate adapter tests](../../packages/minimax/tests/minimax.test.ts) and no individual import result in that report.
+- [Node 24 conformance report](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630356111/artifacts/17367697210) from [CI](https://github.com/Zhivex/zhivex-ai-sdk/actions/runs/50630356111) covers offline `generateText` checks and local package imports. Both Bedrock routes passed. The 15 route rows cover 14 packages. MiniMax had [separate adapter tests](../../packages/minimax/tests/minimax.test.ts) and no individual import result in that report. It has a common route now.
 - Both live agent columns cover approval, PostgreSQL reconnection, resume and a single journaled tool execution. The source column also covers streaming. The installed consumer used locally packed tarballs. Public npm downloads and realtime sessions require separate checks.
 - **Not run** means the selected scope did not test that case. A skipped check, missing evidence or an expired observation cannot establish a current pass.
 
-**Expiry on 2026-12-27 (UTC)** — durable agents at 12:48:26.305, standalone text at 13:20:38.795, offline route checks at 13:21:53.188 and package imports at 13:22:47.480. After expiry, read these results as historical. Recheck the affected scope for any other commit, model or endpoint.
+**Expiry on 2026-12-27 (UTC)** — durable agents at 12:48:26.305, standalone text at 13:20:38.795, offline route checks at 13:21:53.188 and package imports at 13:22:47.480. After expiry, read these results as historical. Recheck the affected scope for any other commit, model or endpoint. Each live result applies only to the adapter version in its row. Run `bun run provider:evidence` to compare recorded results with the current versions, as described in [Evidence bound to adapter versions](../maintainers/PROVIDER_SMOKE.md#evidence-bound-to-adapter-versions).
 
 ## Switching Providers
 

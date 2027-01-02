@@ -1,3 +1,4 @@
+import { assertRevision, decodePageCursor, holdsLease, keysetPage, nextRevision, normalizePageLimit } from "../persistence-primitives.js";
 import { canonicalStoreKey } from "../store-key.js";
 import { normalizeAgentRunState } from "../agent-state.js";
 import { ConflictError, ValidationError } from "../errors.js";
@@ -89,14 +90,6 @@ export const resolveScope = (configured: AgentStoreScope | undefined, operation:
 
 const identifierPattern = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-const normalizeLimit = (value: number | undefined, fallback = 50): number => {
-  if (value === undefined) return fallback;
-  if (!Number.isSafeInteger(value) || value < 1 || value > 1_000) {
-    throw new ValidationError('The "limit" option must be an integer between 1 and 1000.');
-  }
-  return value;
-};
-
 export const validateLeaseOptions = (options: AgentRunLeaseOptions): void => {
   if (!options.ownerId.trim()) throw new ValidationError('The lease "ownerId" must not be empty.');
   if (!Number.isSafeInteger(options.ttlMs) || options.ttlMs < 1 || options.ttlMs > 86_400_000) {
@@ -110,22 +103,17 @@ export const validateLeaseOptions = (options: AgentRunLeaseOptions): void => {
 const encodeCursor = (state: AgentRunState): string =>
   Buffer.from(JSON.stringify([state.updatedAt ?? state.startedAt ?? 0, state.runId, scopedKey(state.scope, state.runId)]), "utf8").toString("base64url");
 
-const decodeCursor = (cursor: string | undefined): readonly [number, string, string?] | undefined => {
-  if (!cursor) return undefined;
-  try {
-    const value = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as unknown;
-    if (!Array.isArray(value) || (value.length !== 2 && value.length !== 3) || typeof value[0] !== "number" || !Number.isFinite(value[0]) || typeof value[1] !== "string" || (value.length === 3 && typeof value[2] !== "string")) {
-      throw new Error("invalid");
-    }
-    return [value[0], value[1], value[2]];
-  } catch {
-    throw new ValidationError('The "cursor" option is invalid.');
+const decodeCursor = (cursor: string | undefined) => decodePageCursor<readonly [number, string, string?]>(cursor, (encoded) => {
+  const value = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as unknown;
+  if (!Array.isArray(value) || (value.length !== 2 && value.length !== 3) || typeof value[0] !== "number" || !Number.isFinite(value[0]) || typeof value[1] !== "string" || (value.length === 3 && typeof value[2] !== "string")) {
+    return undefined;
   }
-};
+  return [value[0], value[1], value[2]];
+});
 
 /** Shared validation for stores that push pagination down to their database. */
 export const parseAgentRunListOptions = (options: AgentRunListOptions = {}) => ({
-  limit: normalizeLimit(options.limit),
+  limit: normalizePageLimit(options.limit),
   cursor: decodeCursor(options.cursor)
 });
 
@@ -153,24 +141,18 @@ export const listStates = (states: Iterable<AgentRunState>, options: AgentRunLis
       // Legacy cursors have no scope boundary; retain their original semantics.
       return cursor[2] !== undefined && scopedKey(state.scope, state.runId) < cursor[2];
     });
-  const page = filtered.slice(0, limit);
-  return {
-    items: page.map(hydrate),
-    ...(filtered.length > limit && page.at(-1) ? { nextCursor: encodeCursor(page.at(-1)!) } : {})
-  };
+  return keysetPage(filtered, limit, encodeCursor, (state) => hydrate(state));
 };
 
 export const assertJournalRevision = (
   current: AgentToolCallJournalEntry | undefined,
   expectedRevision: number | undefined
 ) => {
-  if (expectedRevision !== undefined && (!current || current.revision !== expectedRevision)) {
-    throw new ConflictError("Agent tool-call journal revision conflict.");
-  }
+  assertRevision(current, expectedRevision, "Agent tool-call journal", true);
 };
 
 export const assertLeaseOwner = (lease: AgentRunLease | undefined, ownerId: string | undefined) => {
-  if (ownerId !== undefined && (!lease || lease.ownerId !== ownerId || lease.expiresAt <= Date.now())) {
+  if (ownerId !== undefined && !holdsLease(lease, ownerId, Date.now())) {
     throw new ConflictError("Reconciliation lost execution ownership.");
   }
 };
@@ -197,7 +179,7 @@ export const nextJournalEntry = (
   }
   return cloneJournalEntry({
     ...entry,
-    revision: options?.expectedRevision === undefined ? entry.revision : options.expectedRevision + 1
+    revision: options?.expectedRevision === undefined ? entry.revision : nextRevision(options.expectedRevision)
   });
 };
 
@@ -232,16 +214,14 @@ export const assertExpectedRevision = (
   current: AgentRunState | undefined,
   expectedRevision: number | undefined
 ) => {
-  if (expectedRevision !== undefined && (current?.revision ?? 0) !== expectedRevision) {
-    throw new ConflictError("AgentRunState revision conflict.");
-  }
+  assertRevision(current, expectedRevision, "AgentRunState");
 };
 
 export const nextStoredState = (state: AgentRunState, options?: AgentRunSaveOptions): AgentRunState => {
   const normalized = normalizeAgentRunState(state);
   return options?.expectedRevision === undefined
     ? normalized
-    : { ...normalized, revision: options.expectedRevision + 1 };
+    : { ...normalized, revision: nextRevision(options.expectedRevision) };
 };
 
 /** Every built-in run store implements the full coordination contract. */

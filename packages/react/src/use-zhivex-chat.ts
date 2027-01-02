@@ -18,6 +18,7 @@ import {
 } from "./reducer.js";
 import { validateChatInputParts } from "./input-capabilities.js";
 import { selectPendingApproval } from "./approval.js";
+import { isClosedApprovalError } from "./server-errors.js";
 import { ChatTransportError, createFetchChatTransport } from "./transport.js";
 import { ChatBusyError } from "./types.js";
 import type {
@@ -390,7 +391,11 @@ export const useZhivexChat = (
           error instanceof Error ? error : new Error(String(error));
         flushPending();
         controller.abort(normalized);
-        commit({ type: "request-error", error: normalized });
+        commit({
+          type: "request-error",
+          error: normalized,
+          ...(request.approvals?.length && isClosedApprovalError(normalized) ? { closedApprovals: request.approvals } : {})
+        });
         callbackRef.current.onError?.(normalized);
         return { status: "error", error: normalized };
       } finally {

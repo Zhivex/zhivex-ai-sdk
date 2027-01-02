@@ -185,6 +185,66 @@ When a provider or model does not support the requested `reasoning` field, the S
 
 For Qwen, Kimi, DeepSeek, and Z.ai, the SDK also preserves provider reasoning state across multi-step loops by storing `reasoning_content` inside assistant `provider-data` parts and replaying it on subsequent requests when needed.
 
+Gemini and Vertex `generateContent` models keep parts marked `thought: true` out of `text` and media. With `reasoning: { includeThoughts: true }` on Gemini 2.5 text models and Gemini 3 or later, `generateText()` and `streamText()` return text thoughts as `provider-data` of type `reasoning_summary`. Unrequested thoughts, intermediate thought images, and thoughts in grounded and media results are dropped. The summaries are for display and are not sent back to the model on later turns. `gemini-4-neon` and `gemini-helium` follow the same rules.
+
+### Reading and hiding reasoning
+
+In 1.x each adapter stores reasoning in its own `provider-data` shape. The experimental helpers in `@zhivex-ai/sdk/experimental` and `@zhivex-ai/core/experimental` give one read-only view of those shapes without changing stored messages.
+
+```ts
+import { createReasoningReader, getReasoning, getReasoningText, redactReasoning } from "@zhivex-ai/sdk/experimental";
+
+console.log(getReasoningText(result.messages));
+for (const block of getReasoning(result.messages.at(-1))) {
+  console.log(block.provider, block.kind, block.text);
+}
+
+const reader = createReasoningReader();
+for await (const event of stream.eventStream) {
+  const reasoning = reader.read(event); // Pass every event so step boundaries are seen.
+  if (reasoning?.text) process.stdout.write(reasoning.text);
+}
+
+const visible = redactReasoning(result);
+const masked = redactReasoning(stream, { reasoning: "redact", policy });
+```
+
+- `getReasoning(message)` returns blocks with `provider`, `text`, `kind` (`"text"`, `"summary"`, or `"redacted"`), an optional `id`, and `partIndex`. Streamed fragments are merged, and reasoning that a provider repeats in the same step is counted once.
+- `getReasoningText()` accepts one message or a list. `readReasoning()` reads a single part or event.
+- Signatures and encrypted content are never returned. Opaque blocks have `kind: "redacted"` and empty text.
+- Recognized shapes cover Chat Completions `reasoning_content`, Anthropic and Ollama thinking, Bedrock reasoning, Responses reasoning items, Vertex inline thinking, and Gemini and Vertex `generateContent` and interaction thoughts.
+
+`redactReasoning()` is an optional reasoning channel applied after generation. It accepts messages, `generateText()`, `streamText()`, and agent results, agent state, and event or UI chunk streams. Pass `eventStream` for Runner streams.
+
+| `reasoning` | Effect |
+| --- | --- |
+| `true` or `"hide"` (default) | Removes reasoning, including nested copies and reasoning log probabilities. |
+| `"redact"` | Replaces readable reasoning with a `reasoning_content` part masked by `policy`, which defaults to the credential policy. Streams hold each block until it ends so split matches are masked. |
+| `false` | Returns the input unchanged. |
+
+Both active modes drop `rawResponse`. The input is not modified. Keep the original history on the server when a provider needs signed reasoning on later turns.
+
+To apply the same channel during generation, set the experimental `reasoning` field of the `redaction` option. It is off by default and accepts `"hide"`, `"redact"`, or `false`. `"redact"` uses the policy of that `redaction` option. The other channels keep their usual defaults.
+
+```ts
+const result = await generateText({
+  model,
+  prompt,
+  tools,
+  maxSteps: 4,
+  redaction: { policy, reasoning: "hide" }
+});
+```
+
+- The channel works wherever `redaction` is accepted, including `generateText()`, `streamText()`, object generation, agents, the Runner, and the gateway.
+- Only returned results and stream events are cleaned. The provider receives the original reasoning on every step of the tool loop. A later `generateText()` call that reuses the returned `messages` no longer has it.
+- Lifecycle hooks such as `onModelStep` and `prepareStep`, tool execution context, guardrails, compaction, and telemetry see the original reasoning.
+- Agents keep the original reasoning in their store and in Runner sessions. The returned `state`, including `state` inside `agent-run-finish`, is a cleaned copy. Resuming with that copy restores reasoning from the store when the revision and history still match. Without a store, resume continues without reasoning. Do not save the cleaned copy back to a store or session service.
+- `streamLiveAgent()` has no `redaction` option, so this channel does not apply to live agents.
+- The channel of the top-level run decides what a subagent's returned state shows. A channel set only on a subagent has no effect on the parent's output.
+
+Limits: caller-supplied `providerOptions` and application metadata are left as they are. For untrusted clients, `projection: "public"` on the UI helpers removes all provider data, including reasoning; see [server-side chat](../SERVER_CHAT.md#public-projection).
+
 ## HTTP Responses and UI Streams
 
 The SDK can convert streaming results into Web `Response` objects for server frameworks and edge runtimes.
@@ -304,3 +364,29 @@ When `redaction` is enabled and leaves a step's text unchanged, `streamText().co
 
 `instanceof` checks against core error classes also recognize errors created by another installed copy of `@zhivex-ai/core`, for example when a package manager nests a second version under an adapter. Each core class carries a stable brand, and subclass relationships are preserved: a `ToolNotRegisteredError` from either copy is a `ValidationError`. Errors from older copies without the brand are recognized by `name` and their distinctive fields; classes without such fields, such as `ValidationError` and `ConflictError`, must also extend a `ZhivexAIError`. Subclasses defined outside core match their core ancestors across copies and keep exact `instanceof` identity for themselves. An older copy that performs the check itself still recognizes only its own errors.
 
+
+## Finish events and truncated streams
+
+`streamText()` emits one `finish` event for each model response and a final `finish` for the whole call, so a two-step tool loop produces three. The `scope` field tells them apart. `scope: "step"` carries that step's finish reason and usage. `scope: "operation"` is the last event of a successful call and carries the aggregated usage. Events emitted directly by an adapter have no `scope`.
+
+```ts
+for await (const event of result.eventStream) {
+  if (event.type === "finish" && event.scope === "operation") {
+    console.log(event.finishReason, event.usage);
+  }
+}
+```
+
+Agent and gateway streams carry the same field. `streamObject()` forwards the same events and emits `object-complete` after the operation `finish`. UI chunks from `toUIMessageStream()` do not include `scope`.
+
+By default, a model stream that ends without a `finish` event is reported as `finishReason: "stop"`. Set `missingFinishMode: "error"` on `streamText()` or `streamObject()` to treat it as truncated:
+
+```ts
+const result = streamText({ model, prompt, missingFinishMode: "error" });
+```
+
+The call then fails with a `ParseError` through `eventStream` and `collect()`. Tool calls from the truncated step do not run and `onModelStep` is not called for it. If `abortSignal` was aborted, the call rejects with the abort reason. `generateText()` ignores this option, and agent runs and gateway requests do not expose it. The check relies on the adapter omitting `finish` when its response is cut short.
+
+Several built-in adapters already reject a truncated stream in either mode. These include Azure OpenAI, OpenRouter, MiniMax, Kimi, Z.ai, Bedrock, the Responses route of Qwen, the Gemini route of Vertex, and the Chat Completions routes of OpenAI and xAI. Their own error reaches the caller unchanged, so a truncated stream can also surface as `ConfigurationError`, `ProviderToolCallError`, `ValidationError`, or `ProviderHTTPError`.
+
+The Gemini adapter does not emit `finish` when a prompt is blocked (`promptFeedback.blockReason` with no candidates). With `missingFinishMode: "error"`, that response fails with `ParseError` as if it were truncated. `generateText()` returns the same response without a `finishReason`.

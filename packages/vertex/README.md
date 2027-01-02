@@ -320,6 +320,16 @@ streaming identity and the complete call/result replay; live validation is pendi
 
 See the [Google Cloud model card](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-8-flash).
 
+## Thought summaries
+
+`generateContent` parts marked `thought: true` are never returned as ordinary text or media.
+
+Set `reasoning: { includeThoughts: true }` to request thought summaries. The adapter forwards the flag for Gemini 2.5 text models and for Gemini 3 and later. `generate()` and `stream()` then return each text thought as `{ type: "provider-data", provider: "vertex", data: { type: "reasoning_summary", reasoningContent } }`, which `getReasoningText()` from `@zhivex-ai/sdk/experimental` reads. The flag `providerOptions.generation_config.thinking_config.include_thoughts` also counts as a request unless `reasoning.includeThoughts` is set. Thoughts that a model returns unasked, as some image models do, are dropped.
+
+These summaries are for display. The adapter omits them, including masked copies, when it replays history, and skips assistant turns left without parts. Thought signatures on tool calls are kept. The Claude, partner chat, and Grok Responses routes also omit these summaries.
+
+Intermediate thought images are always dropped. Grounded generation, image and music generation, speech, and transcription drop every thought part. Live sessions report text thoughts as `realtime-provider-data` with `data: { thought }` and drop thought media.
+
 ## Native Vertex resources
 
 ### Arbitrary HTTP predictions on deployed endpoints
@@ -925,6 +935,8 @@ normalized to `realtime-tool-call` events. Send results with `sendToolResult()`
 using the received call ID. `generation-complete` can precede a tool follow-up;
 a tool-only turn may also complete without audio. When collecting a spoken tool
 response, wait for the subsequent `turn-complete` with audio after the tool result.
+
+Text thoughts arrive as `realtime-provider-data` events with `data: { thought }`, the same shape Gemini Live uses. Thought media is dropped.
 
 ## Grounded generation
 

@@ -1,4 +1,5 @@
-import { ConflictError, ValidationError } from "../errors.js";
+import { assertRevision } from "../persistence-primitives.js";
+import { ValidationError } from "../errors.js";
 import { canonicalStoreKey } from "../store-key.js";
 import type { PostgresClientLike, SqliteDatabaseLike } from "../types.js";
 import {
@@ -113,9 +114,7 @@ export const assertExpectedRevision = (
   current: { revision: number } | undefined,
   expectedRevision: number | undefined
 ) => {
-  if (expectedRevision !== undefined && (current?.revision ?? 0) !== expectedRevision) {
-    throw new ConflictError("WorkflowStateRecord revision conflict.");
-  }
+  assertRevision(current, expectedRevision, "WorkflowStateRecord");
 };
 
 export const cloneRecord = (record: WorkflowStateRecord): WorkflowStateRecord => cloneJson(normalizeWorkflowStateRecord(record));

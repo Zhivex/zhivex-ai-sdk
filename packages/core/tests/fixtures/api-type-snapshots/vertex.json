@@ -5,7 +5,7 @@
   "chat.d.ts": "c5933275593688a06018d80a152d8de51a378537bca274336c7c3a09fd574ca9",
   "embeddings.d.ts": "9eac5934cdefdf8915b19230b0f3b6d689847b5871c4c5088778c416311bfc2d",
   "endpoints.d.ts": "941b9e6bd56cc899398d583bfc903b859fbfb9e32967251caae6560765f66d21",
-  "generate-content-stream.d.ts": "23f9d95139f42d6aa0074e59bdc88bca107f610d91e0b2e922e920951b2e0e2f",
+  "generate-content-stream.d.ts": "c3c9a42f6604593d265459797351a419c7bff560095e025ec79a5e7e54531559",
   "grpc.d.ts": "6e264526df4fd9ed1db9638a120f3a386d6894c6fcd22224613a3c061918b111",
   "http-retry.d.ts": "013d6b05fe2db6b7629505abb624cb554c9b3da28a9d7a24fa837a70843c5d22",
   "index.d.ts": "d335b8e0f5e9d9dba65aed9c2829ed5d6e59487a6484373027517b232b2f2503",
@@ -15,6 +15,7 @@
   "responses.d.ts": "049cb7fdf6e65ea657bd4101488cd6241abb33df08f885e84e066f7086ca1e8a",
   "specialized.d.ts": "0bc6b67da9247b9c8ba449e18801b9e301fea65838efecc04e69acc57a81cf12",
   "tensors.d.ts": "4980d9a36f2a11d7f2f293f5586c61e661f0f993a2613cde352e4b576f624179",
+  "thoughts.d.ts": "de5ac24ceb9e7f3d2d71b3d14788ad829b9c4fd1d87fad3805a7906e8e3ebaba",
   "token-counting.d.ts": "6f91e579e75d0042ce8a98cee9de4c7e0d805708373a05143e703973f1389eea",
   "transcription.d.ts": "71a5c404fabd4b6d41382f82a2c6593b6f9bf0fda65459d83f58e706f2509221",
   "virtual-try-on.d.ts": "935da2c7af47c5f8aae40b251369fb1609fe6b6aacd7b71aaaeb2b0ab7db7249"

@@ -1,18 +1,9 @@
-import { createHash } from "node:crypto";
 import { ValidationError } from "../errors.js";
 import type { AgentRunState, SqliteDatabaseLike, SqliteStatementLike } from "../types.js";
-
-const fields = ["steps", "toolResults", "compactions"] as const;
-type Field = typeof fields[number];
-type Checkpoint = AgentRunState & { checkpointHistory?: { version: 1; hasCompactions: boolean; counts: Record<Field, number> } };
-
-/** Storage projection only. The public state contract remains fully hydrated. */
-export const historyCheckpoint = (state: AgentRunState): Checkpoint => ({
-  ...state, steps: [], toolResults: [], compactions: [],
-  checkpointHistory: { version: 1, hasCompactions: state.compactions !== undefined, counts: {
-    steps: state.steps.length, toolResults: state.toolResults.length, compactions: state.compactions?.length ?? 0
-  } }
-});
+import {
+  assertHistoryCount, assertHistoryPage, extractHistoryText, historyCheckpoint, historyDigest as digest,
+  historyFields as fields, restoreHistoryText, type EncodedHistoryEntry, type HistoryCheckpoint as Checkpoint, type HistoryField as Field
+} from "./history.js";
 
 /** All writes run inside the run store's CAS transaction. Content is scoped to
  * the run; deleting a run deletes its history and artifacts together. */
@@ -39,52 +30,25 @@ export const sqliteHistory = (db: SqliteDatabaseLike, table: string) => {
   const deleteHistory = prepare(`DELETE FROM ${table}_history WHERE run_key=?`);
   const deleteBlobs = prepare(`DELETE FROM ${table}_blobs WHERE run_key=?`);
   if (!read.all) throw new ValidationError("SQLite incremental history requires statement.all().");
-  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
-  // Paths are stored separately, so tool data cannot impersonate a reference.
-  const encode = (key: string, entry: unknown, blobs: Map<string, string>) => {
-    const refs: { path: string[]; digest: string }[] = [];
-    const visit = (value: unknown, path: string[]): unknown => {
-      if (typeof value === "string" && value.length > 16_384) {
-        let hash = blobs.get(value);
-        if (!hash) {
-          const serialized = JSON.stringify(value);
-          hash = digest(serialized);
-          putBlob.run([key, hash, serialized]);
-          blobs.set(value, hash);
-        }
-        refs.push({ path, digest: hash });
-        return null;
+  const encode = (key: string, entry: unknown, blobs: Map<string, string>) =>
+    JSON.stringify(extractHistoryText(entry, 16_384, (value) => {
+      let hash = blobs.get(value);
+      if (!hash) {
+        const serialized = JSON.stringify(value);
+        hash = digest(serialized);
+        putBlob.run([key, hash, serialized]);
+        blobs.set(value, hash);
       }
-      if (Array.isArray(value)) return value.map((item, i) => visit(item, [...path, String(i)]));
-      if (value && typeof value === "object") return Object.fromEntries(
-        Object.entries(value).map(([name, item]) => [name, visit(item, [...path, name])])
-      );
-      return value;
-    };
-    return JSON.stringify({ value: visit(entry, []), refs });
-  };
-  const decode = (key: string, serialized: string) => {
-    const entry = JSON.parse(serialized) as { value: any; refs: { path: string[]; digest: string }[] };
-    for (const ref of entry.refs) {
-      const serialized = getBlob.get([key, ref.digest])?.content;
-      if (typeof serialized !== "string" || digest(serialized) !== ref.digest) throw new ValidationError("Agent history artifact is missing or corrupt.");
-      const content: unknown = JSON.parse(serialized);
-      if (typeof content !== "string") throw new ValidationError("Invalid agent history artifact.");
-      if (!ref.path.length) { entry.value = content; continue; }
-      let target = entry.value;
-      for (const name of ref.path.slice(0, -1)) {
-        if (!target || !Object.hasOwn(target, name)) throw new ValidationError("Invalid agent history artifact path.");
-        target = target[name];
-      }
-      const name = ref.path.at(-1)!;
-      if (!target || !Object.hasOwn(target, name) || target[name] !== null) throw new ValidationError("Invalid agent history artifact path.");
-      Object.defineProperty(target, name, { value: content, enumerable: true, configurable: true, writable: true });
-    }
-    return entry.value;
-  };
+      return hash;
+    }));
+  const decode = (key: string, serialized: string) =>
+    restoreHistoryText(JSON.parse(serialized) as EncodedHistoryEntry, (hash) => {
+      const serialized = getBlob.get([key, hash])?.content;
+      if (typeof serialized !== "string" || digest(serialized) !== hash) throw new ValidationError("Agent history artifact is missing or corrupt.");
+      return JSON.parse(serialized);
+    });
   const page = (key: string, field: Field, offset: number, limit: number) => {
-    if (!fields.includes(field) || !Number.isSafeInteger(offset) || offset < 0 ||
-        !Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new ValidationError("Invalid agent history page.");
+    assertHistoryPage(field, offset, limit);
     return read.all!([key, field, offset, limit]).map(row => ({
       ordinal: row.ordinal as number, value: decode(key, row.entry_json as string)
     }));
@@ -110,8 +74,7 @@ export const sqliteHistory = (db: SqliteDatabaseLike, table: string) => {
       const result = { ...state };
       delete result.checkpointHistory;
       for (const field of fields) {
-        const count = marker.counts[field];
-        if (!Number.isSafeInteger(count) || count < 0) throw new ValidationError("Invalid agent history count.");
+        const count = assertHistoryCount(marker.counts[field]);
         const entries: any[] = [];
         while (entries.length < count) {
           const rows = page(key, field, entries.length, Math.min(1000, count - entries.length));

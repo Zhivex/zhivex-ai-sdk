@@ -1,4 +1,5 @@
-import { ConflictError, ValidationError } from "../errors.js";
+import { assertRevision } from "../persistence-primitives.js";
+import { ValidationError } from "../errors.js";
 import { canonicalStoreKey } from "../store-key.js";
 import type {
   AgentApprovalRequest,
@@ -196,9 +197,7 @@ export const assertExpectedRevision = (
   expectedRevision: number | undefined,
   resource: string
 ) => {
-  if (expectedRevision !== undefined && (current?.revision ?? 0) !== expectedRevision) {
-    throw new ConflictError(`${resource} revision conflict.`);
-  }
+  assertRevision(current, expectedRevision, resource);
 };
 
 export const cloneSession = (session: AgentSession): AgentSession => cloneJson(normalizeAgentSession(session));

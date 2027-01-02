@@ -505,6 +505,12 @@ const normalizeOllamaError = (error: unknown) => {
   return error instanceof Error ? error : new Error(message);
 };
 
+// Ollama reports a normal stop for tool calls. Keep truncation and filtering reasons intact.
+const toolAwareFinishReason = (reason: string | undefined, hasToolCalls: boolean) => {
+  const normalized = normalizeFinishReason(reason);
+  return hasToolCalls && normalized === "stop" ? "tool-calls" as const : normalized;
+};
+
 class OllamaLanguageModel implements LanguageModel<OllamaLanguageModelOptions> {
   readonly provider = "ollama";
   readonly capabilities: ModelCapabilities;
@@ -583,7 +589,7 @@ class OllamaLanguageModel implements LanguageModel<OllamaLanguageModelOptions> {
       return {
         messages: [assistantMessage],
         text,
-        finishReason: normalizeFinishReason(json.done_reason),
+        finishReason: toolAwareFinishReason(json.done_reason, assistantMessage.parts.some((part) => part.type === "tool-call")),
         providerFinishReason: json.done_reason,
         usage: {
           inputTokens: json.prompt_eval_count,
@@ -610,6 +616,7 @@ class OllamaLanguageModel implements LanguageModel<OllamaLanguageModelOptions> {
       );
 
       return (async function* () {
+        let hasToolCalls = false;
         for await (const json of parseJsonLines(response)) {
             const assistantMessage = parseAssistantMessage(json.message);
 
@@ -622,6 +629,7 @@ class OllamaLanguageModel implements LanguageModel<OllamaLanguageModelOptions> {
               }
 
               if (part.type === "tool-call") {
+                hasToolCalls = true;
                 yield {
                   type: "tool-call",
                   toolCall: part.toolCall
@@ -640,7 +648,7 @@ class OllamaLanguageModel implements LanguageModel<OllamaLanguageModelOptions> {
             if (json.done) {
               yield {
                 type: "finish",
-                finishReason: normalizeFinishReason(json.done_reason),
+                finishReason: toolAwareFinishReason(json.done_reason, hasToolCalls),
                 providerFinishReason: json.done_reason,
                 usage: {
                   inputTokens: json.prompt_eval_count,

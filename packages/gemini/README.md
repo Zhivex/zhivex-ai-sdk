@@ -241,6 +241,16 @@ Repository and full documentation:
 
 - <https://github.com/Zhivex/zhivex-ai-sdk>
 
+## Thought summaries
+
+`generateContent` parts marked `thought: true` are never returned as ordinary text or media.
+
+Set `reasoning: { includeThoughts: true }` to request thought summaries. The adapter forwards the flag for Gemini 2.5 text models and for Gemini 3 and later. `generate()` and `stream()` then return each text thought as `{ type: "provider-data", provider: "gemini", data: { type: "reasoning_summary", reasoningContent } }`, which `getReasoningText()` from `@zhivex-ai/sdk/experimental` reads. The flag `providerOptions.generation_config.thinking_config.include_thoughts` also counts as a request unless `reasoning.includeThoughts` is set. Thoughts that a model returns unasked, as some image models do, are dropped.
+
+These summaries are for display. The adapter omits them, including masked copies, when it replays history, and skips assistant turns left without parts. Thought signatures on tool calls are kept.
+
+Intermediate thought images are always dropped. Grounded generation, image and music generation, speech, and transcription drop every thought part. Live sessions report text thoughts as `realtime-provider-data` with `data: { thought }` and drop thought media.
+
 ## September model update
 
 `gemini-3.8-flash` follows the current provider-managed sampling rules: temperature, top-p/top-k, candidate count, and penalties are rejected locally, as is assistant prefill. Reasoning supports `low`, `medium`, and `high`; `minimal` is rejected. The SDK catalog includes `lyria-3.5`, usable through `musicGenerationModel("lyria-3.5")` and `generateMusic()` with the existing text/image-to-audio contract.

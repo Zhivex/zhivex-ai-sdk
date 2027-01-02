@@ -153,3 +153,30 @@ copy reduction; their own I/O is not measured here.
 ```bash
 bun run build && node scripts/benchmarks/agent-checkpoint-scaling.mjs
 ```
+
+## Incremental Postgres checkpoints
+
+`createPostgresAgentRunStore({ client, history: "incremental" })` writes only
+the history entries that changed. These results come from one run per mode on
+local PostgreSQL 16, where each step adds a distinct, incompressible 4 KiB tool
+result. Checkpoint traffic covers statements that read or write run state. Total
+traffic also includes leases and the tool journal.
+
+| Steps | Mode | Writes | Checkpoint sent | Checkpoint received | Total sent | Total received | WAL | Stored | Time |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 50 | Snapshot | 101 | 31.30 MiB | 230.22 MiB | 31.57 MiB | 241.08 MiB | 35.37 MiB | 0.82 MiB | 3,327 ms |
+| 50 | Incremental | 101 | 0.47 MiB | 0.40 MiB | 0.73 MiB | 11.26 MiB | 0.93 MiB | 0.28 MiB | 1,142 ms |
+| 100 | Snapshot | 201 | 124.55 MiB | 941.71 MiB | 125.09 MiB | 985.10 MiB | 141.86 MiB | 1.65 MiB | 13,675 ms |
+| 100 | Incremental | 201 | 0.94 MiB | 0.80 MiB | 1.48 MiB | 44.19 MiB | 1.88 MiB | 0.55 MiB | 3,802 ms |
+
+At 50 steps, incremental history sent 98.5% fewer checkpoint bytes and produced
+97.4% less WAL. Stored bytes fall because repeated tool output is kept once.
+Most remaining received traffic comes from the runtime listing the tool journal,
+which this option does not change. The runtime still copies the complete state
+in memory on every step.
+
+```bash
+bun run build
+ZHIVEX_POSTGRES_INTEGRATION_URL=postgres://user:password@127.0.0.1:5432/database \
+  node scripts/benchmarks/agent-postgres-history.mjs 50
+```

@@ -110,6 +110,7 @@ policy in <https://github.com/Zhivex/zhivex-ai-sdk/blob/main/STABILITY.md>.
 - Generation cache keys are hashed and omit unsafe callback/signal identity. In-memory caches isolate entries by model instance unless `createCachedGenerateMiddleware({ scope })` names a shared authentication boundary. `createFileGenerateCache()` requires an explicit stable `scope` (or a fully partitioned custom `getKey`) before middleware reads or writes, preventing cross-tenant reuse and unreachable files across restarts. Never share a scope across credentials, tenants, or upstream base URLs.
 - `createHttpTool()` propagates caller cancellation and idempotency, rejects redirects by default, validates its timeout, and bounds response bodies. Override `maxResponseBytes` or `redirect` only for an application-owned endpoint.
 - `parseChatRequest()` and `createChatHandler()` accept only user content and approval decisions from chat clients. `projection: "public"` on the UI helpers removes provider data, reduces approvals, and replaces errors. See the [server-side chat guide](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/SERVER_CHAT.md).
+- The experimental `getReasoning()` and `redactReasoning()` helpers in `@zhivex-ai/core/experimental` read, hide, or mask reasoning stored in `provider-data`. `redaction: { reasoning: "hide" }` applies the same channel during generation. See [reading and hiding reasoning](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/reference/GENERATION.md#reading-and-hiding-reasoning).
 - `parseUIMessageRequest()` validates the runtime message/part shape and bounds request bytes, message count, and JSONL line size. Its use without `allowedRoles` is deprecated for untrusted input; pass `allowedRoles: ["user"]` to reject other roles and non-user content.
 - The default browser WebSocket connection rejects oversized incoming frames. Set `maxIncomingFrameBytes` only when the provider contract requires a different bound.
 - `assertTrustedEndpoint()` rejects credentials, unsafe schemes, and private, loopback, link-local, or metadata hosts unless a trusted server configuration explicitly opts in. Blocked hosts include IPv4 and IPv6 literals (mapped, compatible, 6to4, NAT64, and Teredo), decimal and dotted aliases, and embedded private-IP DNS names. Because it is synchronous, arbitrary DNS rebinding still requires an application-owned host allowlist plus resolver and egress controls.
@@ -150,6 +151,8 @@ If a journaled tool returns and its output cannot be serialized or saved, the ru
 
 `createMcpToolSet()` throws `IndeterminateToolExecutionError` by default when an MCP call fails with code `INDETERMINATE` or is interrupted after dispatch. `createMcpToolSet()`, `createHttpTool()`, and `createRemoteA2aAgentTool()` accept `externalEffects`.
 
+`streamLiveAgent()` shares these journal and outcome rules and enforces per-tool `isEnabled`, guardrails, and `onError`. When cancellation interrupts such a call, it keeps its usual cancellation behavior and records the possible effects in `state.error` and `state.taskOutcome`.
+
 ### Errors across duplicate core copies
 
 `instanceof` checks against core error classes also recognize errors created by another installed copy of `@zhivex-ai/core`, for example when a package manager nests a second version under an adapter. Each core class carries a stable brand, and subclass relationships are preserved: a `ToolNotRegisteredError` from either copy is a `ValidationError`. Errors from older copies without the brand are recognized by `name` and their distinctive fields; classes without such fields, such as `ValidationError` and `ConflictError`, must also extend a `ZhivexAIError`. Subclasses defined outside core match their core ancestors across copies and keep exact `instanceof` identity for themselves. An older copy that performs the check itself still recognizes only its own errors.
@@ -162,17 +165,21 @@ Adapters can set `capabilities.preserveStreamPartOrder` to keep text, tool calls
 
 `maxSteps` must be a positive safe integer; invalid values throw `ValidationError` before generation. The default remains one step.
 
+`streamText` sets `scope` on `finish` events: `"step"` for each model response and `"operation"` for the final event with aggregated usage. A model stream that ends without `finish` is reported as `"stop"` by default. Set `missingFinishMode: "error"` on `streamText` or `streamObject` to fail with `ParseError` before that step's tools run. Adapters that already reject truncated streams keep raising their own error.
+
 `generateText` and `streamText` check `abortSignal` between steps. Completed tool results still reach `onToolExecutionComplete`, and the call then rejects with the signal's reason before the next model request, even if the model ignores the signal.
 
 Text, object, and agent streams accept `streamBuffer: { maxHistory, maxSubscriberQueue, replayOverflow }`. Defaults retain 4,096 replay events and queue up to 256 events per active subscriber, with `replayOverflow: "error"`. Full replay can therefore reach its limit even with an active reader. For long responses, explicitly select `replayOverflow: "drop-oldest"`: active subscribers keep ordered delivery with backpressure, while readers starting later receive only the retained tail. `collect()` still returns the complete generated result. Retention limits count events, not tokens or bytes.
 
 `textStream` exposes text only. Always await `collect()` after consuming it to detect provider failures; a normally ended text iterator alone does not establish success. `eventStream` exposes error events.
 
-### Incremental SQLite agent history
+### Incremental SQLite and PostgreSQL agent history
 
 `createSqliteAgentRunStore({ db, history: "incremental" })` keeps the active checkpoint separate from `steps`, `toolResults`, and `compactions`. History is stored in scoped per-run rows in the same CAS transaction. Repeated text larger than 16,384 characters is stored once per run in SHA-256-addressed artifact rows. Unchanged historical rows are not rewritten. Deleting a run removes its history and artifacts.
 
-`policy.maxStateBytes` limits the active checkpoint for this store. It still includes messages, pending approvals, metadata, usage and control state; model context compaction remains necessary. Other stores retain the full-state limit. The SQLite database and hydrated in-memory state can grow with history: this option bounds checkpoints, not total RAM or disk usage. Applications should retain their run-retention policy.
+`createPostgresAgentRunStore({ client, history: "incremental" })` offers the same behavior on PostgreSQL. It also stores `messages` as separate rows, writes the checkpoint and changed entries in one SQL statement, and stores repeated text longer than 1,024 characters once per run. See [incremental Postgres history](https://github.com/Zhivex/zhivex-ai-sdk/blob/main/docs/AGENTS.md#incremental-postgres-history).
+
+`policy.maxStateBytes` limits the active checkpoint for these stores. It still includes messages, pending approvals, metadata, usage and control state; model context compaction remains necessary. Other stores retain the full-state limit. The database and hydrated in-memory state can grow with history: this option bounds checkpoints, not total RAM or disk usage. Applications should retain their run-retention policy.
 
 `load()`, list and resume keep returning complete states for compatibility. For bounded inspection use `store.loadHistory(runId, { field: "toolResults", offset: 0, limit: 50 }, scope)` (maximum page size: 1,000). Existing inline rows are migrated on the next save. Read incremental rows with this option enabled; older SDKs cannot read that storage format. Export hydrated states for portable backups rather than copying checkpoint JSON without its history tables.
 

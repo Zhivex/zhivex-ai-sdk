@@ -28,7 +28,8 @@ it("declares the guarantees of every built-in store", () => {
     [createFileAgentRunStore({ directory }), { ...shared, durable: true, coordination: "process", listing: "scan" }],
     [createSqliteAgentRunStore({ db: sqlite }), { ...shared, durable: true, coordination: "host", listing: "indexed" }],
     [createSqliteAgentRunStore({ db: sqlite, history: "incremental" }), { ...shared, durable: true, coordination: "host", listing: "indexed", history: "incremental" }],
-    [createPostgresAgentRunStore({ client: { query: () => ({ rows: [] }) } }), { ...shared, durable: true, coordination: "cluster", listing: "indexed" }]
+    [createPostgresAgentRunStore({ client: { query: () => ({ rows: [] }) } }), { ...shared, durable: true, coordination: "cluster", listing: "indexed" }],
+    [createPostgresAgentRunStore({ client: { query: () => ({ rows: [] }) }, history: "incremental" }), { ...shared, durable: true, coordination: "cluster", listing: "indexed", history: "incremental" }]
   ];
   for (const [store, expected] of cases) {
     expect(store.capabilities).toEqual(expected);

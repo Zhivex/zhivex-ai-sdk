@@ -7,6 +7,7 @@ import {
 import { createGeminiDecisionModel } from "./decision.js";
 import { toBase64 } from "./encoding.js";
 import { normalizeInteractionUsage, normalizeGenerateContentUsage } from "./usage.js";
+import { mapResponseParts, requestsThoughts, thoughtPart } from "./thoughts.js";
 import { systemInstruction, mapMessages, mapNeonContent, toGeminiSchema, mapTools } from "./messages.js";
 import { modelCapabilities, assertCurrentGeminiGenerateInput, assertCurrentGeminiInteractionBody, generationConfig, usesGeminiThinkingLevel } from "./model-profiles.js";
 import { createGeminiSearchUsage } from "./search-usage.js";
@@ -324,6 +325,8 @@ const collectInlineMedia = (
   for (const candidate of candidates) {
     const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
     for (const part of parts) {
+      // Some image models return intermediate thoughts and draft images by default.
+      if (part.thought) continue;
       if (typeof part.text === "string" && part.text) {
         text.push(part.text);
       }
@@ -1028,7 +1031,7 @@ const parseGeminiRealtimeEvent = (payload: Record<string, unknown>): RealtimeEve
           : typeof typedPart.inline_data === "object" && typedPart.inline_data
             ? (typedPart.inline_data as Record<string, unknown>)
             : undefined;
-      if (inline && typeof inline.data === "string" && inline.data) {
+      if (inline && typeof inline.data === "string" && inline.data && typedPart.thought !== true) {
         const mediaType = typeof inline.mimeType === "string" ? inline.mimeType : typeof inline.mime_type === "string" ? inline.mime_type : "audio/pcm";
         const rate = /;\s*rate=(\d+)(?:;|$)/i.exec(mediaType)?.[1];
         events.push({
@@ -1239,10 +1242,10 @@ const createGeminiRealtimeEventParser = (backgroundReasoning: () => boolean) => 
   };
 };
 
-const parseAssistantMessage = (candidate: any, longDecode = false): ModelMessage => ({
+const parseAssistantMessage = (candidate: any, longDecode = false, keepThoughts = false): ModelMessage => ({
   role: "assistant",
   parts:
-    candidate?.content?.parts?.filter((part: any) => !longDecode || (!part.thought && part.text !== ""))?.map((part: any, index: number) => {
+    mapResponseParts(candidate?.content?.parts, { provider: "gemini", longDecode, keepThoughts }, (part: any, index: number): ModelMessage["parts"][number] => {
       if (part.text) {
         return { type: "text", text: part.text,
           ...(longDecode && typeof part.thoughtSignature === "string"
@@ -1266,7 +1269,7 @@ const parseAssistantMessage = (candidate: any, longDecode = false): ModelMessage
         return { type: "image", image: part.inlineData.data, mediaType: part.inlineData.mimeType } as const;
       }
       return { type: "text", text: JSON.stringify(part) } as const;
-    }) ?? []
+    })
 });
 
 const extractGroundingSources = (candidate: any): GroundedGenerateResult["sources"] =>
@@ -2209,6 +2212,12 @@ class GeminiPredictionModel implements PredictionModel {
   }
 }
 
+// GenerateContent reports a normal stop for tool calls. Keep truncation and filtering reasons intact.
+const toolAwareFinishReason = (reason: string | undefined, hasToolCalls: boolean) => {
+  const normalized = normalizeFinishReason(reason);
+  return hasToolCalls && normalized === "stop" ? "tool-calls" as const : normalized;
+};
+
 class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
   readonly provider = "gemini";
   readonly capabilities: ModelCapabilities;
@@ -2261,7 +2270,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
       const longDecode = usesGeminiLongDecode(this.modelId);
       const { json, segments } = longDecode ? await generateNeonContent(send, signal) : { json: await send(), segments: [] };
       const candidate = json.candidates?.[0];
-      const assistantMessage = parseAssistantMessage(candidate, longDecode);
+      const assistantMessage = parseAssistantMessage(candidate, longDecode, requestsThoughts(input));
       const searchEnabled = Object.values(input.tools ?? {}).some(t => isHostedToolDefinition(t) && ["googleSearch", "google_search"].includes(t.type));
       for (const segment of longDecode ? segments : [json]) {
         if (searchEnabled || segment.candidates?.[0]?.groundingMetadata !== undefined) {
@@ -2275,7 +2284,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
           .filter((part) => part.type === "text")
           .map((part) => part.text)
           .join(""),
-        finishReason: normalizeFinishReason(candidate?.finishReason),
+        finishReason: toolAwareFinishReason(candidate?.finishReason, assistantMessage.parts.some((part) => part.type === "tool-call")),
         providerFinishReason: candidate?.finishReason,
         usage: normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata),
         ...(segments.length > 1 ? { providerRequestCount: segments.length } : {}),
@@ -2292,6 +2301,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
     const send = (token?: string) => this.request(input, "streamGenerateContent?alt=sse", signal, token);
     const response = await send().catch((error) => { cleanup(); throw error; });
     const longDecode = usesGeminiLongDecode(this.modelId);
+    const keepThoughts = requestsThoughts(input);
     const chunks = longDecode
       ? streamNeonContent(response, send, signal)
       : (async function* () {
@@ -2303,6 +2313,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
     let meter = createGeminiSearchUsage(modelId, randomUUID());
     return (async function* () {
       let previousUsage = "";
+      let hasToolCalls = false;
       const collectGrounding = createGroundingCollector();
       try {
         if (searchEnabled) { const data = meter(); previousUsage = JSON.stringify(data); yield { type: "provider-data", provider: "gemini", data } satisfies StreamEvent; }
@@ -2327,7 +2338,9 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
           const parts = candidate?.content?.parts ?? [];
 
           for (const [index, part] of parts.entries()) {
-            if (part.text && (!longDecode || !part.thought)) {
+            if (part.thought) {
+              if (keepThoughts && typeof part.text === "string" && part.text) yield thoughtPart("gemini", part.text);
+            } else if (part.text) {
               yield { type: "text-delta", textDelta: part.text,
                 ...(longDecode && typeof part.thoughtSignature === "string"
                   ? { providerMetadata: { geminiThoughtSignature: part.thoughtSignature } } : {})
@@ -2335,6 +2348,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
             }
 
             if (part.functionCall) {
+              hasToolCalls = true;
               yield {
                 type: "tool-call",
                 toolCall: {
@@ -2362,7 +2376,7 @@ class GeminiLanguageModel implements LanguageModel<GeminiLanguageModelOptions> {
             signal.throwIfAborted();
             yield {
               type: "finish",
-              finishReason: normalizeFinishReason(candidate.finishReason),
+              finishReason: toolAwareFinishReason(candidate.finishReason, hasToolCalls),
               providerFinishReason: candidate.finishReason,
               usage: normalizeGenerateContentUsage(json.usageMetadata ?? json.usage_metadata),
               ...(longDecode && json.segmentCount > 1 ? { providerRequestCount: json.segmentCount } : {})
@@ -2579,7 +2593,7 @@ class GeminiTranscriptionModel implements TranscriptionModel {
 
       const json = await parseJson(response);
       const candidate = json.candidates?.[0];
-      const text = candidate?.content?.parts?.find((part: any) => typeof part.text === "string")?.text ?? "";
+      const text = candidate?.content?.parts?.find((part: any) => typeof part.text === "string" && !part.thought)?.text ?? "";
       return {
         text,
         rawResponse: json
@@ -2640,7 +2654,7 @@ class GeminiSpeechModel implements SpeechModel {
       );
 
       const json = await parseJson(response);
-      const audioPart = json.candidates?.[0]?.content?.parts?.find((part: any) => part.inlineData?.data);
+      const audioPart = json.candidates?.[0]?.content?.parts?.find((part: any) => part.inlineData?.data && !part.thought);
       return {
         audio: decodeMedia(audioPart?.inlineData?.data ?? "", "models.generateContent"),
         mediaType: audioPart?.inlineData?.mimeType ?? "audio/wav",
@@ -2696,7 +2710,7 @@ class GeminiSpeechModel implements SpeechModel {
           const json = JSON.parse(event.data);
           const parts = json.candidates?.[0]?.content?.parts ?? [];
           for (const part of parts) {
-            if (typeof part.inlineData?.data !== "string") {
+            if (typeof part.inlineData?.data !== "string" || part.thought) {
               continue;
             }
             yield {
@@ -3056,7 +3070,8 @@ class GeminiGroundedLanguageModel implements GroundedLanguageModel {
                 messages: input.messages,
                 temperature: input.temperature,
                 maxTokens: input.maxTokens,
-                reasoning: input.reasoning
+                // Grounded results have no place for separate reasoning.
+                reasoning: input.reasoning?.includeThoughts ? { ...input.reasoning, includeThoughts: undefined } : input.reasoning
               } as ModelGenerateInput)
             })
           }),

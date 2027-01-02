@@ -7,6 +7,7 @@ export function textRequestOptions(provider: IntegrationLanguageProvider) {
   if (provider.name === "deepseek") {
     return { maxTokens, reasoning: { effort: "none" as const }, temperature: 0 };
   }
+  if (provider.name === "minimax") return { maxTokens, reasoning: { effort: "low" as const } };
   return { maxTokens, ...(provider.omitTemperature ? {} : { temperature: provider.temperature ?? 0 }) };
 }
 

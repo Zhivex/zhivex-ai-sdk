@@ -76,7 +76,7 @@ jobs:
       - name: Generate provider conformance report from offline evidence
         run: >-
           bun run provider:conformance
-          --offline-passed
+          --run-offline
           --baseline=scripts/fixtures/provider-conformance-baseline-v1.json
           --gate=warn
           --json="$RUNNER_TEMP/provider-conformance-offline.json"
@@ -84,6 +84,10 @@ jobs:
 
       - name: Add provider conformance summary
         run: cat "$RUNNER_TEMP/provider-conformance-offline.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize live evidence by adapter version
+        continue-on-error: true
+        run: bun run provider:evidence >> "$GITHUB_STEP_SUMMARY"
 
       - name: Certify workflow state with SQLite
         run: bun run test:integration:workflows-sqlite
@@ -345,6 +349,9 @@ jobs:
 
       - name: Certify agent reconciliation fencing against Postgres
         run: ZHIVEX_WORKFLOW_POSTGRES_CERTIFICATION=1 bun run test:integration packages/core/tests/agent-reconciliation-postgres.integration.test.ts
+
+      - name: Certify incremental agent history against Postgres
+        run: ZHIVEX_WORKFLOW_POSTGRES_CERTIFICATION=1 bun run test:integration packages/core/tests/agent-postgres-history.integration.test.ts
 
       - name: Certify installed SDK package against Postgres
         run: bun run smoke:packages:workflows-postgres

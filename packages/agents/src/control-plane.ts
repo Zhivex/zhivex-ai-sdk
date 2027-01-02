@@ -14,6 +14,7 @@ export {
   createAgentRunLedger,
   createAgentToolPolicy,
   diffAgentRunLedgers,
+  getAgentApprovalQueueErrorCode,
   inspectAgentCapsule,
   inspectAgentControlPlane,
   migrateAgentApprovalQueueItem,
@@ -27,6 +28,7 @@ export {
 } from "@zhivex-ai/core/control-plane";
 
 export type {
+  AgentApprovalQueueErrorCode,
   AgentApprovalQueueItem,
   AgentApprovalQueueOptions,
   AgentCapabilityRequirements,

@@ -943,8 +943,13 @@ export const chatReducer = (state: ChatState, action: ChatAction): ChatState => 
   }
 
   if (action.type === "request-error") {
+    const closed = new Set((action.closedApprovals ?? []).map((approval) =>
+      approvalKey({ provider: approval.provider, id: approval.approvalRequestId })));
     return {
       ...state,
+      ...(closed.size > 0
+        ? { pendingApprovals: state.pendingApprovals.filter((approval) => !closed.has(approvalKey(approval))) }
+        : {}),
       messages: settleMessages(state.messages, "error"),
       status: "error",
       error: action.error

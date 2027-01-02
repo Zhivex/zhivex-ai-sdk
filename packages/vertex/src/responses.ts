@@ -1,3 +1,4 @@
+import { withoutThoughtSummaries } from "./thoughts.js";
 import { createOpenAI } from "@zhivex-ai/openai";
 import {
   ConfigurationError, ProviderHTTPError, UnsupportedFeatureError, isCallableToolDefinition,
@@ -29,7 +30,8 @@ const prepare = (input: ModelGenerateInput): ModelGenerateInput => {
     if (!isCallableToolDefinition(tool)) throw new UnsupportedFeatureError("Vertex Grok Responses supports callable functions, not hosted tools.");
     if (Object.keys(tool.metadata ?? {}).some(key => key.startsWith("openai."))) throw new UnsupportedFeatureError("Vertex Grok Responses does not support OpenAI tool metadata.");
   }
-  for (const message of input.messages) for (const part of message.parts) {
+  const messages = withoutThoughtSummaries(input.messages);
+  for (const message of messages) for (const part of message.parts) {
     if (!["text", "image", "tool-call", "tool-result", "provider-data"].includes(part.type)) {
       throw new UnsupportedFeatureError(`Vertex Grok Responses does not support ${part.type} input.`);
     }
@@ -38,7 +40,7 @@ const prepare = (input: ModelGenerateInput): ModelGenerateInput => {
       throw new UnsupportedFeatureError("Vertex Grok Responses does not support hosted tool outputs.");
     }
   }
-  return { ...input, messages: input.messages.map(message => remap(message, "vertex", "openai")),
+  return { ...input, messages: messages.map(message => remap(message, "vertex", "openai")),
     providerOptions: { ...options, apiMode: "responses", store: false } };
 };
 const rethrow = (error: unknown): never => {

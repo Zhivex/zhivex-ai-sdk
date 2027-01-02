@@ -8,6 +8,8 @@ import { useZhivexChat } from "../src/use-zhivex-chat";
 import { VirtualizedMessageList } from "../src/virtualized";
 import { MarkdownMessagePart } from "../src/markdown";
 import type { ChatMessage, ChatState } from "../src/types";
+import { createProjectedChatTransport } from "../src/projection";
+import { getChatServerErrorCode } from "../src/server-errors";
 import "../styles.css";
 const view = new URLSearchParams(location.search).get("view");
 const renderers: MessagePartRenderers = { text: MarkdownMessagePart };
@@ -69,4 +71,17 @@ function ExternalLayout() {
     <output aria-label="Host sent message">{sent}</output>
   </main>;
 }
-createRoot(document.getElementById("root")!).render(view === "external-layout" ? <ExternalLayout /> : view === "omni" ? <OmniChat /> : view === "voice" ? <VoiceChat /> : <App />);
+function ReasoningChat() {
+  const [hide, setHide] = useState(false);
+  const transport = useMemo(() => {
+    const inner = createFetchChatTransport({ endpoint: "/reasoning" });
+    return view === "projected" ? createProjectedChatTransport(inner) : inner;
+  }, []);
+  const chat = useZhivexChat({ transport });
+  return <main style={{ maxWidth: 800, margin: "20px auto" }}>
+    <button onClick={() => setHide(!hide)}>Toggle reasoning</button>
+    <ZhivexChat controller={chat} messageListProps={{ reasoning: hide ? "hide" : "show" }}
+      formatError={(error) => getChatServerErrorCode(error) ?? error.message} />
+  </main>;
+}
+createRoot(document.getElementById("root")!).render(view === "reasoning" || view === "projected" ? <ReasoningChat /> : view === "external-layout" ? <ExternalLayout /> : view === "omni" ? <OmniChat /> : view === "voice" ? <VoiceChat /> : <App />);

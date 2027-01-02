@@ -1,3 +1,4 @@
+import { canAcquireLease, grantLease, holdsLease } from "../persistence-primitives.js";
 import { normalizeAgentRunState } from "../agent-state.js";
 import { ConflictError, ValidationError } from "../errors.js";
 import type {
@@ -169,8 +170,8 @@ export const createInMemoryAgentRunStore = (options: AgentRunStoreScopeOptions =
       if (!states.has(key)) return undefined;
       const now = leaseOptions.now ?? Date.now();
       const current = leases.get(key);
-      if (current && current.expiresAt > now && current.ownerId !== leaseOptions.ownerId) return undefined;
-      const lease = { runId, ownerId: leaseOptions.ownerId, expiresAt: now + leaseOptions.ttlMs };
+      if (!canAcquireLease(current, leaseOptions.ownerId, now)) return undefined;
+      const lease = { runId, ...grantLease(leaseOptions.ownerId, now, leaseOptions.ttlMs) };
       leases.set(key, lease);
       return { ...lease };
     },
@@ -179,8 +180,8 @@ export const createInMemoryAgentRunStore = (options: AgentRunStoreScopeOptions =
       const key = runKey(runId, scope);
       const now = leaseOptions.now ?? Date.now();
       const current = leases.get(key);
-      if (!current || current.ownerId !== leaseOptions.ownerId || current.expiresAt <= now) return undefined;
-      const lease = { runId, ownerId: leaseOptions.ownerId, expiresAt: now + leaseOptions.ttlMs };
+      if (!holdsLease(current, leaseOptions.ownerId, now)) return undefined;
+      const lease = { runId, ...grantLease(leaseOptions.ownerId, now, leaseOptions.ttlMs) };
       leases.set(key, lease);
       return { ...lease };
     },

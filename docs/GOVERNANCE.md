@@ -84,6 +84,8 @@ const result = await generateText({
 });
 ```
 
+Reasoning in `provider-data` is left unchanged by default. Set the experimental `reasoning` channel to `"hide"` or `"redact"`, for example `redaction: { policy: redaction, reasoning: "hide" }`, to remove or mask it in returned results and stream events. The provider still receives the original reasoning during the tool loop, and agent stores and Runner sessions keep it for resume. Lifecycle hooks, guardrails, and telemetry see the original. To clean output you already have, use the experimental `redactReasoning()` helper. See [reading and hiding reasoning](./reference/GENERATION.md#reading-and-hiding-reasoning).
+
 ## Audit records
 
 `createAgentAuditRecord()` and `createToolAuditRecords()` are beta projections of a finished run. They do not store the raw prompt. `createAgentRunLedger()` bundles the snapshot, trace, audit, and tool audit. Pass `egressAudit` to attach the egress decisions from the same run. The field is omitted when you do not pass it. Unknown fields, including prompts, are dropped when the ledger is normalized.

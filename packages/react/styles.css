@@ -282,6 +282,10 @@
   text-transform: uppercase;
 }
 
+.zhivex-reasoning .zhivex-card__summary {
+  inline-size: auto;
+}
+
 .zhivex-card__summary strong {
   font-size: 0.875rem;
   overflow-wrap: anywhere;

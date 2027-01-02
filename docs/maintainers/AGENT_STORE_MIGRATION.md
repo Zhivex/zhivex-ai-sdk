@@ -9,7 +9,7 @@ user and namespace. An omitted user or namespace differs from a literal `*` or
 Stop all workers sharing the store before upgrading them together. Older SDK
 workers cannot resolve the new canonical keys or the upgraded file-store locks.
 Keep a backup of the complete store, including journals, indices, leases and
-incremental SQLite history.
+incremental history.
 
 File, SQLite and PostgreSQL stores continue to read existing runs after verifying
 that the stored run ID and scope match the requested identity exactly. Verified
@@ -79,6 +79,25 @@ PostgreSQL index limits; exact field comparisons remain in the query.
 Index creation can block writes while the indexes are built, so initialize the upgraded
 store during the application's usual database maintenance window when necessary.
 
+## Incremental PostgreSQL history
+
+The first operation of a store created with `history: "incremental"` creates
+`<tableName>_history`. Its `run_key` column references `<tableName>(run_id)` with
+`ON DELETE CASCADE`, so the database role needs the `REFERENCES` privilege on the
+run table and creating the table briefly locks it. Drop the history table before
+the run table. Back up and restore both tables together.
+
+Enable the option on every worker that shares the table. Existing inline rows
+stay readable and move to the history table on their next save, keeping their
+physical keys. A store from this release without the option rejects incremental
+rows with `This run requires incremental history storage.` Older SDK versions
+cannot read them, and an unconditional `save()` from a store without the option
+replaces the checkpoint with an inline one. The next incremental save cleans up
+the leftover rows.
+
+To return to snapshot storage, stop the workers, load each run with the option
+enabled, and save that complete state through a store without the option.
+
 ## SQLite listing and retention
 
 SQLite applies the same scope, status, time, cursor and page-size constraints in
@@ -99,6 +118,13 @@ through `sqlite_master` also keep the scan and report `listing: "scan"`.
 To rebuild the index, drop the three `<tableName>_list_index_*` triggers and the
 `<tableName>_list_index` table, then create the store again. Dropping only the
 table leaves triggers that reject writes.
+
+## Shared persistence primitives
+
+`packages/core/src/persistence-primitives.ts` holds the internal compare-and-swap,
+lease and pagination rules used by the agent, session, artifact and workflow
+stores. `packages/core/src/agent-store/history.ts` holds the checkpoint projection
+and text extraction shared by incremental SQLite and PostgreSQL history.
 
 ## AgentRunState schema migrations
 
