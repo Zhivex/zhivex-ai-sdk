@@ -61,6 +61,7 @@ const withNextRelease = (check: (base: string) => void) => {
 it("requires a host release that ships the protocol transport subpaths", () => {
   expect(consumers).toEqual(expect.arrayContaining([
     { consumer: "xai", host: "openai" },
+    { consumer: "azure-openai", host: "openai" },
     { consumer: "vertex", host: "openai" }
   ]));
   const released = ({ consumer, host }: { consumer: string; host: string }, base = root) =>

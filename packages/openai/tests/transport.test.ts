@@ -9,7 +9,7 @@ import {
 } from "@zhivex-ai/core";
 import * as root from "../src/index.js";
 import {
-  createOpenAIChatCompletionsModel, createResponsesModel, requiresResponsesAPI,
+  createOpenAIChatCompletionsModel, createResponsesModel, encodeResponsesInput, requiresResponsesAPI,
   type ResponsesModelOptions, type ResponsesPolicy, type TransportRequest
 } from "../src/transport/index.js";
 
@@ -252,6 +252,41 @@ describe("createResponsesModel", () => {
     expect((await run(sse({ type: "error", code: "x" }))).error.failure).toMatchObject({ kind: "error-event", event: { code: "x" } });
     const broken = new Response(new ReadableStream({ start: (controller) => controller.error(new Error("reset")) }));
     expect((await run(broken)).error.failure).toMatchObject({ kind: "interrupted" });
+  });
+
+  it("encodes input for hosts with stricter item shapes", () => {
+    const history: ModelMessage[] = [
+      { role: "assistant", parts: [
+        { type: "text", text: "a" }, { type: "text", text: "b" },
+        { type: "tool-call", toolCall: { id: "s1", name: "shell", input: { action: { commands: ["ls"] }, maxOutputLength: 50 } } },
+        { type: "tool-call", toolCall: { id: "p1", name: "apply_patch", input: { operation: { type: "delete_file", path: "x" } } } }
+      ] },
+      { role: "tool", parts: [{ type: "tool-result", toolResult: {
+        toolCallId: "s1", toolName: "shell", isError: false,
+        output: { stdout: "", stderr: "", outcome: { type: "timeout", exitCode: 1 }, maxOutputLength: 1024 }
+      } }] }
+    ];
+    const policy: ResponsesPolicy = { inferToolTypeFromName: true, assistantTextFormat: "string", normalizeShellOutput: true };
+    expect(encodeResponsesInput(history, { provider: "acme", policy })).toEqual([
+      { role: "assistant", content: "ab" },
+      { type: "shell_call", call_id: "s1", status: "completed", action: { commands: ["ls"], max_output_length: 50 } },
+      { type: "apply_patch_call", call_id: "p1", status: "completed", operation: { type: "delete_file", path: "x" } },
+      { type: "shell_call_output", call_id: "s1", max_output_length: 50, output: [{ stdout: "", stderr: "", outcome: { type: "timeout" } }] }
+    ]);
+    expect(encodeResponsesInput(history, { provider: "acme", policy, tools: { shell: lookup("shell") } }).at(-1))
+      .toMatchObject({ type: "function_call_output" });
+    expect(encodeResponsesInput(history, { provider: "acme" })[0]).toMatchObject({ content: [{ type: "output_text" }, { type: "output_text" }] });
+  });
+
+  it("can stop reading at the terminal event", async () => {
+    const cancel = vi.fn();
+    const open = new Response(new ReadableStream({
+      start: (controller) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(terminal("completed"))}\n\n`)),
+      cancel
+    }));
+    const { seen } = await collect(await model(host(() => open).send, { stream: { endAtTerminalEvent: true } }).stream({ messages }));
+    expect(seen.at(-1)).toMatchObject({ type: "finish" });
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it("warns once per instance unless the host handles warnings", async () => {

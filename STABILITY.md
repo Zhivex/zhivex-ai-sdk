@@ -231,7 +231,8 @@ promote the new transport or certify live-provider/browser behavior. See the
 ## Protocol transport entrypoints
 
 `@zhivex-ai/openai/transport` is Beta. `createResponsesModel`,
-`createOpenAIChatCompletionsModel` and `requiresResponsesAPI` let other adapters
+`encodeResponsesInput`, `createOpenAIChatCompletionsModel` and
+`requiresResponsesAPI` let other adapters
 reuse the Responses and Chat Completions wire mapping. The host supplies
 authentication, the endpoint, retries, capabilities and model policy. These
 helpers are excluded from the provider and SDK roots, and their options may

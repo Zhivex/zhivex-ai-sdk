@@ -79,6 +79,31 @@ With `unknownModelCapabilities: "conservative"`, a deployment whose base model i
 
 Responses requests always go to `{endpoint}/openai/v1/responses` and include `model`, including when `apiVersion` selects the dated deployment path for Chat Completions. Calls that omit `maxRetries` retry twice. `retry-after-ms` and `x-ms-retry-after-ms` are honored with a small jitter. An HTTP 400 whose error code is `content_filter` is `AzureOpenAIContentFilterError` and is not retried. Usage reports cached input tokens and reasoning tokens when Azure sends them.
 
+## Responses API
+
+Select Responses with `providerOptions: { apiMode: "responses" }`. Hosted Responses tools and GPT-6 Astra select it automatically. The route uses the shared engine from `@zhivex-ai/openai/transport`, which this package installs as a dependency. Authentication, retries, typed HTTP errors, usage mapping and model rules stay in this adapter. Chat Completions is unchanged.
+
+```ts
+const result = await generateText({
+  model: azure("gpt-5.4"),
+  prompt: "Summarize the release notes.",
+  reasoning: { effort: "low", includeThoughts: true },
+  providerOptions: { apiMode: "responses", store: false, text: { verbosity: "low" } }
+});
+```
+
+- **Continuation.** Generation and streaming both continue from the last stored response with `previous_response_id`. With `providerOptions.store: false`, the adapter replays the earlier output items, including the encrypted reasoning that Azure returns by default in that mode. Assistant messages keep those items in a `responses_output` `provider-data` part.
+- **Rebuilt history.** When a turn has no stored output, function calls go out as top-level `function_call` items and assistant text as a string. History saved by earlier releases is still read. Its reasoning items are replayed only when they carry `encrypted_content`.
+- **Options.** `providerOptions.text` and `providerOptions.tool_choice` reach the request when the shared options leave them unset. The nested `{ type: "function", function: { name } }` choice is converted to the flat Responses form. `reasoning.includeThoughts` requests a reasoning summary. `providerOptions.headers` adds request headers, such as `x-ms-oai-image-generation-deployment`, and cannot replace credentials.
+- **Sampling.** `topP` is sent as `top_p`. Set `apiMode: "responses"` so core recognizes the option. Microsoft lists `top_p` as unsupported on most reasoning models, and Astra rejects it locally. `seed` and `stopSequences` warn and are omitted.
+- **Results.** Refusals appear as text with `finishReason: "refusal"`. Tool calls from incomplete or failed responses, and malformed tool calls, fail with a non-retryable `ProviderToolCallError` (`AZURE_OPENAI_RESPONSE_FAILED` or `AZURE_OPENAI_MALFORMED_TOOL_USE`). A stream without a terminal event fails, with `AZURE_OPENAI_STREAM_INTERRUPTED` when hosted tools may have had effects.
+- **Input and extensions.** Direct model calls encode file parts as `input_file`; the adapter does not advertise file input to core. Audio input, Programmatic Tool Calling and Multi-agent requests fail with `UnsupportedFeatureError`. `computer_call` items remain `provider-data`.
+- **Shell and apply patch.** `azureOpenAIShellTool` requests the local shell environment. The default executor runs every command in `action.commands`, uses the call's `timeout_ms` when `timeoutMs` is unset, and returns `{ output: [...] }` for several commands. The output repeats the call's `max_output_length`. Calls are identified by `providerMetadata.responsesToolType`, so custom tool names work. Older history is recognized by the names `shell` and `apply_patch` unless an ordinary function declares that name. A shell or apply patch call for an undeclared tool stays `provider-data`.
+
+The grounded model encodes its input the same way and reads text from output items.
+
+See Microsoft's [Responses API guide](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses), [reasoning models](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning) and [shell tool](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/shells) documentation.
+
 ## GPT-6 Astra and Responses deployments
 
 `azure("gpt-6-astra")` selects Responses by default for generation, structured output, callable tools, and streaming. For an opaque deployment name, select `providerOptions: { apiMode: "responses", baseModel: "gpt-6-astra" }` when the deployment name is not the model id. Reasoning validation uses that per-call `baseModel` on a core that calls `resolveCapabilities`. On core 1.30.1, put `gpt-6-astra` in `deployments` instead. Responses uses native `reasoning.effort` and flat named-function tool choices. Astra rejects unsupported reasoning efforts, temperature, and `top_p` before fetch. Azure deployment availability, API versions, and quotas remain account-specific.

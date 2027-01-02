@@ -605,5 +605,8 @@ the host in `provider-data`, events and errors.
 metadata namespace, per-request body options, media encoding, usage mapping,
 tool call diagnostics, stream failure handling and optional extensions such as
 computer calls, hosted images, Programmatic Tool Calling and Multi-agent.
+Opt-in options cover hosts with stricter contracts: `assistantTextFormat`,
+`normalizeShellOutput`, `inferToolTypeFromName` and `stream.endAtTerminalEvent`.
+`encodeResponsesInput` encodes messages for hosts that build their own body.
 `createOpenAIChatCompletionsModel` offers the same contract for Chat Completions,
 and `requiresResponsesAPI` helps a host choose between them.

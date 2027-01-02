@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { createOpenRouter } from "../src/index.js";
-import { createAzureOpenAI, azureOpenAIFileSearchTool, azureOpenAIComputerUseTool } from "../../azure-openai/src/index.js";
+import { createAzureOpenAI, azureOpenAIFileSearchTool, azureOpenAIComputerUseTool, azureOpenAIShellTool, azureOpenAIApplyPatchTool } from "../../azure-openai/src/index.js";
 import { createBedrock } from "../../bedrock/src/index.js";
 import { kimiFetchTool, kimiCodeRunnerTool, kimiExcelTool, kimiDateTool } from "../../kimi/src/index.js";
 
@@ -19,10 +19,10 @@ it("separates Bedrock system instructions from conversation text", async () => {
 it("maps Azure executable response items and hosted configuration without executing local effects", async () => {
   const fetcher = vi.fn().mockResolvedValue(Response.json({ status: "completed", output: [{ type: "shell_call", call_id: "shell-1", action: { command: "echo hello", max_output_length: 123 } }, { type: "apply_patch_call", call_id: "patch-1", operation: { type: "create_file", path: "example.txt", diff: "+hello" } }] }));
   const model = createAzureOpenAI({ apiKey: "test", endpoint: "https://test.openai.azure.com", fetch: fetcher })("gpt-6-astra");
-  const result = await model.generate({ messages: [{ role: "user", parts: [{ type: "text", text: "prepare" }] }], tools: [azureOpenAIFileSearchTool({ vector_store_ids: ["store-1"] }), azureOpenAIComputerUseTool({ display_width: 1024, display_height: 768, environment: "browser" })] });
+  const result = await model.generate({ messages: [{ role: "user", parts: [{ type: "text", text: "prepare" }] }], tools: [azureOpenAIFileSearchTool({ vector_store_ids: ["store-1"] }), azureOpenAIComputerUseTool({ display_width: 1024, display_height: 768, environment: "browser" }), azureOpenAIShellTool({ execute: () => { throw new Error("unexpected"); } }), azureOpenAIApplyPatchTool({ applyOperation: () => { throw new Error("unexpected"); } })] });
   const body = JSON.parse(fetcher.mock.calls[0]![1].body);
   expect(body.tools).toEqual(expect.arrayContaining([expect.objectContaining({ type: "file_search", vector_store_ids: ["store-1"] }), expect.objectContaining({ type: "computer_use_preview", display_width: 1024 })]));
-  expect(result.messages[0]!.parts).toEqual(expect.arrayContaining([{ type: "tool-call", toolCall: { id: "shell-1", name: "shell", input: { command: "echo hello", action: { command: "echo hello", max_output_length: 123 }, maxOutputLength: 123 } } }, { type: "tool-call", toolCall: { id: "patch-1", name: "apply_patch", input: { operation: { type: "create_file", path: "example.txt", diff: "+hello" } } } }]));
+  expect(result.messages[0]!.parts).toEqual(expect.arrayContaining([{ type: "tool-call", toolCall: { id: "shell-1", name: "shell", input: { command: "echo hello", action: { command: "echo hello", max_output_length: 123 }, maxOutputLength: 123 }, providerMetadata: { responsesToolType: "shell" } } }, { type: "tool-call", toolCall: { id: "patch-1", name: "apply_patch", input: { operation: { type: "create_file", path: "example.txt", diff: "+hello" } }, providerMetadata: { responsesToolType: "apply_patch" } } }]));
 });
 for (const [factory, name, input] of [[kimiFetchTool, "fetch", { url: "https://example.com" }], [kimiCodeRunnerTool, "code_runner", { code: "print(1)" }], [kimiExcelTool, "excel", { file: "example.csv" }], [kimiDateTool, "date", {}]] as const) {
   it(`dispatches the Kimi ${name} Formula contract with approval enabled`, async () => {

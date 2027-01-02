@@ -553,6 +553,7 @@ export const streamResponses = async function* (
       if (streamPolicy.finishBeforeFailure && responseStatus === "failed") {
         throw withUsage(ctx.toolCallError("response_failed", effectsPossible()), responseData.usage);
       }
+      if (streamPolicy.endAtTerminalEvent) return;
       continue;
     }
   }

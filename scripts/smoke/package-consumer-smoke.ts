@@ -903,7 +903,7 @@ console.log("INSTALLED_REALTIME_LIVE_SMOKE_OK");
   // Reproduce the layout npm creates when an adapter needs a different core version.
   const duplicateDirectory = join(consumerDirectory, "duplicate-core");
   const duplicateScope = join(duplicateDirectory, "node_modules", "@zhivex-ai");
-  for (const name of ["core", "qwen", "azure-openai"]) {
+  for (const name of ["core", "qwen", "openai", "azure-openai"]) {
     cpSync(join(consumerDirectory, "node_modules", "@zhivex-ai", name), join(duplicateScope, name), { recursive: true, dereference: true });
   }
   writeFileSync(join(duplicateDirectory, "load.mjs"), [

@@ -217,11 +217,48 @@ export const parseComputerCallInput = (item: Record<string, unknown>) => compute
   ...(item.pending_safety_checks !== undefined ? { pending_safety_checks: item.pending_safety_checks } : {})
 });
 
+type LegacyTools = { names: ReadonlySet<string>; ordinaryCalls: ReadonlySet<string> };
+
+const inferLegacyType = (legacy: LegacyTools | undefined, name: string | undefined, callId: string) =>
+  legacy && name !== undefined && legacy.names.has(name) && !legacy.ordinaryCalls.has(callId) ? name : undefined;
+
+const asRecord = (value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+
+const shellCallLimit = (call: ToolCall | undefined) => {
+  const input = asRecord(call?.input);
+  const action = asRecord(input?.action);
+  const limit = input?.maxOutputLength ?? input?.max_output_length ?? action?.max_output_length ?? action?.maxOutputLength;
+  return typeof limit === "number" ? limit : undefined;
+};
+
+/** Rebuilds a legacy shell or apply patch call in the item shape its output refers to. */
+const legacyCallItem = (type: string, call: ToolCall) => {
+  const input = asRecord(call.input) ?? {};
+  if (type === "apply_patch") {
+    return { type: "apply_patch_call", call_id: call.id, status: "completed", operation: asRecord(input.operation) ?? {} };
+  }
+  const action = asRecord(input.action) ?? {};
+  const single = input.command ?? action.command;
+  const limit = shellCallLimit(call);
+  return {
+    type: "shell_call",
+    call_id: call.id,
+    status: "completed",
+    action: {
+      commands: Array.isArray(action.commands) ? action.commands : typeof single === "string" ? [single] : [],
+      ...(typeof action.timeout_ms === "number" ? { timeout_ms: action.timeout_ms } : {}),
+      ...(limit !== undefined ? { max_output_length: limit } : {})
+    }
+  };
+};
+
 export const serializeToolOutput = (
   ctx: TransportContext,
   message: ModelMessage,
   format: ModelGenerateInput["toolResultFormat"],
-  calls: Map<string, ToolCall>
+  calls: Map<string, ToolCall>,
+  legacy?: LegacyTools
 ) =>
   message.parts
     .filter((part): part is Extract<ModelMessage["parts"][number], { type: "tool-result" }> => part.type === "tool-result")
@@ -231,8 +268,7 @@ export const serializeToolOutput = (
       const callType = call?.providerMetadata?.responsesToolType;
       const declaredType = resultType ?? callType;
       const legacyName = call?.name ?? part.toolResult.toolName;
-      const responsesToolType = declaredType ??
-        (ctx.policy.inferToolTypeFromName && (legacyName === "shell" || legacyName === "apply_patch") ? legacyName : undefined);
+      const responsesToolType = declaredType ?? inferLegacyType(legacy, legacyName, part.toolResult.toolCallId);
       if (
         (responsesToolType !== undefined &&
           (typeof responsesToolType !== "string" || !["shell", "apply_patch", "computer"].includes(responsesToolType))) ||
@@ -263,22 +299,25 @@ export const serializeToolOutput = (
           return {
             stdout: typeof result.stdout === "string" ? result.stdout : "",
             stderr: typeof result.stderr === "string" ? result.stderr : "",
-            outcome: {
-              type: outcome.type ?? "exit",
-              exit_code: outcome.exit_code ?? outcome.exitCode
-            }
+            outcome: ctx.policy.normalizeShellOutput && outcome.type === "timeout"
+              ? { type: "timeout" }
+              : {
+                  type: outcome.type ?? "exit",
+                  exit_code: outcome.exit_code ?? outcome.exitCode
+                }
           };
         });
+        const callLimit = ctx.policy.normalizeShellOutput ? shellCallLimit(call) : undefined;
         return {
           type: "shell_call_output",
           call_id: part.toolResult.toolCallId,
-          max_output_length:
+          max_output_length: callLimit ?? (
             rawOutput && typeof rawOutput === "object"
               ? ((rawOutput as Record<string, unknown>).max_output_length ??
                 (rawOutput as Record<string, unknown>).maxOutputLength ??
                 firstRawOutput?.max_output_length ??
                 firstRawOutput?.maxOutputLength)
-              : undefined,
+              : undefined),
           output: part.toolResult.isError
             ? [{
                 stdout: "",
@@ -371,21 +410,35 @@ export const toResponsesInput = (
   ctx: TransportContext,
   messages: ModelMessage[],
   format?: ModelGenerateInput["toolResultFormat"],
-  history: ModelMessage[] = messages
+  history: ModelMessage[] = messages,
+  tools?: ModelGenerateInput["tools"]
 ) => {
   // Keep the original call available even when previous_response_id trims the wire history.
   const calls = new Map<string, ToolCall>();
+  const ordinaryCalls = new Set<string>();
+  let legacy: LegacyTools | undefined;
+  if (ctx.policy.inferToolTypeFromName) {
+    const names = new Set(["shell", "apply_patch"]);
+    for (const tool of Object.values(tools ?? {})) {
+      if (isCallableToolDefinition(tool) && !ctx.metadata.type(tool)) names.delete(tool.name);
+    }
+    legacy = { names, ordinaryCalls };
+  }
   for (const message of history) {
     if (message.role !== "assistant") continue;
+    // Turns recorded with their output items always carry tool metadata.
+    const recorded = legacy !== undefined && serializedResponsesOutput(ctx, message).length > 0;
     for (const part of message.parts) {
-      if (part.type === "tool-call") calls.set(part.toolCall.id, part.toolCall);
+      if (part.type !== "tool-call") continue;
+      calls.set(part.toolCall.id, part.toolCall);
+      if (recorded) ordinaryCalls.add(part.toolCall.id);
     }
   }
   const input: Array<Record<string, unknown>> = [];
 
   for (const message of messages) {
     if (message.role === "tool") {
-      input.push(...serializeToolOutput(ctx, message, format, calls));
+      input.push(...serializeToolOutput(ctx, message, format, calls, legacy));
       continue;
     }
 
@@ -435,6 +488,14 @@ export const toResponsesInput = (
           break;
         case "tool-call":
           if (message.role === "assistant") {
+            const declared = part.toolCall.providerMetadata?.responsesToolType;
+            const harnessType = legacy && (declared === "shell" || declared === "apply_patch")
+              ? declared
+              : declared === undefined ? inferLegacyType(legacy, part.toolCall.name, part.toolCall.id) : undefined;
+            if (harnessType) {
+              assistantOutputItems.push(legacyCallItem(harnessType, part.toolCall));
+              break;
+            }
             const caller = ctx.extensions.programmaticToolCalling ? part.toolCall.providerMetadata?.caller : undefined;
             assistantOutputItems.push({
               type: "function_call",
@@ -454,9 +515,11 @@ export const toResponsesInput = (
     }
 
     if (content.length) {
+      const asString = ctx.policy.assistantTextFormat === "string" && message.role === "assistant" &&
+        content.every((entry) => entry.type === "output_text" && entry.prompt_cache_breakpoint === undefined);
       input.push({
         role: message.role,
-        content
+        content: asString ? content.map((entry) => entry.text).join("") : content
       });
     }
     input.push(...assistantOutputItems);
