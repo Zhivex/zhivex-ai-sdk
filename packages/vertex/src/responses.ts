@@ -1,8 +1,8 @@
 import { withoutThoughtSummaries } from "./thoughts.js";
-import { createOpenAI } from "@zhivex-ai/openai";
+import { createResponsesModel } from "@zhivex-ai/openai/transport";
 import {
-  ConfigurationError, ProviderHTTPError, UnsupportedFeatureError, isCallableToolDefinition,
-  type LanguageModel, type ModelGenerateInput, type ModelMessage, type StreamEvent
+  ConfigurationError, ProviderHTTPError, UnsupportedFeatureError, assertTrustedEndpoint, isCallableToolDefinition, withResponseRetry,
+  type LanguageModel, type ModelGenerateInput
 } from "@zhivex-ai/core/provider";
 import { vertexChatProfile } from "./chat-profiles.js";
 
@@ -12,10 +12,12 @@ const models = new Set([
   "xai/grok-4.6", "xai/grok-4.3", "xai/grok-4.20-reasoning", "xai/grok-4.20-non-reasoning",
   "xai/grok-4.1-fast-reasoning", "xai/grok-4.1-fast-non-reasoning"
 ]);
-const remap = (message: ModelMessage, from: string, to: string): ModelMessage => ({
-  ...message, parts: message.parts.map(part => part.type === "provider-data" && part.provider === from
-    ? { ...part, provider: to } : part)
-});
+const warnings = new Set<string>();
+const warnOnce = (message: string) => {
+  if (warnings.has(message)) return;
+  warnings.add(message);
+  console.warn(message);
+};
 const prepare = (input: ModelGenerateInput): ModelGenerateInput => {
   const options = input.providerOptions ?? {};
   for (const [key, value] of Object.entries(options)) {
@@ -40,14 +42,7 @@ const prepare = (input: ModelGenerateInput): ModelGenerateInput => {
       throw new UnsupportedFeatureError("Vertex Grok Responses does not support hosted tool outputs.");
     }
   }
-  return { ...input, messages: messages.map(message => remap(message, "vertex", "openai")),
-    providerOptions: { ...options, apiMode: "responses", store: false } };
-};
-const rethrow = (error: unknown): never => {
-  if (error instanceof ProviderHTTPError) throw new ProviderHTTPError(`Vertex Responses request failed with status ${error.status}.`, error.status, {
-    cause: error, responseBody: error.responseBody, retryAfterMs: error.retryAfterMs
-  });
-  throw error;
+  return { ...input, messages, providerOptions: { ...options, store: false } };
 };
 
 export const createVertexResponsesModel = (
@@ -56,44 +51,31 @@ export const createVertexResponsesModel = (
   const modelId = requestedId.startsWith("grok-") ? `xai/${requestedId}` : requestedId;
   if (!models.has(modelId)) throw new ConfigurationError("Vertex Responses requires a supported xai/grok model ID.");
   if (!/\/projects\/[^/]+\/locations\/global$/.test(baseURL)) throw new ConfigurationError("Vertex Grok Responses requires a project-scoped global endpoint.");
-  const endpoint = `${baseURL}/endpoints/openapi/responses`;
-  const delegate = createOpenAI({
-    // Vertex owns the host profile; OpenAI only supplies Responses transport.
-    modelCapabilities: { [modelId]: { ...vertexChatProfile(modelId).capabilities, jsonMode: false } },
-    // Authenticated Vertex fetch always replaces this transport-only placeholder.
-    apiKey: "vertex-authenticated-transport", baseURL: `${baseURL}/endpoints/openapi`, allowUnsafeEndpoints,
-    fetch: async (url, init) => {
-      if (String(url) !== endpoint || init?.method !== "POST") throw new ConfigurationError("Unexpected Vertex Responses transport route.");
-      return fetcher(url, { ...init, redirect: "error" });
+  const endpoint = `${assertTrustedEndpoint(`${baseURL}/endpoints/openapi`, {
+    label: "Vertex Responses baseURL", protocols: ["https"], allowUnsafe: allowUnsafeEndpoints
+  }).toString().replace(/\/+$/, "")}/responses`;
+  const capabilities = { ...vertexChatProfile(modelId).capabilities, jsonMode: false };
+  const transport = createResponsesModel({
+    provider: "vertex", modelId, capabilities,
+    send: ({ body, signal, retry }) => withResponseRetry(() => fetcher(endpoint, {
+      method: "POST", headers: { "content-type": "application/json" }, signal, body: JSON.stringify(body), redirect: "error"
+    }), retry, "Vertex Responses"),
+    policy: {
+      providerLabel: "Vertex Responses",
+      onWarning: warnOnce,
+      stream: {
+        error: ({ kind, pendingToolCalls, event }) => {
+          if (pendingToolCalls) return undefined;
+          if (kind === "truncated") return new ConfigurationError("Vertex Responses stream ended without a terminal response.");
+          if (kind === "error-event") return new ProviderHTTPError("Vertex Responses request failed with status 500.", 500, { responseBody: JSON.stringify(event) });
+          return undefined;
+        }
+      }
     }
-  })(modelId);
+  });
   return {
-    provider: "vertex", modelId: requestedId,
-    capabilities: { ...vertexChatProfile(modelId).capabilities, jsonMode: false },
-    async generate(input) {
-      const prepared = prepare(input);
-      try {
-        const result = await delegate.generate(prepared);
-        return { ...result,
-          ...(result.message ? { message: remap(result.message, "openai", "vertex") } : {}),
-          ...(result.messages ? { messages: result.messages.map(message => remap(message, "openai", "vertex")) } : {}) };
-      } catch (error) { return rethrow(error); }
-    },
-    async stream(input) {
-      const prepared = prepare(input);
-      let events: AsyncIterable<StreamEvent>;
-      try { events = await delegate.stream!(prepared); } catch (error) { return rethrow(error); }
-      return (async function* () {
-        let finished = false;
-        try {
-          for await (const event of events) {
-            if (event.type === "finish") finished = true;
-            yield event.type === "provider-data" && event.provider === "openai"
-              ? { ...event, provider: "vertex" } : event;
-          }
-          if (!finished) throw new ConfigurationError("Vertex Responses stream ended without a terminal response.");
-        } catch (error) { rethrow(error); }
-      })();
-    }
+    provider: "vertex", modelId: requestedId, capabilities,
+    generate: async (input) => transport.generate(prepare(input)),
+    stream: async (input) => transport.stream(prepare(input))
   };
 };

@@ -303,29 +303,29 @@
     "requestCount": 1,
     "events": [{"type":"provider-data","provider":"vertex","data":{"responseId":"resp_1"}},{"type":"finish","finishReason":"error","providerFinishReason":"failed","usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29}}]
   },
-  "incomplete with tool call": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"openai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_incomplete","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "incomplete with tool call": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_incomplete","retryable":true,"effectsPossible":false,"usageComplete":false}},
   "incomplete with tool call (stream)": {
     "requestCount": 1,
     "events": [],
-    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"openai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_incomplete","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_incomplete","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
   },
-  "failed with tool call": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"openai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_failed","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "failed with tool call": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_failed","retryable":true,"effectsPossible":false,"usageComplete":false}},
   "failed with tool call (stream)": {
     "requestCount": 1,
     "events": [],
-    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"openai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_failed","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_failed","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
   },
-  "malformed tool arguments": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"openai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"invalid_json","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "malformed tool arguments": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"invalid_json","retryable":true,"effectsPossible":false,"usageComplete":false}},
   "malformed tool arguments (stream)": {
     "requestCount": 1,
     "events": [],
-    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"openai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"invalid_json","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"invalid_json","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
   },
-  "tool call without call_id": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"openai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"inconsistent_metadata","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "tool call without call_id": {"requestCount":1,"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"inconsistent_metadata","retryable":true,"effectsPossible":false,"usageComplete":false}},
   "tool call without call_id (stream)": {
     "requestCount": 1,
     "events": [],
-    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"openai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"incomplete_arguments","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
+    "error": {"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"incomplete_arguments","retryable":true,"effectsPossible":false,"usage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"confirmedUsage":{"inputTokens":20,"outputTokens":9,"totalTokens":29},"usageComplete":true}
   },
   "hosted item": {
     "requestCount": 1,
@@ -418,7 +418,7 @@
     ],
     "error": {"name":"ConfigurationError","message":"Vertex Responses stream ended without a terminal response."}
   },
-  "truncated stream with tool call": {"requestCount":1,"events":[],"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"openai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"stream_truncated","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "truncated stream with tool call": {"requestCount":1,"events":[],"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"stream_truncated","retryable":true,"effectsPossible":false,"usageComplete":false}},
   "truncated stream after hosted item": {
     "requestCount": 1,
     "events": [
@@ -428,7 +428,7 @@
     "error": {"name":"ConfigurationError","message":"Vertex Responses stream ended without a terminal response."}
   },
   "stream error event": {"requestCount":1,"events":[],"error":{"name":"ProviderHTTPError","message":"Vertex Responses request failed with status 500.","status":500,"responseBody":"{\"type\":\"error\",\"code\":\"server_error\",\"message\":\"boom\"}"}},
-  "stream error event with tool call": {"requestCount":1,"events":[],"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"openai","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_failed","retryable":true,"effectsPossible":false,"usageComplete":false}},
+  "stream error event with tool call": {"requestCount":1,"events":[],"error":{"name":"ProviderToolCallError","message":"Provider tool call could not be materialized safely.","provider":"vertex","transport":"responses","diagnosticCode":"OPENAI_RESPONSES_TOOL_CALL_INVALID","reason":"response_failed","retryable":true,"effectsPossible":false,"usageComplete":false}},
   "stream invalid json": {"requestCount":1,"events":[],"error":{"name":"SyntaxError"}},
   "stream done marker": {
     "requestCount": 1,
