@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import * as experimental from "../src/experimental-entry.js";
 import * as api from "../src/index.js";
 
 describe("api stability manifest", () => {
   it("classifies every runtime export from core", () => {
-    expect(Object.keys(api.API_STABILITY_MANIFEST).sort()).toEqual(Object.keys(api).sort());
+    // New Experimental APIs live only on the experimental subpath.
+    const classified = new Set([...Object.keys(api), ...Object.keys(experimental)]);
+    expect(Object.keys(api.API_STABILITY_MANIFEST).sort()).toEqual([...classified].sort());
   });
 
   it("lists entries by stability level", () => {

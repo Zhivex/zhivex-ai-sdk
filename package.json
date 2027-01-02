@@ -12,10 +12,13 @@
     "packages/*"
   ],
   "scripts": {
+    "aliases:check": "bun run scripts/ci/workspace-aliases.ts --check",
+    "aliases:sync": "bun run scripts/ci/workspace-aliases.ts",
     "audit:dependencies": "bun run scripts/ci/audit-dependencies.ts",
     "build": "bun run scripts/ci/clean-dist.ts && tsc -b --force",
     "changeset": "changeset",
     "docs:check": "bun run scripts/ci/check-docs.ts && bun run scripts/ci/check-doc-examples.ts",
+    "lint": "oxlint packages scripts vitest.config.ts vitest.integration.config.ts vitest.minimum-core.config.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:workflow-evaluation-gate": "bun run scripts/ci/workflow-evaluation-ci-gate.ts",
@@ -59,7 +62,7 @@
     "smoke:packages:harness": "bun run build && bun run scripts/smoke/harness-sdk-package-smoke.ts",
     "smoke:packages:mcp": "bun run build && bun run scripts/smoke/mcp-package-smoke.ts",
     "test:mcp:interop": "bun run scripts/ci/verify-mcp-http-interop.ts",
-    "provider:check": "bun run scripts/ci/sync-provider-registry.ts --check",
+    "provider:check": "bun run scripts/ci/sync-provider-registry.ts --check && bun run scripts/ci/check-core-imports.ts",
     "provider:sync": "bun run scripts/ci/sync-provider-registry.ts",
     "lock:check": "bun run scripts/release/sync-lock-workspaces.ts --check",
     "test:openai-live:browser": "playwright test --config playwright.openai-live.config.ts"
@@ -83,6 +86,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "ai": "7.1.22",
     "happy-dom": "^21.0.4",
+    "oxlint": "1.100.0",
     "postgres": "^4.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

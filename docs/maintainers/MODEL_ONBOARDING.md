@@ -58,6 +58,7 @@ provider union/runtime set. Run:
 
 ```bash
 bun run provider:sync
+bun run aliases:sync
 bun run provider:check
 bun run docs:check
 bun run typecheck

@@ -49,6 +49,12 @@ jobs:
       - name: Provider registry coherence
         run: bun run provider:check
 
+      - name: Check workspace aliases
+        run: bun run aliases:check
+
+      - name: Lint
+        run: bun run lint
+
       - name: Typecheck
         run: bun run typecheck
 

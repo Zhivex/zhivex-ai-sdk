@@ -2,7 +2,7 @@
   "agent-runs.d.ts": "8552f920ac9bf6d9f77c56c2e2d99bf6014bb9237aaa185a9d9d3f17b9a86a46",
   "approval.d.ts": "ed6efccabed5adf4b91b0a551f0a3a2770bc02169b0a49e4c0d8a6fa5ac03236",
   "attachments.d.ts": "d6f1f4b5211b745f8ea324404d356609aae504ea8eec3772550f1cb8994d22e2",
-  "compat.d.ts": "60fad7eacf43ecc4b8bb3c20fb39b119b5f28ba4eba292618e824a1d2a10b349",
+  "compat.d.ts": "580d7826d07364e811ecd41c4db92b8e96ea3d0d5c15f82469660151a1ecbc5d",
   "component-support.d.ts": "3ed3964e5e0a639e990e10c75b189309a3857467ea1f4069a4874e8edb373522",
   "components.d.ts": "eace5da922f7b342846434c37fb57030dc7a77c1402f814b5868aee10d152b07",
   "headless.d.ts": "465daf17b1a2fdd234f968e5e6241ff44d2cf3ab10a0c00d63403d38ba44540d",

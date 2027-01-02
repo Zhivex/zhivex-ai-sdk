@@ -3,10 +3,9 @@ import {
   type AgentApprovalQueueItem,
   type AgentApprovalQueueOptions,
   type AgentControlPlane,
-  type AgentControlPlaneRunRecord,
-  type AgentRunState,
-  type AgentStoreScope
-} from "@zhivex-ai/core";
+  type AgentControlPlaneRunRecord
+} from "@zhivex-ai/core/control-plane";
+import type { AgentRunState, AgentStoreScope } from "@zhivex-ai/core/contracts";
 
 /**
  * Browser-visible approval pause. The bearer token is the only secret.

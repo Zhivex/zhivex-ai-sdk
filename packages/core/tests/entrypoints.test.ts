@@ -375,6 +375,8 @@ describe("facade dependency policies", () => {
   it("preserves every focused surface's runtime identity", () => {
     for (const surface of [evals, realtime, controlplane, ops, beta, experimental]) {
       for (const [name, value] of Object.entries(surface)) {
+        // New Experimental APIs live only on the experimental subpath.
+        if (surface === experimental && !(name in core)) continue;
         expect(value, name).toBe((core as Record<string, unknown>)[name]);
       }
     }
@@ -382,6 +384,7 @@ describe("facade dependency policies", () => {
 
   it.each([
     "sdk/src/evals.ts", "sdk/src/beta.ts", "sdk/src/experimental.ts",
+    "sdk/src/agents.ts", "sdk/src/ops.ts", "sdk/src/control-plane.ts", "sdk/src/realtime.ts", "sdk/src/generation.ts",
     "agents/src/realtime.ts", "agents/src/testing.ts", "agents/src/control-plane.ts",
     "agents/src/ops.ts", "agents/src/beta.ts", "gateway/src/index.ts"
   ])("%s avoids the root aggregator", async (entry) => {

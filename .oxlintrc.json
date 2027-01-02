@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "oxc"],
+  "categories": {
+    "correctness": "error"
+  },
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "coverage/**", ".cache/**"],
+  "rules": {
+    "no-control-regex": "off",
+    "no-unsafe-finally": "off",
+    "no-unused-expressions": "off",
+    "no-unused-private-class-members": "off",
+    "no-unused-vars": "off",
+    "no-useless-escape": "off",
+    "typescript/no-non-null-asserted-optional-chain": "off",
+    "typescript/no-this-alias": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/tests/**", "**/*.test.ts", "scripts/**"],
+      "rules": {
+        "no-sparse-arrays": "off",
+        "no-unreachable": "off",
+        "no-unsafe-optional-chaining": "off",
+        "require-yield": "off"
+      }
+    }
+  ]
+}

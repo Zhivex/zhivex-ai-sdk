@@ -68,6 +68,7 @@ Packages currently publishable to npm:
 Base commands:
 
 ```bash
+bun run lint
 bun run docs:check
 bun run typecheck
 bun run test
@@ -154,6 +155,7 @@ Use [agent release readiness](docs/maintainers/AGENT_RELEASE.md) for additional 
 - If you add a new provider, make sure to wire up:
 
 `tsconfig.json` project reference.
+`bun run aliases:sync` to refresh the generated `tsconfig.base.json` paths.
 `packages/<provider>/package.json` with complete npm metadata.
 basic provider tests.
 correct exports in the package itself.
