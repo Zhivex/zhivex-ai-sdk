@@ -347,9 +347,10 @@ const uploadFileBytes = async (data: string | Uint8Array | ArrayBuffer | Blob): 
   return new Uint8Array(await data.arrayBuffer());
 };
 
-const createFile = async (data: string | Uint8Array | ArrayBuffer | Blob, mediaType: string, filename: string) => {
+// Node 18 has no global File constructor; the caller supplies the filename.
+const createFileBlob = async (data: string | Uint8Array | ArrayBuffer | Blob, mediaType: string) => {
   const bytes = await uploadFileBytes(data);
-  return new File([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], filename, { type: mediaType });
+  return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: mediaType });
 };
 
 const appendQuery = (url: string, query: Record<string, string | number | undefined>) => {
@@ -2510,7 +2511,7 @@ class QwenFilesClient implements FilesClient {
   async upload(input: FileUploadInput): Promise<UploadedFile> {
     const { signal, cleanup } = withTimeoutSignal(input);
     const form = new FormData();
-    form.set("file", await createFile(input.data, input.mediaType, input.filename ?? input.displayName ?? input.name ?? "file"));
+    form.set("file", await createFileBlob(input.data, input.mediaType), input.filename ?? input.displayName ?? input.name ?? "file");
     form.set("purpose", String(input.providerOptions?.purpose ?? "file-extract"));
     for (const [key, value] of Object.entries(input.providerOptions ?? {})) {
       if (key !== "purpose") {

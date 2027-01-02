@@ -535,11 +535,13 @@ const toUint8Array = (data: AudioInput["data"]) => {
   return Uint8Array.from(Buffer.from(data, "base64"));
 };
 
-const createAudioFile = (audio: AudioInput) => {
+const setAudioFile = (form: FormData, audio: AudioInput) => {
   const bytes = toUint8Array(audio.data);
-  return new File([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], audio.filename ?? "audio", {
+  // Node 18 has no global File constructor.
+  const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
     type: audio.mediaType
   });
+  form.set("file", blob, audio.filename ?? "audio");
 };
 
 const mapContentParts = (message: ModelMessage) => {
@@ -1741,7 +1743,7 @@ class AzureOpenAITranscriptionModel implements TranscriptionModel {
       }
       form.set(key, typeof value === "string" ? value : JSON.stringify(value));
     }
-    form.set("file", createAudioFile(input.audio));
+    setAudioFile(form, input.audio);
     form.set("model", this.modelId);
     if (input.prompt) {
       form.set("prompt", input.prompt);

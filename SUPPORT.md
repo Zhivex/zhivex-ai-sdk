@@ -65,6 +65,11 @@ The existing broader npm certification continues separately on Node.js 18.18.0 w
 
 `@zhivex-ai/sdk` and `@zhivex-ai/core` declare Node.js 18.18+ or Bun 1.3.7+. Provider boundaries still apply: Bedrock requires Node.js 20+, and Vertex requires Node.js 22+. Optional dependencies and specific features may impose additional requirements; the separate MCP certification runs on Node.js 22.12/24 and Bun. The matrix tests ESM server consumption. Modern Yarn (including its node-modules linker), Yarn Plug'n'Play, CommonJS `require`, browser bundlers, every manager/runtime combination, and live provider calls are outside this matrix's coverage. Modern Yarn's registry age gates can reject newly published internal dependencies when installing local tarballs; no security gates are disabled by this harness. React export imports and transport construction are not a browser-rendering certification; the existing browser suite covers that separately.
 
+The Node.js 18.18.0 certification also runs an offline fixture for MCP OAuth PKCE, multipart file and audio uploads, and WebSocket connections without custom headers. Two dependencies declare a higher Node.js floor than the packages that use them:
+
+- `@anthropic-ai/sdk` 1.25 supports Node.js 20 LTS or later. `@zhivex-ai/anthropic` loads it for `managedAgents` and for refreshable credentials, so use Node.js 20+ with those features. Direct API key requests to the Messages API do not load it.
+- `ai` 7 and `@ai-sdk/react` 4, the optional peers of `@zhivex-ai/react/compat`, require Node.js 22+.
+
 To reproduce a manager row after installing the pinned tooling on your PATH:
 
 ```bash

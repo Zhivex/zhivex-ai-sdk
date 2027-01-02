@@ -274,10 +274,11 @@ class DeepSeekFilesClientImpl implements FilesClient {
 
     const form = new FormData();
     const filename = input.filename ?? input.displayName ?? input.name ?? "image";
+    // Node 18 has no global File constructor.
     const file = input.data instanceof Blob
-      ? new File([input.data], filename, { type: mediaType })
-      : new File([bytes!.buffer.slice(bytes!.byteOffset, bytes!.byteOffset + bytes!.byteLength) as ArrayBuffer], filename, { type: mediaType });
-    form.set("file", file);
+      ? new Blob([input.data], { type: mediaType })
+      : new Blob([bytes!.buffer.slice(bytes!.byteOffset, bytes!.byteOffset + bytes!.byteLength) as ArrayBuffer], { type: mediaType });
+    form.set("file", file, filename);
     form.set("purpose", "user_data");
     if (expiresAfterSeconds !== undefined) {
       form.set("expires_after[anchor]", "created_at");
