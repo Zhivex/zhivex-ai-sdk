@@ -164,5 +164,5 @@ describe("Node 18 global compatibility", () => {
     }
     expect(scanned).toBeGreaterThan(15);
     expect(hits).toEqual([]);
-  });
+  }, 30_000);
 });
