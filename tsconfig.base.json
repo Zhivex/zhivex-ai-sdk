@@ -60,6 +60,7 @@
       "@zhivex-ai/minimax": ["./packages/minimax/src/index.ts"],
       "@zhivex-ai/ollama": ["./packages/ollama/src/index.ts"],
       "@zhivex-ai/openai": ["./packages/openai/src/index.ts"],
+      "@zhivex-ai/openai/transport": ["./packages/openai/src/transport/index.ts"],
       "@zhivex-ai/openai/experimental/live-browser": ["./packages/openai/src/live-webrtc-browser.ts"],
       "@zhivex-ai/openai/experimental/live-server": ["./packages/openai/src/live-webrtc-server.ts"],
       "@zhivex-ai/openrouter": ["./packages/openrouter/src/index.ts"],
